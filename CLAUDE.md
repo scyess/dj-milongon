@@ -73,7 +73,7 @@ Rules:
   - Audio fixtures go in `src-tauri/tests/fixtures/`. Copy them to a temp dir before writing tags.
   - Frontend tests are `*.test.tsx` files next to the source, using RTL role/label queries and `mockIPC`.
 - Formatting runs automatically through a Claude Code hook (`.claude/hooks/`). Clippy and eslint must pass before a commit; a hook blocks `git commit` until they do.
-- Git: never commit directly to `main`. Use feature branches, and commit or push only when asked.
+- Git: in this early phase, work on `main`. Ask the owner before switching to feature branches, as development matures. Commit or push only when asked.
 
 ## Agents (`.claude/agents/`)
 
@@ -91,3 +91,5 @@ Rules:
 5. Playback and preview, cortina fade
 6. Display window
 7. Settings and polish, then the Windows build
+
+The full plan, with requirements, per-milestone details, verification steps and a decision log, is in `docs/PLAN.md`. Read it before starting a milestone, and update it when decisions change.

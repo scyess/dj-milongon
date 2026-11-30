@@ -1,0 +1,152 @@
+# Plan: DJ Milongón (tango DJ app) + Claude Code Agent Setup
+
+Project: `~/projects/dj-milongon`
+
+## Context
+
+A new desktop app for DJing Argentine tango milongas, with a UI in the style of foobar2000 and MusicBee. It runs on macOS first and is ported to Windows later. The user is a professional developer whose recent work is in Java. They are learning Rust and TypeScript and will rely on Claude for much of the work. This plan covers:
+
+- the architecture
+- the build milestones
+- the Claude Code agents to set up for a medium-sized, tested codebase
+
+## Requirements (confirmed)
+
+- **Library:** add tracks from disk (files and folders).
+- **Milonga** (similar to a playlist): an ordered list of **tandas**, with a **cortina slot** between each pair of tandas.
+  - Empty slots appear as visible placeholders. Nothing is inserted automatically.
+  - You fill a slot from an optional **cortina folder** that you set in app settings.
+- **Tanda metadata** is stored in the milonga file and filled in from the track tags by default. Every field can be overridden.
+  - **Orchestra**
+  - **Singer**: shown only if all tracks have the same singer
+  - **Year range**: for example, "1939 – 1943", or a single year if they are all the same
+  - **Genre**: Tango / Vals / Milonga
+  - **Style**: Traditional / Nuevo / Alternative
+- **Track metadata edits** are saved in the milonga by default, as overrides that apply only within that milonga. An explicit **"Write to file"** action saves edits into the audio file's tags.
+- **Storage:** one portable JSON file per milonga (for example, `Saturday.milonga`).
+- **Playback:** the main output plays the milonga, and a **separate headphone output** is used for previewing.
+  - Cortinas play their full file by default.
+  - A **"Fade cortina"** button fades the current cortina early.
+  - The fade time has an app-wide default, which each milonga can override.
+  - After a manual fade, the app plays **1 second of silence**, then starts the next tanda.
+- **Display window:** a second window on another monitor or display device shows the current tanda's orchestra, singer (if it's the same for all tracks), year range, genre and style.
+  - It also lists **all tracks of the tanda in order**, with the **currently playing track highlighted**.
+  - If a track's orchestra differs from the tanda orchestra, that orchestra is shown **next to the track**.
+- **Repository:** one git repository holding both the Rust core and the React UI, in the standard Tauri layout.
+
+## Stack
+
+- **Tauri 2** desktop shell, with the same codebase for macOS and Windows.
+- **Rust core** (`src-tauri/`):
+  - `lofty`: read and write tags (MP3, FLAC, M4A, OGG, WAV)
+  - `rodio` (built on `cpal`): playback, with two output devices selected independently; volume ramps for fades
+  - `symphonia`: decoding, used through rodio
+  - `serde` / `serde_json`: milonga files and settings
+  - `walkdir`: folder scanning
+  - `rusqlite`: a library index cache, so large libraries rescan quickly
+  - `thiserror`: error types
+- **Frontend** (`src/`): React + TypeScript + Vite
+  - TanStack Table + TanStack Virtual: a dense track grid that stays fast with thousands of rows
+  - `dnd-kit`: drag and drop for tandas and tracks
+  - Zustand: UI state
+- **Tests:**
+  - `cargo test`: unit and integration tests, with fixture audio files under `src-tauri/tests/fixtures/`
+  - Vitest + React Testing Library, with the Tauri connection to Rust mocked by `@tauri-apps/api/mocks`
+  - Full end-to-end UI tests (WebDriver) aren't supported on macOS, so the logic stays in pure, testable Rust and TypeScript modules.
+
+## Architecture
+
+```
+src-tauri/src/
+  main.rs / lib.rs        Tauri setup, command registration, windows
+  library/   scan.rs, tags.rs (lofty read/write + tag-field mapping), index.rs (sqlite)
+  milonga/   model.rs (Milonga, Tanda, CortinaSlot, TrackRef, Overrides), file.rs (load/save JSON, schema version)
+  metadata/  derive.rs   ← pure functions: derive tanda display info from tracks + overrides
+  playback/  engine.rs (main output queue, state machine), preview.rs (headphone output), fade.rs
+  display/   events.rs (emit "now-playing" payload to display window)
+  commands.rs             thin Tauri command layer → calls the modules above
+src/
+  app/ (main window layout), library/ (grid), milonga/ (tanda list, cortina slots, editor panels),
+  player/ (transport, fade button, device pickers), display/ (second-window page), settings/, ipc/ (typed command wrappers)
+```
+
+Key design points:
+
+- **Overrides are layered:** the effective value is the milonga override if one is set, otherwise the file tag. This logic lives in one place, `metadata/derive.rs`, and is mirrored by TypeScript types generated from the Rust types with `ts-rs`.
+- **Tanda derivation rules:**
+  - Orchestra: the most common artist.
+  - Singer: shown only if all tracks have the same value.
+  - Years: min–max.
+  - Genre and style: the most common value.
+- **Tag field mapping is configurable**, because tango libraries differ in which tags hold orchestra, singer and style. By default, orchestra is read from Artist, singer from a custom `SINGER` / Album Artist tag, style from Grouping, and genre from Genre.
+- **Track references (kept simple):** a `TrackRef` stores the absolute file path. Tracks whose files are missing when a milonga loads are flagged in the UI and are not playable. Moving milonga files between machines (re-linking paths) is **deferred**: re-evaluate after milestone 7. The versioned file format allows adding it later without breaking existing files.
+- **File format:** pretty-printed JSON with a `schemaVersion` field. All reading and writing goes through `milonga/file.rs`.
+- **Playback state machine:** `Idle → PlayingTrack → PlayingCortina → (Fading → Silence(1s)) → next Tanda`. The engine sends events, and both windows listen to them.
+- **Display window:** a second Tauri window that can be fullscreened on any monitor you choose. It shows only what it receives from playback events.
+  - Each event carries the tanda header (orchestra, singer, years, genre, style), the ordered track list with each track's title and its orchestra _only if different from the tanda's_, and the index of the current track.
+  - The derivation for this payload lives in `metadata/derive.rs`.
+
+## Milestones
+
+0. ✅ **Toolchain:** Node 26 (via Homebrew) and Rust 1.100 (via rustup; PATH set in `~/.zshenv`) are installed.
+   - Install Rust with `rustup` (official installer, stable toolchain).
+   - Install Node LTS with `brew install node`.
+   - Check that `cargo -V`, `node -v` and `npm -v` work.
+1. ✅ **Scaffold** in `~/projects/dj-milongon`, which already has `README.md`, `.git`, branch `main` and a GitHub remote.
+   - Done (commit `4567d4a`, merged to `main`). For now work on `main`; ask the owner before switching to feature branches.
+   - Generate the Tauri 2, React and TypeScript template. Name the product "DJ Milongón", with the identifier `com.djmilongon.app`.
+   - Add `.gitignore` covering `node_modules/`, `dist/`, `src-tauri/target/`, `.DS_Store`, `*.log`, `.env*` and `.claude/settings.local.json`.
+   - Expand `README.md` with the project description, prerequisites, `npm run tauri dev`, the test commands and the domain glossary.
+   - Add CLAUDE.md, lint and format hooks, and the agents below.
+   - Confirm that `cargo test`, `npm test` and `npm run tauri dev` all run.
+2. **Library:** scan folders, read tags, and show the virtualized grid.
+3. **Milonga model and file:** tandas, cortina slots and overrides; save and load; tests for derivation rules.
+4. **Milonga editor UI:** drag tracks into tandas, placeholder cortina slots, metadata panels with override and "Write to file".
+5. **Playback:** main output and queue, then the preview output with device pickers, then the fade button and 1 second of silence.
+6. **Display window:** pick a monitor, show live tanda info.
+7. **Settings and polish:** cortina folder, default fade time, tag mapping. Then the Windows build.
+
+## Claude Code agents (`<project>/.claude/agents/`)
+
+Kept deliberately small. Most coding happens in the main session, so you see and learn from it.
+
+1. **`test-runner`** (Bash, Read, Grep; Sonnet): runs `cargo test` and `npm test` or a subset of them, and reports only the failures and their likely cause.
+2. **`test-writer`** (Read, Write, Edit, Bash): writes Rust and Vitest tests in the project's conventions, using the fixture audio files. It focuses on derivation rules, override layering, milonga file round-trips and the playback state machine.
+3. **`code-reviewer`** (read-only): reviews diffs for correctness and **idiomatic Rust and TypeScript**. It explains issues in terms a Java developer will recognize, such as ownership versus GC references, `Result` versus exceptions, and traits versus interfaces, so reviews also teach the languages.
+
+Also set up:
+
+- **CLAUDE.md:** commands, architecture summary, the domain glossary (milonga, tanda, cortina, orchestra, style), and conventions.
+- **Hooks:** run `cargo fmt` and `prettier` after edits, and `cargo clippy` and `eslint` before commit.
+- Use the built-in `/code-review` for larger changes.
+
+## Open details (sensible defaults, can be changed during the build)
+
+- **Audio formats:** MP3, FLAC, M4A/AAC, WAV and OGG.
+
+## Verification
+
+- `cargo test`: derivation rules, for example that a single shared singer is shown, mixed singers are hidden, and the year range is "1939 – 1943"; override precedence; milonga JSON round-trip; tracks whose orchestra differs from the tanda's are flagged in the display payload; missing-file detection; the fade-then-silence state transitions; tag writes on fixture copies.
+- `npm test`: grid, tanda editor, cortina placeholder rendering, and override editing, with the Tauri connection to Rust mocked.
+- Manual check with `npm run tauri dev`:
+  - Build a milonga of 3 tandas with cortinas.
+  - Play it on the speakers while previewing on headphones.
+  - Fade a cortina and hear 1 second of silence.
+  - Confirm the display window on a second monitor shows the correct tanda info, the ordered track list with the current track highlighted, and a different orchestra next to any track that has one.
+  - Save, reopen and confirm everything persists.
+
+## Decision log
+
+- **Stack:** Tauri 2 (Rust core with a React + TypeScript UI). Chosen over Electron, Avalonia and PySide6 because:
+  - It gives reliable control of two audio devices (main plus headphone preview).
+  - It has strong tag libraries (lofty).
+  - Apps are small, and one codebase targets Mac and Windows.
+- **Milonga file format:** pretty-printed JSON, not YAML.
+  - `serde_yaml` is archived, and its forks are less proven.
+  - YAML's implicit typing has traps (`no` becomes `false`, `1939` becomes a number).
+  - Only the app writes these files, so hand-editing doesn't matter.
+  - The format is versioned and isolated in `milonga/file.rs`, so switching later is cheap.
+- **One repository** for frontend and backend. Tauri builds them into one app, and the IPC contract (types generated by `ts-rs`) must change on both sides in the same commit.
+- **Track references:** absolute paths only. Re-linking across machines was judged possibly fragile and deferred (the owner's call); re-evaluate after milestone 7.
+- **Cortinas:** never auto-inserted. They play in full by default; a manual fade runs over the configurable fade time and is followed by 1s of silence.
+- **Git:** work on `main` during the early phase. Ask the owner before introducing feature branches.
