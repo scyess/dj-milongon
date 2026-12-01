@@ -39,9 +39,7 @@ pub struct Track {
 }
 
 /// The result of reading dropped files and folders.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DroppedTracks {
     /// The tracks, in drop order; each folder's files in path order.
     pub tracks: Vec<Track>,

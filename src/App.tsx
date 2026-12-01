@@ -1,7 +1,25 @@
 import { useEffect, useState } from "react";
 import { getAppVersion } from "./ipc/commands";
+import { onCloseRequested } from "./ipc/window";
 import { MilongaPane } from "./milonga/MilongaPane";
+import { useMilongaStore } from "./milonga/milongaStore";
 import "./App.css";
+
+/** ⌘N / ⌘O / ⌘S / ⇧⌘S (Ctrl on Windows). */
+function handleShortcut(event: KeyboardEvent) {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+  const store = useMilongaStore.getState();
+  const actions: Record<string, () => Promise<void>> = {
+    n: store.newMilonga,
+    o: () => store.open(),
+    s: event.shiftKey ? store.saveAs : store.save,
+  };
+  const action = actions[event.key.toLowerCase()];
+  if (action) {
+    event.preventDefault();
+    void action();
+  }
+}
 
 /**
  * Main window shell. The milonga fills the window; tracks are dragged in
@@ -14,6 +32,25 @@ function App() {
     getAppVersion()
       .then(setVersion)
       .catch(() => setVersion(null));
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
+
+  // Closing the window (or quitting) with unsaved changes asks first.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    onCloseRequested(() => useMilongaStore.getState().confirmDiscard()).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, []);
 
   return (

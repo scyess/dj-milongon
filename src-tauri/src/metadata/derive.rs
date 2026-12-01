@@ -1,0 +1,354 @@
+//! Pure functions: what the DJ sees for a track or tanda, given the tags and
+//! the DJ's overrides. No I/O; everything here is unit-tested directly.
+//!
+//! Layering, from bottom to top:
+//! 1. the file's tags ([`Track`]),
+//! 2. the track's overrides in the milonga ([`apply_track_overrides`]),
+//! 3. the tanda header derived from those tracks ([`derive_tanda`]),
+//! 4. the tanda's overrides ([`apply_tanda_overrides`]).
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::milonga::model::{TandaOverrides, TrackOverrides};
+use crate::tracks::Track;
+
+/// A tanda's header, as shown in the editor and on the display window.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TandaInfo {
+    /// The most common orchestra among the tracks.
+    pub orchestra: Option<String>,
+    /// Only set if every track has the same singer.
+    pub singer: Option<String>,
+    /// "1939 – 1943", or "1944" if every track is from the same year.
+    pub years: Option<String>,
+    /// The most common genre (Tango, Vals, Milonga).
+    pub genre: Option<String>,
+    /// The most common style (Traditional, Nuevo, Alternative).
+    pub style: Option<String>,
+}
+
+/// A text override: `None` keeps the value, `Some("")` blanks it, anything else replaces it.
+fn override_text(value: Option<String>, override_: Option<&String>) -> Option<String> {
+    match override_ {
+        None => value,
+        Some(text) if text.trim().is_empty() => None,
+        Some(text) => Some(text.trim().to_owned()),
+    }
+}
+
+/// The track as the DJ sees it in this milonga: tags with overrides applied.
+pub fn apply_track_overrides(track: &Track, overrides: &TrackOverrides) -> Track {
+    // `..track.clone()` copies the remaining fields (path, album, duration...),
+    // like a copy constructor that changes a few fields.
+    Track {
+        // A blank title would make the track unidentifiable, so it falls back to the tag.
+        title: overrides
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map_or_else(|| track.title.clone(), str::to_owned),
+        orchestra: override_text(track.orchestra.clone(), overrides.orchestra.as_ref()),
+        singer: override_text(track.singer.clone(), overrides.singer.as_ref()),
+        year: overrides.year.or(track.year),
+        genre: override_text(track.genre.clone(), overrides.genre.as_ref()),
+        style: override_text(track.style.clone(), overrides.style.as_ref()),
+        ..track.clone()
+    }
+}
+
+/// Derives a tanda's header from its tracks (with track overrides already applied).
+pub fn derive_tanda(tracks: &[Track]) -> TandaInfo {
+    TandaInfo {
+        orchestra: most_common(tracks.iter().map(|t| t.orchestra.as_deref())),
+        singer: shared(tracks.iter().map(|t| t.singer.as_deref())),
+        years: year_range(tracks.iter().filter_map(|t| t.year)),
+        genre: most_common(tracks.iter().map(|t| t.genre.as_deref())),
+        style: most_common(tracks.iter().map(|t| t.style.as_deref())),
+    }
+}
+
+/// The tanda header the DJ sees: derived values with the tanda's overrides on top.
+pub fn apply_tanda_overrides(derived: TandaInfo, overrides: &TandaOverrides) -> TandaInfo {
+    TandaInfo {
+        orchestra: override_text(derived.orchestra, overrides.orchestra.as_ref()),
+        singer: override_text(derived.singer, overrides.singer.as_ref()),
+        years: override_text(derived.years, overrides.years.as_ref()),
+        genre: override_text(derived.genre, overrides.genre.as_ref()),
+        style: override_text(derived.style, overrides.style.as_ref()),
+    }
+}
+
+/// Tags differ in letter case ("tango" vs "Tango") more often than in content,
+/// so values are compared ignoring case and surrounding spaces.
+fn same(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// The most frequent non-empty value. On a tie, the one that appears first in
+/// the tanda wins. The first spelling seen is the one returned.
+fn most_common<'a>(values: impl Iterator<Item = Option<&'a str>>) -> Option<String> {
+    // (value as first seen, count) in order of first appearance.
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for value in values.flatten().map(str::trim).filter(|v| !v.is_empty()) {
+        match counts.iter_mut().find(|(seen, _)| same(seen, value)) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((value, 1)),
+        }
+    }
+    // `max_by_key` returns the *last* maximum, so compare counts and prefer the
+    // earlier entry by reversing the iteration.
+    counts
+        .iter()
+        .rev()
+        .max_by_key(|(_, count)| *count)
+        .map(|(value, _)| (*value).to_owned())
+}
+
+/// The value if every track has the same non-empty one, otherwise `None`.
+/// A tanda where one track has no singer has no shared singer.
+fn shared<'a>(mut values: impl Iterator<Item = Option<&'a str>>) -> Option<String> {
+    let first = values.next()??.trim();
+    if first.is_empty() {
+        return None;
+    }
+    values
+        .all(|value| value.is_some_and(|v| same(v, first)))
+        .then(|| first.to_owned())
+}
+
+/// "1939 – 1943" (with an en dash), or "1944" if all years are equal.
+fn year_range(years: impl Iterator<Item = i32>) -> Option<String> {
+    let (min, max) = years.fold(None, |range, year| match range {
+        None => Some((year, year)),
+        Some((min, max)) => Some((i32::min(min, year), i32::max(max, year))),
+    })?;
+    Some(if min == max {
+        min.to_string()
+    } else {
+        format!("{min} – {max}")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(orchestra: &str, singer: Option<&str>, year: Option<i32>) -> Track {
+        Track {
+            path: format!("/m/{orchestra}.mp3"),
+            title: "Title".into(),
+            orchestra: Some(orchestra.into()).filter(|o: &String| !o.is_empty()),
+            singer: singer.map(Into::into),
+            album: None,
+            year,
+            genre: Some("Tango".into()),
+            style: Some("Traditional".into()),
+            duration_ms: Some(180_000),
+            tag_error: None,
+        }
+    }
+
+    const PUGLIESE: &str = "Osvaldo Pugliese";
+    const DI_SARLI: &str = "Carlos Di Sarli";
+    const MORAN: &str = "Alberto Morán";
+
+    // --- singer ---
+
+    #[test]
+    fn a_singer_shared_by_every_track_is_shown() {
+        let tracks = [
+            track(PUGLIESE, Some(MORAN), None),
+            track(PUGLIESE, Some(MORAN), None),
+            track(PUGLIESE, Some("alberto morán "), None),
+        ];
+        assert_eq!(derive_tanda(&tracks).singer.as_deref(), Some(MORAN));
+    }
+
+    #[test]
+    fn mixed_singers_are_hidden() {
+        let tracks = [
+            track(PUGLIESE, Some(MORAN), None),
+            track(PUGLIESE, Some("Roberto Chanel"), None),
+        ];
+        assert_eq!(derive_tanda(&tracks).singer, None);
+    }
+
+    #[test]
+    fn a_track_without_a_singer_hides_the_tanda_singer() {
+        let tracks = [
+            track(PUGLIESE, Some(MORAN), None),
+            track(PUGLIESE, None, None),
+        ];
+        assert_eq!(derive_tanda(&tracks).singer, None);
+        let instrumental = [track(PUGLIESE, None, None), track(PUGLIESE, None, None)];
+        assert_eq!(derive_tanda(&instrumental).singer, None);
+    }
+
+    // --- years ---
+
+    #[test]
+    fn years_span_the_earliest_to_the_latest_track() {
+        let tracks = [
+            track(PUGLIESE, None, Some(1943)),
+            track(PUGLIESE, None, Some(1939)),
+            track(PUGLIESE, None, None),
+            track(PUGLIESE, None, Some(1941)),
+        ];
+        assert_eq!(derive_tanda(&tracks).years.as_deref(), Some("1939 – 1943"));
+    }
+
+    #[test]
+    fn a_single_year_is_shown_once() {
+        let tracks = [
+            track(PUGLIESE, None, Some(1944)),
+            track(PUGLIESE, None, Some(1944)),
+        ];
+        assert_eq!(derive_tanda(&tracks).years.as_deref(), Some("1944"));
+    }
+
+    #[test]
+    fn no_years_means_no_range() {
+        assert_eq!(derive_tanda(&[track(PUGLIESE, None, None)]).years, None);
+    }
+
+    // --- most common: orchestra, genre, style ---
+
+    #[test]
+    fn the_most_common_orchestra_wins() {
+        let tracks = [
+            track(DI_SARLI, None, None),
+            track(PUGLIESE, None, None),
+            track(PUGLIESE, None, None),
+        ];
+        assert_eq!(derive_tanda(&tracks).orchestra.as_deref(), Some(PUGLIESE));
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_value_that_comes_first() {
+        let tracks = [
+            track(DI_SARLI, None, None),
+            track(PUGLIESE, None, None),
+            track(PUGLIESE, None, None),
+            track(DI_SARLI, None, None),
+        ];
+        assert_eq!(derive_tanda(&tracks).orchestra.as_deref(), Some(DI_SARLI));
+    }
+
+    #[test]
+    fn values_differing_only_in_case_count_together() {
+        let mut tracks = [
+            track(PUGLIESE, None, None),
+            track(PUGLIESE, None, None),
+            track(PUGLIESE, None, None),
+        ];
+        tracks[0].genre = Some("Vals".into());
+        tracks[1].genre = Some("tango".into());
+        tracks[2].genre = Some("Tango".into());
+        assert_eq!(derive_tanda(&tracks).genre.as_deref(), Some("tango"));
+    }
+
+    #[test]
+    fn missing_values_do_not_count() {
+        let tracks = [
+            track("", None, None),
+            track("", None, None),
+            track(PUGLIESE, None, None),
+        ];
+        assert_eq!(derive_tanda(&tracks).orchestra.as_deref(), Some(PUGLIESE));
+    }
+
+    #[test]
+    fn an_empty_tanda_has_an_empty_header() {
+        assert_eq!(derive_tanda(&[]), TandaInfo::default());
+    }
+
+    // --- overrides ---
+
+    #[test]
+    fn track_overrides_replace_tags() {
+        let tags = track(PUGLIESE, None, Some(1944));
+        let overrides = TrackOverrides {
+            title: Some("La yumba".into()),
+            singer: Some(MORAN.into()),
+            year: Some(1946),
+            ..TrackOverrides::default()
+        };
+        let effective = apply_track_overrides(&tags, &overrides);
+        assert_eq!(effective.title, "La yumba");
+        assert_eq!(effective.singer.as_deref(), Some(MORAN));
+        assert_eq!(effective.year, Some(1946));
+        assert_eq!(
+            effective.orchestra.as_deref(),
+            Some(PUGLIESE),
+            "not overridden"
+        );
+        assert_eq!(effective.path, tags.path);
+    }
+
+    #[test]
+    fn a_blank_track_override_hides_the_tag_but_never_the_title() {
+        let tags = track(PUGLIESE, Some(MORAN), None);
+        let overrides = TrackOverrides {
+            title: Some("  ".into()),
+            singer: Some(String::new()),
+            ..TrackOverrides::default()
+        };
+        let effective = apply_track_overrides(&tags, &overrides);
+        assert_eq!(effective.singer, None);
+        assert_eq!(effective.title, "Title");
+    }
+
+    #[test]
+    fn track_overrides_feed_the_tanda_derivation() {
+        // The tags disagree on the singer, but the DJ fixed the odd one out.
+        let tags = [
+            track(PUGLIESE, Some(MORAN), None),
+            track(PUGLIESE, Some("Moran"), None),
+        ];
+        let fix = TrackOverrides {
+            singer: Some(MORAN.into()),
+            ..TrackOverrides::default()
+        };
+        let effective = [
+            apply_track_overrides(&tags[0], &TrackOverrides::default()),
+            apply_track_overrides(&tags[1], &fix),
+        ];
+        assert_eq!(derive_tanda(&effective).singer.as_deref(), Some(MORAN));
+    }
+
+    #[test]
+    fn tanda_overrides_win_over_derived_values() {
+        let derived = derive_tanda(&[track(PUGLIESE, Some(MORAN), Some(1944))]);
+        let overrides = TandaOverrides {
+            orchestra: Some("Pugliese".into()),
+            singer: Some(String::new()),
+            years: Some("1940s".into()),
+            ..TandaOverrides::default()
+        };
+        let info = apply_tanda_overrides(derived, &overrides);
+        assert_eq!(info.orchestra.as_deref(), Some("Pugliese"));
+        assert_eq!(
+            info.singer, None,
+            "an empty override hides the derived singer"
+        );
+        assert_eq!(info.years.as_deref(), Some("1940s"));
+        assert_eq!(info.genre.as_deref(), Some("Tango"), "not overridden");
+    }
+
+    #[test]
+    fn a_tanda_override_can_fill_a_value_that_cannot_be_derived() {
+        let derived = derive_tanda(&[track(PUGLIESE, None, None)]);
+        let overrides = TandaOverrides {
+            singer: Some(MORAN.into()),
+            ..TandaOverrides::default()
+        };
+        assert_eq!(
+            apply_tanda_overrides(derived, &overrides).singer.as_deref(),
+            Some(MORAN)
+        );
+    }
+}

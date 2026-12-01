@@ -1,32 +1,39 @@
 import { create } from "zustand";
-import type { Track } from "../ipc/bindings/Track";
-import { readTracks } from "../ipc/tracks";
+import type { DropTarget } from "../ipc/bindings/DropTarget";
+import type { MilongaView } from "../ipc/bindings/MilongaView";
+import * as ipc from "../ipc/milonga";
 import { describeDrop } from "./format";
 
 /**
- * The open milonga's UI state. A Zustand store is a module-level singleton
+ * UI state for the open milonga. A Zustand store is a module-level singleton
  * (think of a Spring singleton bean holding observable state): components read
- * slices with `useMilongaStore((s) => s.tracks)` and re-render when that slice
- * changes.
+ * slices with `useMilongaStore((s) => s.view)` and re-render when they change.
  *
- * For now the milonga is a flat, ordered track list. Milestone 3 replaces it
- * with the real model (tandas and cortina slots) owned by Rust.
+ * The milonga itself lives in Rust. `view` is the latest snapshot Rust sent
+ * back; every action sends a command and replaces it.
  */
 export type MilongaState = {
-  tracks: Track[];
-  /** True while dropped files are being read. */
-  reading: boolean;
+  view: MilongaView | null;
+  /** True while a command is running (reading dropped files, opening, saving). */
+  busy: boolean;
   /** A note about the last drop, such as skipped files. */
   notice: string | null;
   error: string | null;
 
-  /** Reads dropped files/folders and appends their tracks. */
-  addPaths: (paths: string[]) => Promise<void>;
+  load: () => Promise<void>;
+  drop: (paths: string[], target: DropTarget) => Promise<void>;
+  newMilonga: () => Promise<void>;
+  /** Opens `path`, or asks for a file if none is given. */
+  open: (path?: string) => Promise<void>;
+  save: () => Promise<void>;
+  saveAs: () => Promise<void>;
+  /** Asks about unsaved changes if there are any. True if it's fine to proceed. */
+  confirmDiscard: () => Promise<boolean>;
 };
 
 export const initialMilongaState = {
-  tracks: [],
-  reading: false,
+  view: null,
+  busy: false,
   notice: null,
   error: null,
 } satisfies Partial<MilongaState>;
@@ -36,35 +43,81 @@ function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export const useMilongaStore = create<MilongaState>()((set) => {
-  // Drops are processed one at a time, in the order they happened. Without
-  // this, a big folder dropped first could finish after a single file dropped
-  // second, and the tracks would land in the wrong order.
+const isMilongaFile = (path: string) => path.toLowerCase().endsWith(".milonga");
+
+export const useMilongaStore = create<MilongaState>()((set, get) => {
+  // Actions run one at a time, in the order they were requested. Without this,
+  // a big folder dropped first could finish after a file dropped second, and
+  // the tracks would land in the wrong order.
   let queue: Promise<void> = Promise.resolve();
   let pending = 0;
 
-  async function read(paths: string[]) {
-    try {
-      const dropped = await readTracks(paths);
-      set((state) => ({
-        tracks: [...state.tracks, ...dropped.tracks],
-        notice: describeDrop(dropped),
-      }));
-    } catch (err) {
-      set({ error: message(err) });
-    } finally {
-      pending -= 1;
-      if (pending === 0) set({ reading: false });
-    }
+  function enqueue(action: () => Promise<void>): Promise<void> {
+    pending += 1;
+    set({ busy: true, error: null });
+    queue = queue.then(async () => {
+      try {
+        await action();
+      } catch (err) {
+        set({ error: message(err) });
+      } finally {
+        pending -= 1;
+        if (pending === 0) set({ busy: false });
+      }
+    });
+    return queue;
+  }
+
+  async function confirmDiscard(): Promise<boolean> {
+    const view = get().view;
+    return !view?.dirty || ipc.confirmDiscard(view.name);
+  }
+
+  async function saveAs() {
+    const path = await ipc.pickSavePath(get().view?.name ?? "Untitled milonga");
+    if (path) set({ view: await ipc.saveMilonga(path) });
+  }
+
+  async function open(path?: string) {
+    if (!(await confirmDiscard())) return;
+    const chosen = path ?? (await ipc.pickMilongaToOpen());
+    if (chosen) set({ view: await ipc.openMilonga(chosen), notice: null });
   }
 
   return {
     ...initialMilongaState,
-    addPaths: (paths) => {
-      pending += 1;
-      set({ reading: true, notice: null, error: null });
-      queue = queue.then(() => read(paths));
-      return queue;
+
+    load: () =>
+      enqueue(async () => {
+        set({ view: await ipc.getMilonga() });
+      }),
+
+    drop: (paths, target) => {
+      // Dropping a single .milonga file opens it.
+      if (paths.length === 1 && isMilongaFile(paths[0])) {
+        return enqueue(() => open(paths[0]));
+      }
+      return enqueue(async () => {
+        const result = await ipc.dropOnMilonga(paths, target);
+        set({ view: result.view, notice: describeDrop(result) });
+      });
     },
+
+    newMilonga: () =>
+      enqueue(async () => {
+        if (await confirmDiscard()) set({ view: await ipc.newMilonga(), notice: null });
+      }),
+
+    open: (path) => enqueue(() => open(path)),
+
+    save: () =>
+      enqueue(async () => {
+        if (get().view?.path) set({ view: await ipc.saveMilonga(null) });
+        else await saveAs();
+      }),
+
+    saveAs: () => enqueue(saveAs),
+
+    confirmDiscard,
   };
 });

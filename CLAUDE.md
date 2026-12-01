@@ -51,7 +51,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`.
 src-tauri/src/
   lib.rs, commands.rs   Tauri setup; commands stay thin and call into modules below
   tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping)
-  milonga/              model.rs, file.rs (only place that reads/writes .milonga files)
+  milonga/              model.rs, file.rs (only place that reads/writes .milonga files), session.rs (the open milonga + MilongaView)
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering
   playback/             engine.rs (state machine), preview.rs, fade.rs
   display/              events.rs (now-playing payload)

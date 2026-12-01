@@ -1,25 +1,16 @@
-import { invoke } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { DroppedTracks } from "./bindings/DroppedTracks";
 
-/**
- * Typed wrappers for reading tracks. The types come from Rust via ts-rs
- * (`src/ipc/bindings/`), so a renamed field on either side fails the build.
- */
-
-/** Reads the tags of dropped files and folders (folders are searched recursively). */
-export function readTracks(paths: string[]): Promise<DroppedTracks> {
-  return invoke<DroppedTracks>("read_tracks", { paths });
-}
+/** A point in CSS pixels, relative to the window's content. */
+export type Point = { x: number; y: number };
 
 export type FileDropHandlers = {
-  /** Files are being dragged over the window. */
-  onEnter: () => void;
+  /** Files are being dragged over the window, at `point`. */
+  onOver: (point: Point) => void;
   /** The drag left the window, or was cancelled. */
   onLeave: () => void;
-  /** Files were dropped; `paths` are absolute, in Finder's order. */
-  onDrop: (paths: string[]) => void;
+  /** Files were dropped at `point`; `paths` are absolute, in Finder's order. */
+  onDrop: (paths: string[], point: Point) => void;
 };
 
 /**
@@ -34,16 +25,21 @@ export function onFileDrop(handlers: FileDropHandlers): Promise<UnlistenFn> {
     // sealed interface in Java: inside each case TypeScript knows which fields exist.
     switch (payload.type) {
       case "enter":
-        handlers.onEnter();
+      case "over":
+        handlers.onOver(toCssPixels(payload.position));
         break;
       case "leave":
         handlers.onLeave();
         break;
       case "drop":
-        handlers.onDrop(payload.paths);
-        break;
-      case "over":
+        handlers.onDrop(payload.paths, toCssPixels(payload.position));
         break;
     }
   });
+}
+
+/** Tauri reports physical pixels; the DOM uses CSS pixels (2× fewer on Retina screens). */
+function toCssPixels(position: Point): Point {
+  const scale = window.devicePixelRatio || 1;
+  return { x: position.x / scale, y: position.y / scale };
 }

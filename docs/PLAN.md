@@ -105,6 +105,13 @@ Key design points:
    - Tag mapping: `TagMapping` with an ordered fallback list per field (default singer = `SINGER` custom tag, then Album Artist). Hard-coded defaults until milestone 7. Year = first 4-digit run of the recording date.
    - Interim UI: dropped tracks form one flat, numbered list in the milonga pane (plain table, no sorting). Milestone 3 replaces it with tandas and cortina slots.
 3. **Milonga model and file:** tandas, cortina slots and overrides; save and load; tests for derivation rules.
+   - Rust owns the open milonga (`milonga/session.rs`, behind a `Mutex` in `AppState`). The UI sends actions (`milonga_drop`, `milonga_open`, `milonga_save`, `milonga_new`) and renders the `MilongaView` each one returns.
+   - The file stores only track paths, the cortina slots and the DJ's overrides. Tags are re-read from the audio files on open; tanda headers are always derived, never stored. Files missing on open stay in the milonga, flagged.
+   - Overrides: `None` = use the tag/derived value; `Some("")` = show nothing; a blank title override falls back to the tag. Tanda years override is free text ("1940s").
+   - Derivation compares values ignoring case and surrounding spaces; ties in "most common" go to the value that appears first in the tanda.
+   - Saves are atomic (temp file + rename in the same folder). Save As adds `.milonga` if missing. Files from a newer schema are refused with a clear message.
+   - Drops: onto a tanda appends to it, onto a cortina slot fills it (first audio file only; the rest is reported), anywhere else starts a new tanda at the end. Dropping a single `.milonga` file opens it. Drops and file actions run one at a time, in order.
+   - New / Open… / Save / Save As… (⌘N, ⌘O, ⌘S, ⇧⌘S), with an unsaved-changes question before New, Open and closing the window.
 4. **Milonga editor UI:** drop tracks from Finder into a specific tanda, reorder with dnd-kit, placeholder cortina slots, metadata panels with override and "Write to file".
 5. **Playback:** main output and queue, then the preview output with device pickers, then the fade button and 1 second of silence.
 6. **Display window:** pick a monitor, show live tanda info.
@@ -155,5 +162,7 @@ Also set up:
 - **Cortinas:** never auto-inserted. They play in full by default; a manual fade runs over the configurable fade time and is followed by 1s of silence.
 - **Custom tags need native lofty tags (milestone 2):** lofty 0.25's generic `Tag` drops keys it doesn't know (such as `SINGER`), so `tracks/tags.rs` reads each file with its concrete type and looks custom fields up in the native tag: ID3v2 `TXXX`, Vorbis comments, or MP4 `----:com.apple.iTunes:` freeform atoms.
 - **No library; drag from Finder (milestone 2, owner's call, 2026-11-30):** a separate library pane with Add folder / Add files buttons and a sources list was extra steps. Tracks are dragged from Finder straight into the milonga. The SQLite index, sources, rescan, the library grid and search, `rusqlite`, TanStack Table/Virtual and the dialog plugin were removed; tag reading and folder scanning were kept. Trade-off: there's no searching the whole collection by orchestra, singer or year; the DJ finds tracks through their Finder folder layout. Tags are read on every drop (fast enough for folders of hundreds of tracks); add a cache only if large drops prove slow.
+- **Milonga file = references + overrides only (milestone 3):** "Tanda metadata is stored in the milonga file" is read as: the DJ's overrides are stored; derived values are recomputed from the tags on every open, so they can't go stale. Trade-off: a track whose file is missing shows only its file name until it's found again.
+- **Moving a tanda and its cortina (open, milestone 4):** cortina slots currently belong to the gap between two tandas. Decide with the owner whether reordering tandas moves the following cortina along with the tanda or leaves it in place.
 - **ts-rs bindings are committed (milestone 2):** they're written to `src/ipc/bindings/` by `cargo test` (configured in `.cargo/config.toml`), excluded from prettier, and committed so the frontend builds without running cargo first.
 - **Git:** work on `main` during the early phase. Ask the owner before introducing feature branches.

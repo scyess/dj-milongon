@@ -1,48 +1,49 @@
-import { act, render, screen, within } from "@testing-library/react";
-import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DroppedTracks } from "../ipc/bindings/DroppedTracks";
-import { createFakeDrop, makeDropped, makeTrack } from "../test/tracks";
+import type { MilongaView } from "../ipc/bindings/MilongaView";
+import {
+  aimAt,
+  createFakeDrop,
+  fakeBackend,
+  makeDropResult,
+  makeTanda,
+  makeTrackView,
+  makeView,
+} from "../test/milonga";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
 // vi.mock is hoisted above the imports, so the fake must be created with vi.hoisted.
 const fakeDrop = vi.hoisted(() => ({ current: null as ReturnType<typeof createFakeDrop> | null }));
-vi.mock("../ipc/tracks", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../ipc/tracks")>()),
+vi.mock("../ipc/fileDrop", () => ({
   onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
     fakeDrop.current!.onFileDrop(...args),
 }));
 
-const recuerdo = makeTrack({ title: "Recuerdo" });
-const bahia = makeTrack({ title: "Bahía Blanca", orchestra: "Carlos Di Sarli" });
-const yumba = makeTrack({ title: "La yumba" });
+const twoTandas = makeView({
+  dirty: true,
+  tandas: [
+    makeTanda(["Recuerdo", "La yumba"]),
+    makeTanda(["Bahía Blanca"], { orchestra: "Carlos Di Sarli" }),
+  ],
+});
 
-/**
- * A fake Rust `read_tracks` command. `respond` maps the dropped paths to the
- * result, and may return a promise to control timing.
- */
-function mockReadTracks(respond: (paths: string[]) => DroppedTracks | Promise<DroppedTracks>) {
-  const calls: string[][] = [];
-  mockIPC(async (cmd, args) => {
-    if (cmd !== "read_tracks") throw new Error(`unexpected command ${cmd}`);
-    const { paths } = args as { paths: string[] };
-    calls.push(paths);
-    return respond(paths);
-  });
+/** Renders the pane over a backend whose milonga starts as `view`, and waits until it's ready. */
+async function renderPane(
+  view: MilongaView,
+  handlers: Record<string, (args: Record<string, unknown>) => unknown> = {},
+) {
+  const calls = fakeBackend({ milonga_view: () => view, ...handlers });
+  render(<MilongaPane />);
+  await waitFor(() => expect(fakeDrop.current!.onFileDrop).toHaveBeenCalled());
+  await screen.findByRole("heading", { name: new RegExp(view.name) });
+  await waitFor(() => expect(screen.getByRole("button", { name: "New" })).toBeEnabled());
   return calls;
 }
 
-function titles(): string[] {
-  const [, ...rows] = within(screen.getByRole("table", { name: "Tracks" })).getAllByRole("row");
-  return rows.map((row) => within(row).getAllByRole("cell")[1].textContent ?? "");
-}
-
-/** Renders the pane and waits until it's listening for drops. */
-async function renderPane() {
-  render(<MilongaPane />);
-  await vi.waitFor(() => expect(fakeDrop.current!.onFileDrop).toHaveBeenCalled());
-}
+const called = (calls: ReturnType<typeof fakeBackend>, cmd: string) =>
+  calls.filter((c) => c.cmd === cmd);
 
 describe("MilongaPane", () => {
   beforeEach(() => {
@@ -51,114 +52,258 @@ describe("MilongaPane", () => {
     useMilongaStore.setState(initialMilongaState);
   });
 
-  it("invites the DJ to drag tracks in", async () => {
-    mockReadTracks(() => makeDropped([]));
-    await renderPane();
-    expect(screen.getByText("Drag tracks or folders from Finder here.")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("0 tracks");
+  describe("showing the milonga", () => {
+    it("invites the DJ to drag tracks into an empty milonga", async () => {
+      await renderPane(makeView());
+      expect(screen.getByRole("heading", { name: "Untitled milonga" })).toBeInTheDocument();
+      expect(screen.getByText(/Drag tracks or folders from Finder here/)).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("0 tandas, 0 tracks");
+    });
+
+    it("shows each tanda's derived header and its tracks in order", async () => {
+      await renderPane(twoTandas);
+      const first = screen.getByRole("region", { name: "Tanda 1" });
+      expect(
+        within(first).getByText("Osvaldo Pugliese · Alberto Morán · 1944 · Tango · Traditional"),
+      ).toBeInTheDocument();
+      const [, ...rows] = within(first).getAllByRole("row");
+      expect(rows.map((r) => within(r).getAllByRole("cell")[1].textContent)).toEqual([
+        "Recuerdo",
+        "La yumba",
+      ]);
+      expect(screen.getByRole("status")).toHaveTextContent("2 tandas, 3 tracks");
+    });
+
+    it("leaves out header fields that are empty", async () => {
+      await renderPane(
+        makeView({ tandas: [makeTanda(["Recuerdo"], { singer: null, style: null })] }),
+      );
+      expect(screen.getByText("Osvaldo Pugliese · 1944 · Tango")).toBeInTheDocument();
+    });
+
+    it("shows an empty cortina slot as a placeholder between tandas", async () => {
+      await renderPane(twoTandas);
+      const slot = screen.getByRole("group", { name: "Cortina 1" });
+      expect(slot).toHaveTextContent("Empty: drop a file here");
+      expect(screen.queryByRole("group", { name: "Cortina 2" })).not.toBeInTheDocument();
+    });
+
+    it("shows a filled cortina slot", async () => {
+      await renderPane({
+        ...twoTandas,
+        cortinas: [
+          makeTrackView({
+            title: "Fly me to the moon",
+            orchestra: "Frank Sinatra",
+            durationMs: 45_000,
+          }),
+        ],
+      });
+      const slot = screen.getByRole("group", { name: "Cortina 1" });
+      expect(slot).toHaveTextContent("Fly me to the moon — Frank Sinatra");
+      expect(slot).toHaveTextContent("0:45");
+    });
+
+    it("flags tracks whose files are missing", async () => {
+      const tanda = makeTanda([]);
+      tanda.tracks = [makeTrackView({ title: "Gone", path: "/music/Gone.mp3" }, true)];
+      await renderPane(makeView({ tandas: [tanda] }));
+      const row = screen.getByText("Gone").closest("tr")!;
+      expect(row).toHaveClass("track-missing");
+      expect(row).toHaveAttribute("title", "File not found: /music/Gone.mp3");
+      expect(within(row).getByText("missing")).toBeInTheDocument();
+    });
+
+    it("marks unsaved changes", async () => {
+      await renderPane(twoTandas);
+      expect(
+        screen.getByRole("heading", { name: "Untitled milonga, unsaved changes" }),
+      ).toBeInTheDocument();
+    });
   });
 
-  it("adds dropped tracks in order, numbered", async () => {
-    const calls = mockReadTracks(() => makeDropped([recuerdo, bahia]));
-    await renderPane();
+  describe("dropping from Finder", () => {
+    it("starts a new tanda when dropped outside any tanda", async () => {
+      const after = makeView({ dirty: true, tandas: [makeTanda(["Recuerdo"])] });
+      const calls = await renderPane(makeView(), { milonga_drop: () => makeDropResult(after) });
+      aimAt(screen.getByText(/Drag tracks or folders/));
 
-    act(() => fakeDrop.current!.drop(["/music/Pugliese"]));
+      act(() => fakeDrop.current!.drop(["/music/Pugliese"]));
 
-    expect(await screen.findByText("Bahía Blanca")).toBeInTheDocument();
-    expect(calls).toEqual([["/music/Pugliese"]]);
-    expect(titles()).toEqual(["Recuerdo", "Bahía Blanca"]);
-    const firstRow = screen.getAllByRole("row")[1];
-    expect(within(firstRow).getByText("1")).toBeInTheDocument();
-    expect(within(firstRow).getByText("Osvaldo Pugliese")).toBeInTheDocument();
-    expect(within(firstRow).getByText("3:01")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("2 tracks");
+      expect(await screen.findByRole("region", { name: "Tanda 1" })).toBeInTheDocument();
+      expect(called(calls, "milonga_drop")[0].args).toEqual({
+        paths: ["/music/Pugliese"],
+        target: { kind: "newTanda" },
+      });
+    });
+
+    it("adds to the tanda it's dropped on", async () => {
+      const calls = await renderPane(twoTandas, { milonga_drop: () => makeDropResult(twoTandas) });
+      aimAt(within(screen.getByRole("region", { name: "Tanda 2" })).getByText("Bahía Blanca"));
+
+      act(() => fakeDrop.current!.drop(["/music/a.mp3"]));
+
+      await waitFor(() => expect(called(calls, "milonga_drop")).toHaveLength(1));
+      expect(called(calls, "milonga_drop")[0].args.target).toEqual({ kind: "tanda", index: 1 });
+    });
+
+    it("fills the cortina slot it's dropped on", async () => {
+      const calls = await renderPane(twoTandas, { milonga_drop: () => makeDropResult(twoTandas) });
+      aimAt(screen.getByRole("group", { name: "Cortina 1" }));
+
+      act(() => fakeDrop.current!.drop(["/music/cortina.mp3"]));
+
+      await waitFor(() => expect(called(calls, "milonga_drop")).toHaveLength(1));
+      expect(called(calls, "milonga_drop")[0].args.target).toEqual({ kind: "cortina", slot: 0 });
+    });
+
+    it("highlights the target under the cursor while dragging", async () => {
+      await renderPane(twoTandas);
+      const tanda = screen.getByRole("region", { name: "Tanda 2" });
+      aimAt(tanda);
+
+      act(() => fakeDrop.current!.over());
+      expect(tanda).toHaveClass("drop-hover");
+      expect(screen.getByRole("region", { name: "Tanda 1" })).not.toHaveClass("drop-hover");
+
+      act(() => fakeDrop.current!.leave());
+      expect(tanda).not.toHaveClass("drop-hover");
+    });
+
+    it("tells the DJ about skipped and unused files", async () => {
+      await renderPane(twoTandas, {
+        milonga_drop: () => makeDropResult(twoTandas, { unused: 1, skipped: 1 }),
+      });
+      act(() => fakeDrop.current!.drop(["/a.mp3", "/b.mp3", "/notes.pdf"]));
+      expect(
+        await screen.findByText(
+          "A cortina slot holds one file, so only the first of 2 was used. Skipped 1 item that isn't audio.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("opens a dropped .milonga file instead of adding it", async () => {
+      const saturday = makeView({
+        name: "Saturday",
+        path: "/m/Saturday.milonga",
+        tandas: [makeTanda(["A"])],
+      });
+      const calls = await renderPane(makeView(), { milonga_open: () => saturday });
+
+      act(() => fakeDrop.current!.drop(["/m/Saturday.milonga"]));
+
+      expect(await screen.findByRole("heading", { name: "Saturday" })).toBeInTheDocument();
+      expect(called(calls, "milonga_open")[0].args).toEqual({ path: "/m/Saturday.milonga" });
+      expect(called(calls, "milonga_drop")).toHaveLength(0);
+    });
+
+    it("shows errors from the Rust side", async () => {
+      await renderPane(twoTandas, {
+        milonga_drop: () => Promise.reject("there is no tanda 5"),
+      });
+      act(() => fakeDrop.current!.drop(["/a.mp3"]));
+      expect(await screen.findByRole("alert")).toHaveTextContent("there is no tanda 5");
+    });
   });
 
-  it("appends later drops after earlier ones", async () => {
-    mockReadTracks((paths) => makeDropped(paths[0] === "/first" ? [recuerdo] : [bahia]));
-    await renderPane();
+  describe("saving and opening", () => {
+    it("asks where to save a milonga that was never saved", async () => {
+      const user = userEvent.setup();
+      const saved = { ...twoTandas, name: "Saturday", path: "/m/Saturday.milonga", dirty: false };
+      const calls = await renderPane(twoTandas, {
+        "plugin:dialog|save": () => "/m/Saturday.milonga",
+        milonga_save: () => saved,
+      });
 
-    act(() => fakeDrop.current!.drop(["/first"]));
-    await screen.findByText("Recuerdo");
-    act(() => fakeDrop.current!.drop(["/second"]));
-    await screen.findByText("Bahía Blanca");
+      await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(titles()).toEqual(["Recuerdo", "Bahía Blanca"]);
-  });
+      expect(await screen.findByRole("heading", { name: "Saturday" })).toBeInTheDocument();
+      expect(called(calls, "milonga_save")[0].args).toEqual({ path: "/m/Saturday.milonga" });
+      expect(screen.getByRole("heading", { name: "Saturday" })).toBeInTheDocument();
+    });
 
-  it("keeps drop order even when an earlier drop takes longer to read", async () => {
-    let finishBigFolder: () => void = () => {};
-    const calls = mockReadTracks((paths) =>
-      paths[0] === "/big-folder"
-        ? new Promise(
-            (resolve) => (finishBigFolder = () => resolve(makeDropped([recuerdo, bahia]))),
-          )
-        : makeDropped([yumba]),
-    );
-    await renderPane();
+    it("saves in place once the milonga has a file", async () => {
+      const user = userEvent.setup();
+      const saturday = { ...twoTandas, name: "Saturday", path: "/m/Saturday.milonga" };
+      const calls = await renderPane(saturday, {
+        milonga_save: () => ({ ...saturday, dirty: false }),
+      });
 
-    act(() => fakeDrop.current!.drop(["/big-folder"]));
-    act(() => fakeDrop.current!.drop(["/one-file.mp3"]));
-    expect(screen.getByRole("status")).toHaveTextContent("Reading tracks…");
-    // The big folder's read must have reached the fake backend before we finish it.
-    await vi.waitFor(() => expect(calls).toEqual([["/big-folder"]]));
-    await act(async () => finishBigFolder());
+      await user.click(screen.getByRole("button", { name: "Save" }));
 
-    await screen.findByText("La yumba");
-    expect(titles()).toEqual(["Recuerdo", "Bahía Blanca", "La yumba"]);
-    expect(screen.getByRole("status")).toHaveTextContent("3 tracks");
-  });
+      await waitFor(() => expect(called(calls, "milonga_save")).toHaveLength(1));
+      expect(called(calls, "milonga_save")[0].args).toEqual({ path: null });
+      expect(called(calls, "plugin:dialog|save")).toHaveLength(0);
+    });
 
-  it("highlights the window while files are dragged over it", async () => {
-    mockReadTracks(() => makeDropped([recuerdo]));
-    await renderPane();
-    const pane = screen.getByRole("region", { name: "Milonga" });
+    it("does nothing when the save dialog is cancelled", async () => {
+      const user = userEvent.setup();
+      const calls = await renderPane(twoTandas, { "plugin:dialog|save": () => null });
 
-    act(() => fakeDrop.current!.enter());
-    expect(pane).toHaveClass("dragging");
-    act(() => fakeDrop.current!.leave());
-    expect(pane).not.toHaveClass("dragging");
+      await user.click(screen.getByRole("button", { name: "Save As…" }));
 
-    act(() => fakeDrop.current!.enter());
-    act(() => fakeDrop.current!.drop(["/music/a.mp3"]));
-    expect(pane).not.toHaveClass("dragging");
-    await screen.findByText("Recuerdo");
-  });
+      await waitFor(() => expect(called(calls, "plugin:dialog|save")).toHaveLength(1));
+      expect(called(calls, "milonga_save")).toHaveLength(0);
+      expect(
+        screen.getByRole("heading", { name: "Untitled milonga, unsaved changes" }),
+      ).toBeInTheDocument();
+    });
 
-  it("tells the DJ when dropped items were skipped", async () => {
-    mockReadTracks(() => makeDropped([recuerdo], 2));
-    await renderPane();
-    act(() => fakeDrop.current!.drop(["/music/a.mp3", "/notes.pdf", "/cover.jpg"]));
-    expect(await screen.findByText("Skipped 2 items that aren't audio.")).toBeInTheDocument();
-  });
+    it("asks before discarding unsaved changes, and keeps them on Cancel", async () => {
+      const user = userEvent.setup();
+      const calls = await renderPane(twoTandas, {
+        "plugin:dialog|message": () => "Cancel",
+        milonga_new: () => makeView(),
+      });
 
-  it("marks tracks whose tags could not be read", async () => {
-    mockReadTracks(() =>
-      makeDropped([makeTrack({ title: "broken", tagError: "not a recognized audio file" })]),
-    );
-    await renderPane();
-    act(() => fakeDrop.current!.drop(["/music/broken.mp3"]));
-    const cell = await screen.findByText("broken");
-    const row = cell.closest("tr");
-    expect(row).toHaveClass("track-unreadable");
-    expect(row).toHaveAttribute("title", "Could not read tags: not a recognized audio file");
-  });
+      await user.click(screen.getByRole("button", { name: "New" }));
 
-  it("shows errors from the Rust side", async () => {
-    mockReadTracks(() => Promise.reject("internal error: background task failed"));
-    await renderPane();
-    act(() => fakeDrop.current!.drop(["/music"]));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "internal error: background task failed",
-    );
-  });
+      await waitFor(() => expect(called(calls, "plugin:dialog|message")).toHaveLength(1));
+      expect(called(calls, "milonga_new")).toHaveLength(0);
+      expect(screen.getByRole("region", { name: "Tanda 1" })).toBeInTheDocument();
+    });
 
-  it("stops listening for drops when unmounted", async () => {
-    mockReadTracks(() => makeDropped([recuerdo]));
-    const { unmount } = render(<MilongaPane />);
-    await vi.waitFor(() => expect(fakeDrop.current!.onFileDrop).toHaveBeenCalled());
-    unmount();
-    await act(async () => fakeDrop.current!.drop(["/music/a.mp3"]));
-    expect(useMilongaStore.getState().tracks).toEqual([]);
+    it("discards unsaved changes when the DJ confirms", async () => {
+      const user = userEvent.setup();
+      await renderPane(twoTandas, {
+        "plugin:dialog|message": () => "Discard",
+        milonga_new: () => makeView(),
+      });
+
+      await user.click(screen.getByRole("button", { name: "New" }));
+
+      expect(await screen.findByText(/Drag tracks or folders/)).toBeInTheDocument();
+    });
+
+    it("opens the file picked in the Open dialog without asking when nothing is unsaved", async () => {
+      const user = userEvent.setup();
+      const saturday = makeView({
+        name: "Saturday",
+        path: "/m/Saturday.milonga",
+        tandas: [makeTanda(["A"])],
+      });
+      const calls = await renderPane(makeView(), {
+        "plugin:dialog|open": () => "/m/Saturday.milonga",
+        milonga_open: () => saturday,
+      });
+
+      await user.click(screen.getByRole("button", { name: "Open…" }));
+
+      expect(await screen.findByRole("heading", { name: "Saturday" })).toBeInTheDocument();
+      expect(called(calls, "plugin:dialog|message")).toHaveLength(0);
+    });
+
+    it("shows why a file could not be opened", async () => {
+      const user = userEvent.setup();
+      await renderPane(makeView(), {
+        "plugin:dialog|open": () => "/m/Broken.milonga",
+        milonga_open: () => Promise.reject("not a valid milonga file: expected value at line 1"),
+      });
+
+      await user.click(screen.getByRole("button", { name: "Open…" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("not a valid milonga file");
+      expect(screen.getByRole("heading", { name: "Untitled milonga" })).toBeInTheDocument();
+    });
   });
 });
