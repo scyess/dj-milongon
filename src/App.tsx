@@ -3,6 +3,7 @@ import { getAppVersion } from "./ipc/commands";
 import { onCloseRequested } from "./ipc/window";
 import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
+import { PlayerBar } from "./player/PlayerBar";
 import "./App.css";
 
 /** ⌘N / ⌘O / ⌘S / ⇧⌘S (Ctrl on Windows). */
@@ -22,8 +23,8 @@ function handleShortcut(event: KeyboardEvent) {
 }
 
 /**
- * Main window shell. The milonga fills the window; tracks are dragged in
- * from Finder (there is no separate library).
+ * Main window shell. The milonga fills the window, with the player bar
+ * below; tracks are dragged in from Finder (there is no separate library).
  */
 function App() {
   const [version, setVersion] = useState<string | null>(null);
@@ -62,6 +63,7 @@ function App() {
       <main className="app-panes">
         <MilongaPane />
       </main>
+      <PlayerBar />
     </div>
   );
 }

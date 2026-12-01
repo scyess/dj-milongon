@@ -320,3 +320,67 @@ describe("removing", () => {
     expect(within(panel()).getByText(/Select a track or a tanda/)).toBeInTheDocument();
   });
 });
+
+describe("milonga settings", () => {
+  beforeEach(() => useMilongaStore.setState(initialMilongaState));
+
+  const settings = () => within(screen.getByRole("region", { name: "Milonga settings" }));
+
+  it("chooses how much silence goes between tracks", async () => {
+    const { user, calls } = await setup(milonga());
+    expect(settings().getByLabelText("Between tracks of a tanda")).toHaveValue("none");
+    await user.selectOptions(settings().getByLabelText("Between tracks of a tanda"), "Fixed gap");
+    expect(edits(calls)).toEqual([{ kind: "setTrackGap", gap: { mode: "fixed", ms: 2000 } }]);
+  });
+
+  it("edits the gap in seconds", async () => {
+    const view = { ...milonga(), trackGap: { mode: "minimum", ms: 2000 } as const };
+    const { user, calls } = await setup(view);
+    const gap = settings().getByLabelText("Gap (seconds)");
+    expect(gap).toHaveValue(2);
+    await user.clear(gap);
+    await user.type(gap, "2.5{Enter}");
+    expect(edits(calls)).toEqual([{ kind: "setTrackGap", gap: { mode: "minimum", ms: 2500 } }]);
+  });
+
+  it("overrides the fade time, and typing the default back removes the override", async () => {
+    // A backend that keeps the fade time, as Rust does.
+    let current = milonga();
+    const { user, calls } = await setup(current, {
+      milonga_edit: (args) => {
+        current = { ...current, fadeMs: (args.edit as { ms: number | null }).ms };
+        return current;
+      },
+    });
+    // Looked up each time: the field is re-created when the value changes.
+    const fade = () => settings().getByLabelText("Cortina fade (seconds)");
+    expect(fade()).toHaveValue(3);
+    await user.clear(fade());
+    await user.type(fade(), "5{Enter}");
+    await waitFor(() => expect(fade()).toHaveValue(5));
+    await user.clear(fade());
+    await user.type(fade(), "3{Enter}");
+    expect(edits(calls)).toEqual([
+      { kind: "setFadeMs", ms: 5000 },
+      { kind: "setFadeMs", ms: null },
+    ]);
+  });
+
+  it("resets an overridden fade time", async () => {
+    const { user, calls } = await setup({ ...milonga(), fadeMs: 5000 });
+    expect(settings().getByLabelText("Cortina fade (seconds)")).toHaveValue(5);
+    await user.click(settings().getByRole("button", { name: "Reset Cortina fade (seconds)" }));
+    expect(edits(calls)).toEqual([{ kind: "setFadeMs", ms: null }]);
+  });
+
+  it("refuses times out of range", async () => {
+    const { user, calls } = await setup(milonga());
+    const fade = settings().getByLabelText("Cortina fade (seconds)");
+    await user.clear(fade);
+    await user.type(fade, "90");
+    expect(settings().getByText("Enter 0.5 to 30 seconds.")).toBeInTheDocument();
+    await user.tab();
+    expect(edits(calls)).toEqual([]);
+    expect(fade).toHaveValue(3);
+  });
+});

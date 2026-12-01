@@ -54,7 +54,10 @@ src-tauri/src/
                         write.rs ("Write changes back to original file": the ONLY code that modifies audio files)
   milonga/              model.rs, file.rs (only place that reads/writes .milonga files), session.rs (the open milonga + MilongaView)
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering
-  playback/             engine.rs (state machine), preview.rs, fade.rs
+  playback/             deck.rs (the rodio Source each output plays: gapless switching, gaps, fade; audio thread),
+                        player.rs (main output controller: play order, queueing, transport), preview.rs,
+                        order.rs (pure play-order rules), loader.rs, output.rs (devices), silence.rs
+  settings.rs           app settings file (audio devices for now)
   display/              events.rs (now-playing payload)
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
@@ -64,7 +67,8 @@ src/
 Rules:
 
 - Domain logic lives in pure Rust modules with unit tests. The UI renders and sends user actions to Rust; it doesn't reimplement derivation rules.
-- The playback engine owns audio state and **sends events**. Both windows listen to those events.
+- The playback engine owns audio state and **sends events** (`playback`, `preview`). Both windows listen to those events.
+- The audio thread never waits on a lock: controllers talk to decks only through channels. Locks in `AppState` are taken in one order: session, player, preview, audio.
 - Any change to the milonga file format bumps `schemaVersion` and keeps old files loadable (convert them in `milonga/file.rs`).
 - No `unwrap()` or `expect()` outside tests and `main`/`run`. Return `Result` with `thiserror` error types.
 
@@ -88,8 +92,8 @@ Rules:
 0. Toolchain ✅
 1. Scaffold ✅
 2. Track import: drag from Finder, read tags ✅
-3. Milonga model and file
-4. Milonga editor UI
+3. Milonga model and file ✅
+4. Milonga editor UI ✅
 5. Playback and preview, cortina fade
 6. Display window
 7. Settings and polish, then the Windows build

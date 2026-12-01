@@ -7,6 +7,9 @@ import { parseId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { formatDuration } from "./format";
 import { useMilongaStore } from "./milongaStore";
+import { samePos } from "../player/nowPlaying";
+import { PreviewButton } from "../player/PreviewButton";
+import { usePlayerStore } from "../player/playerStore";
 
 type Props = {
   tanda: TandaView;
@@ -76,6 +79,9 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered }: Props) {
             <th className="col-year">Year</th>
             <th className="col-genre">Genre</th>
             <th className="col-duration">Time</th>
+            <th className="col-actions">
+              <span className="visually-hidden">Preview</span>
+            </th>
           </tr>
         </thead>
         <SortableContext items={trackIds} strategy={verticalListSortingStrategy}>
@@ -86,7 +92,7 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered }: Props) {
             })}
             {trackIds.length === 0 && (
               <tr className="empty-tanda">
-                <td colSpan={7}>Empty tanda: drag tracks here, or remove it.</td>
+                <td colSpan={8}>Empty tanda: drag tracks here, or remove it.</td>
               </tr>
             )}
           </tbody>
@@ -104,6 +110,9 @@ function TrackRow({ id, item, position }: { id: string; item: TrackView; positio
   });
   const at = parseId(id);
   const { track, missing, overrides } = item;
+  const playingAt = usePlayerStore((s) => s.playback?.current?.at);
+  const playing =
+    at?.kind === "track" && samePos(playingAt, { kind: "track", tanda: at.tanda, index: at.index });
 
   const selected =
     at?.kind === "track" &&
@@ -118,6 +127,7 @@ function TrackRow({ id, item, position }: { id: string; item: TrackView; positio
     missing && "track-missing",
     !missing && track.tagError && "track-unreadable",
     selected && "selected",
+    playing && "playing",
     isDragging && "dragging-item",
   ];
 
@@ -131,6 +141,7 @@ function TrackRow({ id, item, position }: { id: string; item: TrackView; positio
       className={classes.filter(Boolean).join(" ") || undefined}
       title={tooltip}
       aria-selected={selected}
+      aria-current={playing || undefined}
       onClick={() =>
         at?.kind === "track" && select({ kind: "track", at: { tanda: at.tanda, index: at.index } })
       }
@@ -139,7 +150,7 @@ function TrackRow({ id, item, position }: { id: string; item: TrackView; positio
       // dnd-kit's attributes say role="button"; a table row must stay a row.
       role="row"
     >
-      <td className="col-index">{position}</td>
+      <td className="col-index">{playing ? <span title="Playing">▶</span> : position}</td>
       <td>
         {track.title}
         {edited && (
@@ -154,6 +165,14 @@ function TrackRow({ id, item, position }: { id: string; item: TrackView; positio
       <td className="col-year">{track.year}</td>
       <td className="col-genre">{track.genre}</td>
       <td className="col-duration">{formatDuration(track.durationMs)}</td>
+      <td className="col-actions">
+        <PreviewButton
+          className="preview-button"
+          path={track.path}
+          name={track.title}
+          disabled={missing}
+        />
+      </td>
     </tr>
   );
 }

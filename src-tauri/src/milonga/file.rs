@@ -5,7 +5,10 @@
 //!
 //! ```yaml
 //! # DJ Milongón milonga
-//! schemaVersion: 3
+//! schemaVersion: 4
+//! trackGap:            # optional; none means tracks play back to back
+//!   mode: fixed        # or minimum
+//!   ms: 2000
 //! items:
 //!   - type: tanda
 //!     tracks:
@@ -32,6 +35,8 @@
 //! - 3: a track's `year` override may be `''` (no year); tracks no longer have
 //!   a `style` override (style is set per tanda). Version 2 files load as-is:
 //!   their track `style` overrides are ignored.
+//! - 4: optional `trackGap` (silence between the tracks of a tanda). Older
+//!   files have none, which means no gap.
 //!
 //! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
 //! the list above, and converting the old version in [`from_text`].
@@ -45,7 +50,7 @@ use thiserror::Error;
 
 use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -143,9 +148,10 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Version 2 is a subset of 3, apart from track `style` overrides,
-        // which serde skips as unknown fields.
-        2 | 3 => parse::<File<Milonga>>(text)?.milonga,
+        // Versions 2 and 3 are subsets of 4 (a missing `trackGap` means none),
+        // apart from version 2's track `style` overrides, which serde skips
+        // as unknown fields.
+        2..=4 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -214,19 +220,19 @@ pub fn with_extension(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::milonga::model::{TandaOverrides, TrackOverrides, TrackRef, YearOverride};
+    use crate::milonga::model::{TandaOverrides, TrackGap, TrackOverrides, TrackRef, YearOverride};
 
     fn sample() -> Milonga {
         let mut milonga = Milonga::default();
         milonga.push_tanda(Tanda::new(vec![
             TrackRef::new("/Music/Pugliese/Recuerdo.flac"),
-            TrackRef {
-                path: "/Music/Pugliese/La yumba.flac".into(),
-                overrides: TrackOverrides {
+            TrackRef::with_overrides(
+                "/Music/Pugliese/La yumba.flac",
+                TrackOverrides {
                     year: Some(YearOverride::Year(1946)),
                     ..TrackOverrides::default()
                 },
-            },
+            ),
         ]));
         milonga.push_tanda(Tanda {
             tracks: vec![TrackRef::new("/Music/Di Sarli/Bahía Blanca.mp3")],
@@ -253,7 +259,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 3\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 4\n"),
             "{text}"
         );
 
@@ -321,13 +327,15 @@ mod tests {
         milonga.push_tanda(Tanda::new(
             tricky
                 .iter()
-                .map(|s| TrackRef {
-                    path: format!("/Music/{s}.mp3"),
-                    overrides: TrackOverrides {
-                        title: Some((*s).to_owned()),
-                        singer: Some((*s).to_owned()),
-                        ..TrackOverrides::default()
-                    },
+                .map(|s| {
+                    TrackRef::with_overrides(
+                        format!("/Music/{s}.mp3"),
+                        TrackOverrides {
+                            title: Some((*s).to_owned()),
+                            singer: Some((*s).to_owned()),
+                            ..TrackOverrides::default()
+                        },
+                    )
                 })
                 .collect(),
         ));
@@ -395,15 +403,40 @@ items:
     }
 
     #[test]
+    fn the_track_gap_round_trips_and_is_left_out_when_there_is_none() {
+        let mut milonga = sample();
+        assert!(!to_text(&milonga).unwrap().contains("trackGap"));
+
+        milonga.set_track_gap(TrackGap::Minimum { ms: 2500 });
+        let text = to_text(&milonga).unwrap();
+        assert!(
+            text.contains("trackGap:\n  mode: minimum\n  ms: 2500\n"),
+            "{text}"
+        );
+        assert_eq!(from_text(&text).unwrap(), milonga);
+    }
+
+    #[test]
+    fn version_3_files_load_with_no_track_gap() {
+        let v3 = "schemaVersion: 3
+items:
+- type: tanda
+  tracks:
+  - path: /Music/a.mp3
+";
+        assert_eq!(from_text(v3).unwrap().track_gap(), TrackGap::None);
+    }
+
+    #[test]
     fn a_hidden_year_round_trips_as_an_empty_string() {
         let mut milonga = Milonga::default();
-        milonga.push_tanda(Tanda::new(vec![TrackRef {
-            path: "/Music/a.mp3".into(),
-            overrides: TrackOverrides {
+        milonga.push_tanda(Tanda::new(vec![TrackRef::with_overrides(
+            "/Music/a.mp3",
+            TrackOverrides {
                 year: Some(YearOverride::Hidden),
                 ..TrackOverrides::default()
             },
-        }]));
+        )]));
         let text = to_text(&milonga).unwrap();
         assert!(text.contains("year: \"\""), "{text}");
         assert_eq!(from_text(&text).unwrap(), milonga);
@@ -430,8 +463,12 @@ items:
 
     #[test]
     fn files_from_a_newer_version_are_refused() {
-        let err = from_text("schemaVersion: 4\nitems: []\n").unwrap_err();
-        assert!(matches!(err, FileError::NewerSchema { found: 4 }), "{err}");
+        let newer = SCHEMA_VERSION + 1;
+        let err = from_text(&format!("schemaVersion: {newer}\nitems: []\n")).unwrap_err();
+        assert!(
+            matches!(err, FileError::NewerSchema { found } if found == newer),
+            "{err}"
+        );
     }
 
     #[test]

@@ -422,3 +422,42 @@
 .panel-actions .danger {
   color: var(--error);
 }
+
+/* --- playback --- */
+
+.track-list .col-actions {
+  width: 32px;
+  text-align: center;
+}
+
+.preview-button {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.preview-button:hover:not(:disabled),
+.preview-button:focus-visible {
+  opacity: 1;
+}
+
+.preview-button:disabled {
+  cursor: default;
+  opacity: 0.2;
+}
+
+.track-list tbody tr.playing td,
+.cortina-slot.playing {
+  background: var(--row-hover);
+  font-weight: 600;
+}
+
+.track-list tbody tr.playing .col-index {
+  color: var(--accent);
+}
+
+.milonga-settings {
+  margin-top: 16px;
+}

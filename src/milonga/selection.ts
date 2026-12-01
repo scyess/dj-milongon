@@ -61,6 +61,8 @@ export function selectionAfter(edit: Edit, selection: Selection): Selection {
     case "clearCortina":
     case "setTrackOverrides":
     case "setTandaOverrides":
+    case "setFadeMs":
+    case "setTrackGap":
       return selection;
   }
 }

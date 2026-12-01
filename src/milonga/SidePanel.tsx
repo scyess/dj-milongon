@@ -2,7 +2,10 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TandaOverrides } from "../ipc/bindings/TandaOverrides";
 import type { TrackOverrides } from "../ipc/bindings/TrackOverrides";
+import type { TrackGap } from "../ipc/bindings/TrackGap";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
+import { PreviewButton } from "../player/PreviewButton";
+import { usePlayerStore } from "../player/playerStore";
 import { useMilongaStore } from "./milongaStore";
 import { countOverrides, textOverride, titleOverride, yearOverride } from "./overrides";
 
@@ -22,7 +25,10 @@ export function SidePanel() {
     content = <TandaPanel view={view} index={selection.index} />;
   } else {
     content = (
-      <p className="panel-hint">Select a track or a tanda header to see and edit its details.</p>
+      <>
+        <p className="panel-hint">Select a track or a tanda header to see and edit its details.</p>
+        {view && <MilongaSettings view={view} />}
+      </>
     );
   }
   return (
@@ -45,6 +51,7 @@ type TextKey = "orchestra" | "singer" | "genre";
 
 function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
   const { edit, writeTags } = useMilongaStore.getState();
+  const { playFrom } = usePlayerStore.getState();
   const tanda = view.tandas[at.tanda];
   const item = tanda.tracks[at.index];
   const { track, tags, overrides, missing } = item;
@@ -79,6 +86,17 @@ function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
       {missing && (
         <p className="panel-warning">The file is missing, so it can't be played or written to.</p>
       )}
+      <div className="panel-actions">
+        <button
+          type="button"
+          onClick={() => playFrom({ kind: "track", ...at })}
+          disabled={missing}
+          title="Play the milonga from this track, replacing what's playing"
+        >
+          ▶ Play from here
+        </button>
+        <PreviewButton path={track.path} name={track.title} disabled={missing} text="Preview" />
+      </div>
 
       <OverrideField
         key={`${key}:title:${track.title}`}
@@ -136,6 +154,7 @@ type TandaKey = "orchestra" | "singer" | "years" | "genre";
 
 function TandaPanel({ view, index }: { view: MilongaView; index: number }) {
   const { edit, removeSelected } = useMilongaStore.getState();
+  const { playFrom } = usePlayerStore.getState();
   const tanda = view.tandas[index];
   const { info, derived, overrides } = tanda;
   const setOverrides = useOverrideEditor(overrides, (next: TandaOverrides) =>
@@ -163,6 +182,16 @@ function TandaPanel({ view, index }: { view: MilongaView; index: number }) {
       <p className="panel-subtitle">
         {tanda.tracks.length} {tanda.tracks.length === 1 ? "track" : "tracks"}
       </p>
+      <div className="panel-actions">
+        <button
+          type="button"
+          onClick={() => playFrom({ kind: "track", tanda: index, index: 0 })}
+          disabled={tanda.tracks.length === 0}
+          title="Play the milonga from this tanda, replacing what's playing"
+        >
+          ▶ Play this tanda
+        </button>
+      </div>
       {field("orchestra", "Orchestra")}
       {field("singer", "Singer")}
       {field("years", "Years")}
@@ -184,6 +213,135 @@ function TandaPanel({ view, index }: { view: MilongaView; index: number }) {
         </button>
       </div>
     </>
+  );
+}
+
+const GAP_NOTES: Record<TrackGap["mode"], string> = {
+  none: "Tracks play back to back, with only the silence in the files.",
+  fixed: "This much silence is added after each track of a tanda.",
+  minimum:
+    "At least this much silence between the tracks of a tanda, counting the silence already in the files.",
+};
+
+/** Settings saved in this milonga: the gap between tracks, and the cortina fade time. */
+function MilongaSettings({ view }: { view: MilongaView }) {
+  const { edit } = useMilongaStore.getState();
+  const gap = view.trackGap;
+  const setGap = (next: TrackGap) => edit({ kind: "setTrackGap", gap: next });
+
+  return (
+    <section className="milonga-settings" aria-label="Milonga settings">
+      <h3 className="panel-title">This milonga</h3>
+      <div className="panel-field">
+        <label htmlFor="field-gap-mode">Between tracks of a tanda</label>
+        <select
+          id="field-gap-mode"
+          value={gap.mode}
+          onChange={(e) => {
+            const mode = e.target.value as TrackGap["mode"];
+            const ms = gap.mode === "none" ? DEFAULT_GAP_MS : gap.ms;
+            setGap(mode === "none" ? { mode } : { mode, ms });
+          }}
+        >
+          <option value="none">No gap</option>
+          <option value="fixed">Fixed gap</option>
+          <option value="minimum">Minimum gap</option>
+        </select>
+      </div>
+      {gap.mode !== "none" && (
+        <SecondsField
+          key={`gap:${gap.mode}:${gap.ms}`}
+          id="field-gap"
+          label="Gap (seconds)"
+          ms={gap.ms}
+          min={0}
+          onCommit={(ms) => setGap({ mode: gap.mode, ms })}
+        />
+      )}
+      <p className="panel-note">{GAP_NOTES[gap.mode]}</p>
+      <SecondsField
+        key={`fade:${view.fadeMs}`}
+        id="field-fade"
+        label="Cortina fade (seconds)"
+        ms={view.fadeMs ?? view.defaultFadeMs}
+        min={0.5}
+        overridden={view.fadeMs !== null}
+        onCommit={(ms) => edit({ kind: "setFadeMs", ms: ms === view.defaultFadeMs ? null : ms })}
+        onReset={() => edit({ kind: "setFadeMs", ms: null })}
+      />
+      <p className="panel-note">
+        “Fade cortina” fades over this time, then plays 1 second of silence before the next tanda.
+      </p>
+    </section>
+  );
+}
+
+/** The gap a newly chosen gap mode starts with. */
+const DEFAULT_GAP_MS = 2000;
+const MAX_SECONDS = 30;
+
+/** A number of seconds, edited as text and committed on Enter or leaving the field. */
+function SecondsField({
+  id,
+  label,
+  ms,
+  min,
+  overridden = false,
+  onCommit,
+  onReset,
+}: {
+  id: string;
+  label: string;
+  ms: number;
+  min: number;
+  overridden?: boolean;
+  onCommit: (ms: number) => void;
+  onReset?: () => void;
+}) {
+  const shown = String(ms / 1000);
+  const [draft, setDraft] = useState(shown);
+  const seconds = Number(draft);
+  const valid = draft.trim() !== "" && seconds >= min && seconds <= MAX_SECONDS;
+  const commit = () => {
+    if (valid && draft !== shown) onCommit(Math.round(seconds * 1000));
+    else if (!valid) setDraft(shown);
+  };
+  return (
+    <div className={`panel-field${overridden ? " overridden" : ""}`}>
+      <label htmlFor={id}>{label}</label>
+      <div className="panel-input-row">
+        <input
+          id={id}
+          type="number"
+          min={min}
+          max={MAX_SECONDS}
+          step={0.5}
+          value={draft}
+          aria-invalid={valid ? undefined : true}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+        />
+        {overridden && onReset && (
+          <button
+            type="button"
+            className="reset"
+            onClick={onReset}
+            aria-label={`Reset ${label}`}
+            title="Use the app's default"
+          >
+            ↺
+          </button>
+        )}
+      </div>
+      {!valid && (
+        <p className="panel-error">
+          Enter {min} to {MAX_SECONDS} seconds.
+        </p>
+      )}
+    </div>
   );
 }
 

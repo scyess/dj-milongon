@@ -12,10 +12,11 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use super::file::{self, FileError};
-use super::model::{EditError, Milonga, Tanda, TandaOverrides, TrackOverrides, TrackRef};
+use super::model::{EditError, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef};
 use crate::metadata::derive::{
     TandaInfo, apply_tanda_overrides, apply_track_overrides, derive_tanda,
 };
+use crate::playback::player::DEFAULT_FADE_MS;
 use crate::tracks::Track;
 use crate::tracks::tags::{TagMapping, read_track};
 use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
@@ -81,6 +82,14 @@ pub enum Edit {
         index: u32,
         overrides: TandaOverrides,
     },
+    /// The fade time for "Fade cortina" (`None` = the app's default).
+    SetFadeMs {
+        ms: Option<u32>,
+    },
+    /// The silence between the tracks of a tanda.
+    SetTrackGap {
+        gap: TrackGap,
+    },
 }
 
 /// Everything the UI shows of the open milonga.
@@ -94,6 +103,11 @@ pub struct MilongaView {
     pub path: Option<String>,
     /// Unsaved changes.
     pub dirty: bool,
+    /// The fade time this milonga sets, if any.
+    pub fade_ms: Option<u32>,
+    /// The fade time used when the milonga doesn't set one.
+    pub default_fade_ms: u32,
+    pub track_gap: TrackGap,
     pub tandas: Vec<TandaView>,
     /// `cortinas[i]` sits between `tandas[i]` and `tandas[i + 1]`.
     pub cortinas: Vec<Option<TrackView>>,
@@ -284,6 +298,8 @@ impl Session {
             Edit::SetTandaOverrides { index, overrides } => {
                 milonga.set_tanda_overrides(index as usize, overrides)?;
             }
+            Edit::SetFadeMs { ms } => milonga.set_fade_ms(ms),
+            Edit::SetTrackGap { gap } => milonga.set_track_gap(gap),
         }
         if self.milonga != before {
             self.dirty = true;
@@ -315,6 +331,10 @@ impl Session {
         self.milonga.set_track_overrides(tanda, index, remaining)?;
         self.dirty = true;
         Ok(())
+    }
+
+    pub fn milonga(&self) -> &Milonga {
+        &self.milonga
     }
 
     pub fn view(&self) -> MilongaView {
@@ -355,6 +375,9 @@ impl Session {
             ),
             path: self.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
             dirty: self.dirty,
+            fade_ms: self.milonga.fade_ms(),
+            default_fade_ms: DEFAULT_FADE_MS,
+            track_gap: self.milonga.track_gap(),
             tandas,
             cortinas,
         }
@@ -641,6 +664,26 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.to_string(), "tanda 2 has no track 6");
         assert_eq!(session.view(), before);
+    }
+
+    #[test]
+    fn the_fade_time_and_track_gap_are_milonga_settings() {
+        let mut session = two_tandas();
+        let view = session.view();
+        assert_eq!(view.fade_ms, None);
+        assert_eq!(view.default_fade_ms, DEFAULT_FADE_MS);
+        assert_eq!(view.track_gap, TrackGap::None);
+
+        session.apply(Edit::SetFadeMs { ms: Some(5000) }).unwrap();
+        session
+            .apply(Edit::SetTrackGap {
+                gap: TrackGap::Fixed { ms: 2000 },
+            })
+            .unwrap();
+        let view = session.view();
+        assert_eq!(view.fade_ms, Some(5000));
+        assert_eq!(view.track_gap, TrackGap::Fixed { ms: 2000 });
+        assert!(view.dirty);
     }
 
     #[test]

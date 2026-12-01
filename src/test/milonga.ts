@@ -66,6 +66,9 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
     name: "Untitled milonga",
     path: null,
     dirty: false,
+    fadeMs: null,
+    defaultFadeMs: 3000,
+    trackGap: { mode: "none" },
     tandas,
     cortinas: tandas.slice(1).map(() => null),
     ...overrides,
@@ -85,16 +88,22 @@ type Handler = (args: Record<string, unknown>) => unknown;
  * Dialogs go through IPC too: `plugin:dialog|open` and `plugin:dialog|save`
  * return a path or null; `plugin:dialog|message` returns the clicked
  * button's label ("Discard" or "Cancel" for our unsaved-changes question).
+ *
+ * Events are mocked too: what the UI `listen`s to, a test can `emit`.
  */
 export function fakeBackend(handlers: Record<string, Handler>) {
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-  mockIPC(async (cmd, payload) => {
-    const args = (payload ?? {}) as Record<string, unknown>;
-    calls.push({ cmd, args });
-    const handler = handlers[cmd];
-    if (!handler) throw new Error(`unexpected command ${cmd}`);
-    return handler(args);
-  });
+  mockIPC(
+    async (cmd, payload) => {
+      const args = (payload ?? {}) as Record<string, unknown>;
+      calls.push({ cmd, args });
+      const handler = handlers[cmd];
+      if (!handler) throw new Error(`unexpected command ${cmd}`);
+      return handler(args);
+    },
+    // `listen` works, and the test can `emit` events as if from Rust.
+    { shouldMockEvents: true },
+  );
   return calls;
 }
 

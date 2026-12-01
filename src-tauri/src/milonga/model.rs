@@ -6,6 +6,8 @@
 //! singer, years...) is derived from them every time (see `metadata/derive.rs`),
 //! so the file never holds stale copies of tags.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
@@ -35,8 +37,53 @@ pub struct Milonga {
     /// Fade time for "Fade cortina", overriding the app-wide default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fade_ms: Option<u32>,
+    /// Silence between the tracks of a tanda.
+    #[serde(default, skip_serializing_if = "TrackGap::is_none")]
+    track_gap: TrackGap,
     #[serde(default)]
     items: Vec<Item>,
+}
+
+/// What plays between two tracks of the same tanda. (Cortinas get no extra
+/// silence, apart from the second after a manual fade.)
+///
+/// In the file: `trackGap: {mode: fixed, ms: 2000}`; no `trackGap` means none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(tag = "mode", rename_all = "camelCase")]
+#[ts(export)]
+pub enum TrackGap {
+    /// Back to back, like a music player.
+    #[default]
+    None,
+    /// Add `ms` of silence after each track.
+    Fixed { ms: u32 },
+    /// At least `ms` of silence between tracks, counting the silence already
+    /// at the end of one track and the start of the next. Only the difference
+    /// is added; nothing is trimmed.
+    Minimum { ms: u32 },
+}
+
+impl TrackGap {
+    pub fn is_none(&self) -> bool {
+        *self == TrackGap::None
+    }
+}
+
+/// Identifies one track or cortina slot while the app runs, so playback can
+/// follow the playing item through edits (moved, or its neighbours removed).
+///
+/// Every new `TrackRef` or `CortinaSlot` gets a fresh id, including those read
+/// from a file. Ids aren't saved, and two items are equal regardless of their
+/// ids, like a Java `transient` field left out of `equals()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ItemId(u64);
+
+impl Default for ItemId {
+    fn default() -> Self {
+        // A global counter: like Java's `AtomicLong.getAndIncrement()`.
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 /// One entry in the milonga's play order.
@@ -53,12 +100,20 @@ pub enum Item {
 
 /// A place for a cortina. Empty (`path: None`) until the DJ fills it:
 /// cortinas are never filled automatically.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CortinaSlot {
     /// Absolute path to the audio file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    #[serde(skip)]
+    pub id: ItemId,
+}
+
+impl PartialEq for CortinaSlot {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -72,13 +127,21 @@ pub struct Tanda {
 
 /// One track in a tanda. The same file may appear more than once in a milonga,
 /// so overrides belong to this occurrence, not to the file.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackRef {
     /// Absolute path to the audio file.
     pub path: String,
     #[serde(default, skip_serializing_if = "TrackOverrides::is_empty")]
     pub overrides: TrackOverrides,
+    #[serde(skip)]
+    pub id: ItemId,
+}
+
+impl PartialEq for TrackRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path && self.overrides == other.overrides
+    }
 }
 
 /// The DJ's edits to one track's tags, kept in the milonga (never written to
@@ -198,9 +261,14 @@ impl TandaOverrides {
 
 impl TrackRef {
     pub fn new(path: impl Into<String>) -> Self {
+        Self::with_overrides(path, TrackOverrides::default())
+    }
+
+    pub fn with_overrides(path: impl Into<String>, overrides: TrackOverrides) -> Self {
         Self {
             path: path.into(),
-            overrides: TrackOverrides::default(),
+            overrides,
+            id: ItemId::default(),
         }
     }
 }
@@ -219,7 +287,7 @@ impl Milonga {
     pub fn with_fade_ms(fade_ms: Option<u32>) -> Self {
         Self {
             fade_ms,
-            items: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -245,6 +313,18 @@ impl Milonga {
 
     pub fn fade_ms(&self) -> Option<u32> {
         self.fade_ms
+    }
+
+    pub fn set_fade_ms(&mut self, fade_ms: Option<u32>) {
+        self.fade_ms = fade_ms;
+    }
+
+    pub fn track_gap(&self) -> TrackGap {
+        self.track_gap
+    }
+
+    pub fn set_track_gap(&mut self, gap: TrackGap) {
+        self.track_gap = gap;
     }
 
     /// Appends a tanda, with an empty cortina slot before it if it isn't the first.
@@ -469,9 +549,21 @@ mod tests {
 
     fn milonga(items: Vec<Item>) -> Milonga {
         Milonga {
-            fade_ms: None,
             items,
+            ..Milonga::default()
         }
+    }
+
+    #[test]
+    fn items_keep_their_ids_through_edits_but_ids_do_not_affect_equality() {
+        let mut milonga = layout(&["A", "B"], &["c"]);
+        let id_of_a = milonga.track(0, 0).unwrap().id;
+        milonga.move_tanda(0, 1).unwrap();
+        assert_eq!(milonga.track(1, 0).unwrap().id, id_of_a);
+
+        let same_content = layout(&["B", "A"], &["c"]);
+        assert_ne!(same_content.track(1, 0).unwrap().id, id_of_a, "fresh ids");
+        assert_eq!(same_content, milonga, "ids are not part of equality");
     }
 
     #[test]

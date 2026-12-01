@@ -8,7 +8,7 @@ DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
 
 It runs on macOS first, with Windows support planned. Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
 
-> Status: early development. The project scaffold is in place; features are being built milestone by milestone (see `CLAUDE.md`).
+> Status: early development, built milestone by milestone (see `CLAUDE.md`). Working so far: drag tracks from Finder into tandas, edit the milonga and its metadata, save and open milongas, play them (with headphone preview and cortina fade).
 
 ## Concepts
 
