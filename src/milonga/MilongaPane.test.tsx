@@ -42,6 +42,9 @@ async function renderPane(
   return calls;
 }
 
+/** The milonga's status line (dnd-kit adds its own role="status" announcer). */
+const milongaStatus = () => screen.getByRole("status", { name: "Milonga status" });
+
 const called = (calls: ReturnType<typeof fakeBackend>, cmd: string) =>
   calls.filter((c) => c.cmd === cmd);
 
@@ -57,7 +60,7 @@ describe("MilongaPane", () => {
       await renderPane(makeView());
       expect(screen.getByRole("heading", { name: "Untitled milonga" })).toBeInTheDocument();
       expect(screen.getByText(/Drag tracks or folders from Finder here/)).toBeInTheDocument();
-      expect(screen.getByRole("status")).toHaveTextContent("0 tandas, 0 tracks");
+      expect(milongaStatus()).toHaveTextContent("0 tandas, 0 tracks");
     });
 
     it("shows each tanda's derived header and its tracks in order", async () => {
@@ -71,7 +74,7 @@ describe("MilongaPane", () => {
         "Recuerdo",
         "La yumba",
       ]);
-      expect(screen.getByRole("status")).toHaveTextContent("2 tandas, 3 tracks");
+      expect(milongaStatus()).toHaveTextContent("2 tandas, 3 tracks");
     });
 
     it("leaves out header fields that are empty", async () => {

@@ -4,6 +4,7 @@ import type { DropResult } from "../ipc/bindings/DropResult";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TandaView } from "../ipc/bindings/TandaView";
 import type { Track } from "../ipc/bindings/Track";
+import type { TrackOverrides } from "../ipc/bindings/TrackOverrides";
 import type { TrackView } from "../ipc/bindings/TrackView";
 import type { FileDropHandlers, Point } from "../ipc/fileDrop";
 
@@ -18,28 +19,43 @@ export function makeTrack(overrides: Partial<Track> = {}): Track {
     album: "Ausencia",
     year: 1944,
     genre: "Tango",
-    style: "Traditional",
     durationMs: 181_000,
     tagError: null,
     ...overrides,
   };
 }
 
-export function makeTrackView(overrides: Partial<Track> = {}, missing = false): TrackView {
-  return { track: makeTrack(overrides), missing };
+/** A track view; `fields` sets both the tags and what's shown, unless `overrides` change it. */
+export function makeTrackView(
+  fields: Partial<Track> = {},
+  missing = false,
+  overrides: TrackOverrides = {},
+): TrackView {
+  const tags = makeTrack(fields);
+  const shown: Track = { ...tags };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== null && value !== undefined) {
+      (shown as Record<string, unknown>)[key] = value === "" ? null : value;
+    }
+  }
+  return { track: shown, tags, overrides, missing };
 }
 
 /** A Pugliese/Morán tanda of the given titles, with the header Rust would derive. */
 export function makeTanda(titles: string[], info: Partial<TandaView["info"]> = {}): TandaView {
+  const header = {
+    orchestra: "Osvaldo Pugliese",
+    singer: "Alberto Morán",
+    years: "1944",
+    genre: "Tango",
+    style: "Traditional",
+    ...info,
+  };
   return {
-    info: {
-      orchestra: "Osvaldo Pugliese",
-      singer: "Alberto Morán",
-      years: "1944",
-      genre: "Tango",
-      style: "Traditional",
-      ...info,
-    },
+    info: header,
+    // A copy: tests change `info` to simulate overrides, and `derived` must not follow.
+    derived: { ...header },
+    overrides: {},
     tracks: titles.map((title) => makeTrackView({ title })),
   };
 }

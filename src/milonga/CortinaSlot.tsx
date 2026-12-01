@@ -1,6 +1,7 @@
 import type { TrackView } from "../ipc/bindings/TrackView";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { formatDuration } from "./format";
+import { useMilongaStore } from "./milongaStore";
 
 type Props = {
   cortina: TrackView | null;
@@ -11,6 +12,7 @@ type Props = {
 
 /** The slot between two tandas. Empty slots are placeholders; nothing fills them automatically. */
 export function CortinaSlot({ cortina, slot, hovered }: Props) {
+  const edit = useMilongaStore((s) => s.edit);
   const classes = [
     "cortina-slot",
     cortina ? "filled" : "empty",
@@ -35,6 +37,15 @@ export function CortinaSlot({ cortina, slot, hovered }: Props) {
           </span>
           {cortina.missing && <span className="badge-missing">missing</span>}
           <span className="cortina-duration">{formatDuration(cortina.track.durationMs)}</span>
+          <button
+            type="button"
+            className="cortina-clear"
+            onClick={() => edit({ kind: "clearCortina", slot })}
+            aria-label={`Remove cortina ${slot + 1}`}
+            title="Empty this slot"
+          >
+            ×
+          </button>
         </>
       ) : (
         <span className="cortina-placeholder">Empty: drop a file here</span>

@@ -10,7 +10,9 @@ use serde::{Serialize, Serializer};
 use tauri::{AppHandle, Manager};
 use thiserror::Error;
 
-use crate::milonga::session::{DropResult, DropTarget, MilongaView, Session, SessionError};
+use crate::milonga::session::{
+    DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos,
+};
 use crate::tracks::read_dropped;
 use crate::tracks::tags::TagMapping;
 
@@ -118,6 +120,29 @@ pub async fn milonga_save(
     .await
 }
 
+/// Applies an edit made in the editor (move, remove, override...).
+#[tauri::command]
+pub async fn milonga_edit(app: AppHandle, edit: Edit) -> Result<MilongaView, CommandError> {
+    blocking(app, move |state| {
+        let mut session = state.session()?;
+        session.apply(edit)?;
+        Ok(session.view())
+    })
+    .await
+}
+
+/// "Write changes back to original file": saves a track's overrides into its audio file's tags.
+/// Only ever called from the DJ's explicit action; never as a side effect.
+#[tauri::command]
+pub async fn milonga_write_tags(app: AppHandle, at: TrackPos) -> Result<MilongaView, CommandError> {
+    blocking(app, move |state| {
+        let mut session = state.session()?;
+        session.write_tags(at, &state.tag_mapping)?;
+        Ok(session.view())
+    })
+    .await
+}
+
 /// Adds files and folders dropped from Finder to the milonga.
 #[tauri::command]
 pub async fn milonga_drop(
@@ -144,6 +169,7 @@ pub async fn milonga_drop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::milonga::model::EditError;
 
     #[test]
     fn app_version_matches_cargo_manifest() {
@@ -152,7 +178,7 @@ mod tests {
 
     #[test]
     fn errors_serialize_as_their_message() {
-        let err = CommandError::Session(SessionError::NoSuchTanda(3));
+        let err = CommandError::Session(SessionError::Edit(EditError::NoSuchTanda(2)));
         assert_eq!(
             serde_json::to_string(&err).unwrap(),
             r#""there is no tanda 3""#

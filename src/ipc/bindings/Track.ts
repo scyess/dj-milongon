@@ -14,7 +14,7 @@ path: string,
 /**
  * The title tag, or the file name without extension if there is none.
  */
-title: string, orchestra: string | null, singer: string | null, album: string | null, year: number | null, genre: string | null, style: string | null, durationMs: number | null, 
+title: string, orchestra: string | null, singer: string | null, album: string | null, year: number | null, genre: string | null, durationMs: number | null, 
 /**
  * Set when the file could not be parsed. The track is still listed so the
  * DJ can see it, but it is probably not playable.

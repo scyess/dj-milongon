@@ -2,7 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import type { DropResult } from "./bindings/DropResult";
 import type { DropTarget } from "./bindings/DropTarget";
+import type { Edit } from "./bindings/Edit";
 import type { MilongaView } from "./bindings/MilongaView";
+import type { TrackPos } from "./bindings/TrackPos";
 
 /**
  * Typed wrappers for the milonga commands in `src-tauri/src/commands.rs`.
@@ -32,6 +34,40 @@ export function saveMilonga(path: string | null): Promise<MilongaView> {
 /** Adds files and folders dropped from Finder at `target`. */
 export function dropOnMilonga(paths: string[], target: DropTarget): Promise<DropResult> {
   return invoke<DropResult>("milonga_drop", { paths, target });
+}
+
+/** Applies an edit (move, remove, override...). */
+export function editMilonga(edit: Edit): Promise<MilongaView> {
+  return invoke<MilongaView>("milonga_edit", { edit });
+}
+
+/** "Write changes back to original file": saves a track's overrides into its audio file's tags. */
+export function writeTags(at: TrackPos): Promise<MilongaView> {
+  return invoke<MilongaView>("milonga_write_tags", { at });
+}
+
+/** Asks before changing an audio file. */
+export function confirmWriteTags(fileName: string, changes: number): Promise<boolean> {
+  const what = changes === 1 ? "1 change" : `${changes} changes`;
+  return ask(`Write ${what} into the tags of “${fileName}”? This changes the audio file itself.`, {
+    title: "Write changes back to original file?",
+    kind: "warning",
+    okLabel: "Write",
+    cancelLabel: "Cancel",
+  });
+}
+
+/** Asks before removing a tanda that still has tracks. */
+export function confirmRemoveTanda(label: string, tracks: number): Promise<boolean> {
+  return ask(
+    `Remove ${label} and its ${tracks === 1 ? "track" : `${tracks} tracks`} from the milonga?`,
+    {
+      title: "Remove tanda?",
+      kind: "warning",
+      okLabel: "Remove",
+      cancelLabel: "Cancel",
+    },
+  );
 }
 
 /** Shows the Open dialog. Returns `null` if cancelled. */

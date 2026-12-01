@@ -21,8 +21,8 @@ A new desktop app for DJing Argentine tango milongas, with a UI in the style of 
   - **Singer**: shown only if all tracks have the same singer
   - **Year range**: for example, "1939 – 1943", or a single year if they are all the same
   - **Genre**: Tango / Vals / Milonga
-  - **Style**: Traditional / Nuevo / Alternative
-- **Track metadata edits** are saved in the milonga by default, as overrides that apply only within that milonga. An explicit **"Write to file"** action saves edits into the audio file's tags.
+  - **Style**: Traditional / Nuevo / Alternative, chosen per tanda (default Traditional), not read from tags
+- **Track metadata edits** are saved in the milonga by default, as overrides that apply only within that milonga. An explicit **"Write changes back to original file"** action saves edits into the audio file's tags.
 - **Storage:** one portable YAML file per milonga (for example, `Saturday.milonga`), with tracks and cortinas listed in play order.
 - **Playback:** the main output plays the milonga, and a **separate headphone output** is used for previewing.
   - Cortinas play their full file by default.
@@ -75,8 +75,8 @@ Key design points:
   - Orchestra: the most common artist.
   - Singer: shown only if all tracks have the same value.
   - Years: min–max.
-  - Genre and style: the most common value.
-- **Tag field mapping is configurable**, because tango libraries differ in which tags hold orchestra, singer and style. By default, orchestra is read from Artist, singer from a custom `SINGER` / Album Artist tag, style from Grouping, and genre from Genre.
+  - Genre: the most common value. Style isn't derived: Traditional unless set on the tanda.
+- **Tag field mapping is configurable**, because tango libraries differ in which tags hold orchestra and singer. By default, orchestra is read from Artist, singer from a custom `SINGER` / Album Artist tag, and genre from Genre.
 - **Track references (kept simple):** a `TrackRef` stores the absolute file path. Tracks whose files are missing when a milonga loads are flagged in the UI and are not playable. Moving milonga files between machines (re-linking paths) is **deferred**: re-evaluate after milestone 7. The versioned file format allows adding it later without breaking existing files.
 - **File format:** YAML with a `schemaVersion` field and one ordered `items` list (tandas holding their tracks, cortina slots between them). All reading and writing goes through `milonga/file.rs`.
 - **Playback state machine:** `Idle → PlayingTrack → PlayingCortina → (Fading → Silence(1s)) → next Tanda`. The engine sends events, and both windows listen to them.
@@ -112,7 +112,11 @@ Key design points:
    - Saves are atomic (temp file + rename in the same folder). Save As adds `.milonga` if missing. Files from a newer schema are refused with a clear message.
    - Drops: onto a tanda appends to it, onto a cortina slot fills it (first audio file only; the rest is reported), anywhere else starts a new tanda at the end. Dropping a single `.milonga` file opens it. Drops and file actions run one at a time, in order.
    - New / Open… / Save / Save As… (⌘N, ⌘O, ⌘S, ⇧⌘S), with an unsaved-changes question before New, Open and closing the window.
-4. **Milonga editor UI:** drop tracks from Finder into a specific tanda, reorder with dnd-kit, placeholder cortina slots, metadata panels with override and "Write to file".
+4. **Milonga editor UI:** drop tracks from Finder into a specific tanda, reorder with dnd-kit, placeholder cortina slots, metadata panels with override and "Write changes back to original file".
+   - One `milonga_edit` command takes an `Edit` (move/remove track, move/remove tanda, clear cortina, set track/tanda overrides); Rust applies it and returns the new view. The UI only previews drags.
+   - Drag tracks within and between tandas (dnd-kit sortable, multiple containers); drag tandas by the handle in their header. Moving a tanda leaves cortina slots in place. Removing a tanda merges the two gaps around it into one slot, keeping a cortina if either had one (the earlier if both). A tanda left empty stays until removed.
+   - Side panel for the selected track or tanda: each field shows what the DJ sees; typing the file's (or derived) value back drops the override; emptying a field hides the value (title excepted); ↺ resets; the original value is shown under an overridden field. Emptying a track's year hides it (and "Write changes back to original file" then removes the date tag). A tanda's style is a choice of Traditional, Nuevo or Alternative. Reordering is by dragging only (dnd-kit's keyboard support remains: Space, arrows, Space); Delete removes the selection (asking first for a tanda with tracks); Escape deselects; × empties a cortina slot.
+   - "Write changes back to original file" (`tracks/write.rs`): only on the DJ's click, after a confirmation naming the file. Edits the format's native tag through lofty's split/merge, so cover art, custom tags and other fields survive (tested per format, including read-only and damaged files). Each field goes to the first tag field in the mapping. Afterwards the file is re-read and only the overrides the file now reproduces are cleared; e.g. hiding a singer whose name also comes from Album Artist keeps the override.
 5. **Playback:** main output and queue, then the preview output with device pickers, then the fade button and 1 second of silence.
 6. **Display window:** pick a monitor, show live tanda info.
 7. **Settings and polish:** cortina folder, default fade time, tag mapping. Then the Windows build.
@@ -166,6 +170,9 @@ Also set up:
 - **Milonga file = references + overrides only (milestone 3):** "Tanda metadata is stored in the milonga file" is read as: the DJ's overrides are stored; derived values are recomputed from the tags on every open, so they can't go stale. Trade-off: a track whose file is missing shows only its file name until it's found again.
 - **Finder drop positions on macOS (milestone 3):** Tauri labels the drag position "physical" but passes wry's value through unconverted. On macOS that is in points (not pixels) and measured from the top of the native webview. On macOS 27 the webview covers the title bar while WebKit lays the page out below it, so drops landed ~30 pt low. The fix measures the inset at the start of each drag as the webview's height (`getCurrentWebview().size()` / scale) minus the page height (`window.innerHeight`); it is 0 when the page fills the webview, so nothing is hard-coded per machine or OS version. Only tanda, cortina-slot and new-tanda zones are drop targets; a drop anywhere else adds nothing and says where to drop.
 - **Track objects in the file (later, owner's note 2026-12-01):** a cortina item stores its `path` directly. A future schema may wrap paths in a track object (as tanda tracks already are) to hold more per-occurrence data, such as temporary metadata. Do it in a later milestone with a schema bump.
-- **Moving a tanda and its cortina (open, milestone 4):** cortina slots currently belong to the gap between two tandas. Decide with the owner whether reordering tandas moves the following cortina along with the tanda or leaves it in place.
+- **Moving a tanda and its cortina (milestone 4, owner's call):** cortina slots belong to the gaps between tandas, so reordering tandas leaves the cortina sequence in place.
+- **Style is per tanda, not per track (milestone 4, owner's call, 2026-12-01):** style tags are unreliable (one test file had the singer in Grouping), and style describes a tanda. Tracks have no style; a tanda's style defaults to Traditional and is chosen from Traditional / Nuevo / Alternative. The tag mapping no longer has a style field. File schema 3 drops track `style` overrides (ignored when loading schema 2) and allows `year: ''` to hide a wrong year.
+- **No move buttons (milestone 4, owner's call):** reordering is by dragging; the panel keeps only "Remove from milonga" / "Remove tanda".
+- **Editing in a side panel (milestone 4, owner's call):** chosen over inline cell editing and a properties dialog, because it shows the file's value next to the override and leaves the milonga visible.
 - **ts-rs bindings are committed (milestone 2):** they're written to `src/ipc/bindings/` by `cargo test` (configured in `.cargo/config.toml`), excluded from prettier, and committed so the frontend builds without running cargo first.
 - **Git:** work on `main` during the early phase. Ask the owner before introducing feature branches.

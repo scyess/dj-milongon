@@ -26,9 +26,14 @@ pub struct TandaInfo {
     pub years: Option<String>,
     /// The most common genre (Tango, Vals, Milonga).
     pub genre: Option<String>,
-    /// The most common style (Traditional, Nuevo, Alternative).
+    /// Traditional, Nuevo or Alternative. Set on the tanda, not read from
+    /// tags; [`DEFAULT_STYLE`] unless the DJ changes it.
     pub style: Option<String>,
 }
+
+/// A tanda's style when the DJ hasn't set one (the owner's call: style isn't
+/// read from tags, where it's rarely set reliably).
+pub const DEFAULT_STYLE: &str = "Traditional";
 
 /// A text override: `None` keeps the value, `Some("")` blanks it, anything else replaces it.
 fn override_text(value: Option<String>, override_: Option<&String>) -> Option<String> {
@@ -53,9 +58,11 @@ pub fn apply_track_overrides(track: &Track, overrides: &TrackOverrides) -> Track
             .map_or_else(|| track.title.clone(), str::to_owned),
         orchestra: override_text(track.orchestra.clone(), overrides.orchestra.as_ref()),
         singer: override_text(track.singer.clone(), overrides.singer.as_ref()),
-        year: overrides.year.or(track.year),
+        year: match overrides.year {
+            Some(year) => year.year(),
+            None => track.year,
+        },
         genre: override_text(track.genre.clone(), overrides.genre.as_ref()),
-        style: override_text(track.style.clone(), overrides.style.as_ref()),
         ..track.clone()
     }
 }
@@ -67,7 +74,7 @@ pub fn derive_tanda(tracks: &[Track]) -> TandaInfo {
         singer: shared(tracks.iter().map(|t| t.singer.as_deref())),
         years: year_range(tracks.iter().filter_map(|t| t.year)),
         genre: most_common(tracks.iter().map(|t| t.genre.as_deref())),
-        style: most_common(tracks.iter().map(|t| t.style.as_deref())),
+        style: Some(DEFAULT_STYLE.to_owned()),
     }
 }
 
@@ -136,6 +143,7 @@ fn year_range(years: impl Iterator<Item = i32>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::milonga::model::YearOverride;
 
     fn track(orchestra: &str, singer: Option<&str>, year: Option<i32>) -> Track {
         Track {
@@ -146,7 +154,6 @@ mod tests {
             album: None,
             year,
             genre: Some("Tango".into()),
-            style: Some("Traditional".into()),
             duration_ms: Some(180_000),
             tag_error: None,
         }
@@ -215,7 +222,7 @@ mod tests {
         assert_eq!(derive_tanda(&[track(PUGLIESE, None, None)]).years, None);
     }
 
-    // --- most common: orchestra, genre, style ---
+    // --- most common: orchestra, genre ---
 
     #[test]
     fn the_most_common_orchestra_wins() {
@@ -262,8 +269,46 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_tanda_has_an_empty_header() {
-        assert_eq!(derive_tanda(&[]), TandaInfo::default());
+    fn an_empty_tanda_has_only_the_default_style() {
+        assert_eq!(
+            derive_tanda(&[]),
+            TandaInfo {
+                style: Some("Traditional".into()),
+                ..TandaInfo::default()
+            }
+        );
+    }
+
+    // --- style ---
+
+    #[test]
+    fn style_is_traditional_unless_the_dj_sets_it_on_the_tanda() {
+        let derived = derive_tanda(&[track(PUGLIESE, None, None)]);
+        assert_eq!(derived.style.as_deref(), Some("Traditional"));
+        let nuevo = TandaOverrides {
+            style: Some("Nuevo".into()),
+            ..TandaOverrides::default()
+        };
+        assert_eq!(
+            apply_tanda_overrides(derived, &nuevo).style.as_deref(),
+            Some("Nuevo")
+        );
+    }
+
+    // --- year overrides ---
+
+    #[test]
+    fn a_hidden_year_override_removes_the_year() {
+        let tags = track(PUGLIESE, None, Some(1944));
+        let hidden = TrackOverrides {
+            year: Some(YearOverride::Hidden),
+            ..TrackOverrides::default()
+        };
+        assert_eq!(apply_track_overrides(&tags, &hidden).year, None);
+        assert_eq!(
+            derive_tanda(&[apply_track_overrides(&tags, &hidden)]).years,
+            None
+        );
     }
 
     // --- overrides ---
@@ -274,7 +319,7 @@ mod tests {
         let overrides = TrackOverrides {
             title: Some("La yumba".into()),
             singer: Some(MORAN.into()),
-            year: Some(1946),
+            year: Some(YearOverride::Year(1946)),
             ..TrackOverrides::default()
         };
         let effective = apply_track_overrides(&tags, &overrides);

@@ -23,6 +23,8 @@ pub fn run() {
             commands::milonga_open,
             commands::milonga_save,
             commands::milonga_drop,
+            commands::milonga_edit,
+            commands::milonga_write_tags,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

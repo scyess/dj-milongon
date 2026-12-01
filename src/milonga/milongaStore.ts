@@ -1,8 +1,12 @@
 import { create } from "zustand";
 import type { DropTarget } from "../ipc/bindings/DropTarget";
+import type { Edit } from "../ipc/bindings/Edit";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
+import type { TrackPos } from "../ipc/bindings/TrackPos";
 import * as ipc from "../ipc/milonga";
 import { describeDrop } from "./format";
+import { countOverrides } from "./overrides";
+import { selectionAfter, type Selection } from "./selection";
 
 /**
  * UI state for the open milonga. A Zustand store is a module-level singleton
@@ -19,8 +23,17 @@ export type MilongaState = {
   /** A note about the last drop, such as skipped files. */
   notice: string | null;
   error: string | null;
+  /** The track or tanda shown in the side panel. */
+  selection: Selection;
 
   load: () => Promise<void>;
+  select: (selection: Selection) => void;
+  /** Applies an edit in Rust; the selection follows the edited item. */
+  edit: (edit: Edit) => Promise<void>;
+  /** Removes the selected track or tanda (asking first for a tanda with tracks). */
+  removeSelected: () => Promise<void>;
+  /** "Write changes back to original file" for a track, after asking. */
+  writeTags: (at: TrackPos) => Promise<void>;
   /** `target` is null when the drop missed every drop target. */
   drop: (paths: string[], target: DropTarget | null) => Promise<void>;
   newMilonga: () => Promise<void>;
@@ -37,6 +50,7 @@ export const initialMilongaState = {
   busy: false,
   notice: null,
   error: null,
+  selection: null,
 } satisfies Partial<MilongaState>;
 
 /** Tauri rejects `invoke` with the Rust error's message string. */
@@ -77,6 +91,11 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     return !view?.dirty || ipc.confirmDiscard(view.name);
   }
 
+  async function applyEdit(edit: Edit) {
+    const view = await ipc.editMilonga(edit);
+    set({ view, selection: selectionAfter(edit, get().selection) });
+  }
+
   async function saveAs() {
     const path = await ipc.pickSavePath(get().view?.name ?? "Untitled milonga");
     if (path) set({ view: await ipc.saveMilonga(path) });
@@ -85,7 +104,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
   async function open(path?: string) {
     if (!(await confirmDiscard())) return;
     const chosen = path ?? (await ipc.pickMilongaToOpen());
-    if (chosen) set({ view: await ipc.openMilonga(chosen), notice: null });
+    if (chosen) set({ view: await ipc.openMilonga(chosen), notice: null, selection: null });
   }
 
   return {
@@ -113,7 +132,8 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     newMilonga: () =>
       enqueue(async () => {
-        if (await confirmDiscard()) set({ view: await ipc.newMilonga(), notice: null });
+        if (await confirmDiscard())
+          set({ view: await ipc.newMilonga(), notice: null, selection: null });
       }),
 
     open: (path) => enqueue(() => open(path)),
@@ -125,6 +145,41 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       }),
 
     saveAs: () => enqueue(saveAs),
+
+    select: (selection) => set({ selection }),
+
+    edit: (edit) => enqueue(() => applyEdit(edit)),
+
+    removeSelected: () =>
+      enqueue(async () => {
+        const { selection, view } = get();
+        if (selection?.kind === "track") {
+          await applyEdit({ kind: "removeTrack", at: selection.at });
+        } else if (selection?.kind === "tanda") {
+          const tracks = view?.tandas[selection.index]?.tracks.length ?? 0;
+          if (tracks > 0 && !(await ipc.confirmRemoveTanda(`Tanda ${selection.index + 1}`, tracks)))
+            return;
+          await applyEdit({ kind: "removeTanda", index: selection.index });
+        }
+      }),
+
+    writeTags: (at) =>
+      enqueue(async () => {
+        const track = get().view?.tandas[at.tanda]?.tracks[at.index];
+        if (!track) return;
+        const changes = countOverrides(track.overrides);
+        const fileName = track.track.path.split("/").pop() ?? track.track.path;
+        if (changes === 0 || !(await ipc.confirmWriteTags(fileName, changes))) return;
+        const view = await ipc.writeTags(at);
+        const kept = countOverrides(view.tandas[at.tanda]?.tracks[at.index]?.overrides ?? {});
+        set({
+          view,
+          notice:
+            kept === 0
+              ? `Written to the tags of “${fileName}”.`
+              : `Written to “${fileName}”. ${kept === 1 ? "1 edit" : `${kept} edits`} the file's tags can't show stayed in the milonga.`,
+        });
+      }),
 
     confirmDiscard,
   };

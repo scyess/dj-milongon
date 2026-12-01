@@ -7,6 +7,20 @@
 //! so the file never holds stale copies of tags.
 
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use ts_rs::TS;
+
+/// An edit that refers to something that isn't there. The UI only sends
+/// positions it got from the current view, so this means it's out of date.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum EditError {
+    #[error("there is no tanda {}", .0 + 1)]
+    NoSuchTanda(usize),
+    #[error("tanda {} has no track {}", .tanda + 1, .index + 1)]
+    NoSuchTrack { tanda: usize, index: usize },
+    #[error("there is no cortina slot {}", .0 + 1)]
+    NoSuchSlot(usize),
+}
 
 /// A milonga: items in play order.
 ///
@@ -68,12 +82,13 @@ pub struct TrackRef {
 }
 
 /// The DJ's edits to one track's tags, kept in the milonga (never written to
-/// the file unless the DJ explicitly chooses "Write to file").
+/// the file unless the DJ explicitly chooses "Write changes back to original file").
 ///
 /// `None` means "use the tag". For text fields, `Some("")` means "show
 /// nothing", even if the tag has a value.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct TrackOverrides {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -81,18 +96,78 @@ pub struct TrackOverrides {
     pub orchestra: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub singer: Option<String>,
+    /// In the file and over IPC: a number, or `""` to hide the year.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub year: Option<i32>,
+    #[ts(type = "number | \"\" | null", optional)]
+    pub year: Option<YearOverride>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub style: Option<String>,
+}
+
+/// A track's year as the DJ set it: a different year, or none at all (for a
+/// year that's known to be wrong when the right one isn't known).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum YearOverride {
+    Year(i32),
+    Hidden,
+}
+
+impl YearOverride {
+    /// The year the DJ sees.
+    pub fn year(self) -> Option<i32> {
+        match self {
+            YearOverride::Year(year) => Some(year),
+            YearOverride::Hidden => None,
+        }
+    }
+}
+
+// Written as `1946` or `""`, matching the text fields, where `""` also means
+// "show nothing". Hand-written because no derive gives this shape. (Like a
+// custom Jackson JsonSerializer/JsonDeserializer pair.)
+impl Serialize for YearOverride {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            YearOverride::Year(year) => serializer.serialize_i32(*year),
+            YearOverride::Hidden => serializer.serialize_str(""),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for YearOverride {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = YearOverride;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a year, or \"\" for no year")
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<YearOverride, E> {
+                i32::try_from(v).map(YearOverride::Year).map_err(E::custom)
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<YearOverride, E> {
+                i32::try_from(v).map(YearOverride::Year).map_err(E::custom)
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<YearOverride, E> {
+                match v.trim() {
+                    "" => Ok(YearOverride::Hidden),
+                    text => text.parse().map(YearOverride::Year).map_err(E::custom),
+                }
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
 }
 
 /// The DJ's edits to a tanda's header. `None` means "derive from the tracks";
 /// `Some("")` means "show nothing".
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct TandaOverrides {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orchestra: Option<String>,
@@ -103,6 +178,8 @@ pub struct TandaOverrides {
     pub years: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre: Option<String>,
+    /// The tanda's style. Not read from tags: `None` means the default,
+    /// Traditional (see `metadata::derive::DEFAULT_STYLE`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
 }
@@ -219,6 +296,142 @@ impl Milonga {
                     Item::Cortina(slot) => Box::new(slot.path.as_deref().into_iter()),
                 }
             })
+    }
+
+    /// The `index`-th tanda (counting tandas only).
+    pub fn tanda(&self, index: usize) -> Result<&Tanda, EditError> {
+        self.tandas()
+            .nth(index)
+            .ok_or(EditError::NoSuchTanda(index))
+    }
+
+    /// A track by tanda and position.
+    pub fn track(&self, tanda: usize, index: usize) -> Result<&TrackRef, EditError> {
+        self.tanda(tanda)?
+            .tracks
+            .get(index)
+            .ok_or(EditError::NoSuchTrack { tanda, index })
+    }
+
+    fn track_mut(&mut self, tanda: usize, index: usize) -> Result<&mut TrackRef, EditError> {
+        self.tanda_mut(tanda)
+            .ok_or(EditError::NoSuchTanda(tanda))?
+            .tracks
+            .get_mut(index)
+            .ok_or(EditError::NoSuchTrack { tanda, index })
+    }
+
+    /// Removes a track. Its tanda stays, even if now empty: deleting a tanda
+    /// is a separate, deliberate action.
+    pub fn remove_track(&mut self, tanda: usize, index: usize) -> Result<TrackRef, EditError> {
+        self.track(tanda, index)?;
+        let tracks = &mut self
+            .tanda_mut(tanda)
+            .ok_or(EditError::NoSuchTanda(tanda))?
+            .tracks;
+        Ok(tracks.remove(index))
+    }
+
+    /// Moves a track, within a tanda or to another one. `to_index` is the
+    /// track's position in the destination once it's there; past the end
+    /// means last.
+    pub fn move_track(
+        &mut self,
+        (from_tanda, from_index): (usize, usize),
+        (to_tanda, to_index): (usize, usize),
+    ) -> Result<(), EditError> {
+        // Check both ends before changing anything, so a bad edit changes nothing.
+        self.track(from_tanda, from_index)?;
+        self.tanda(to_tanda)?;
+        let track = self.remove_track(from_tanda, from_index)?;
+        let tracks = &mut self
+            .tanda_mut(to_tanda)
+            .ok_or(EditError::NoSuchTanda(to_tanda))?
+            .tracks;
+        tracks.insert(to_index.min(tracks.len()), track);
+        Ok(())
+    }
+
+    /// Moves a tanda to position `to` among the tandas. Cortina slots belong
+    /// to the gaps, so they stay where they are (the owner's choice).
+    pub fn move_tanda(&mut self, from: usize, to: usize) -> Result<(), EditError> {
+        self.tanda(from)?;
+        let (mut tandas, cortinas) = self.split();
+        let tanda = tandas.remove(from);
+        tandas.insert(to.min(tandas.len()), tanda);
+        self.join(tandas, cortinas);
+        Ok(())
+    }
+
+    /// Removes a tanda. The gaps before and after it become one slot, which
+    /// keeps a cortina if either had one (the earlier one if both did).
+    pub fn remove_tanda(&mut self, index: usize) -> Result<Tanda, EditError> {
+        self.tanda(index)?;
+        let (mut tandas, mut cortinas) = self.split();
+        let removed = tandas.remove(index);
+        if !cortinas.is_empty() {
+            if index == 0 {
+                cortinas.remove(0);
+            } else if index == cortinas.len() {
+                cortinas.remove(index - 1);
+            } else {
+                let after = cortinas.remove(index);
+                let before = &mut cortinas[index - 1];
+                if before.path.is_none() {
+                    before.path = after.path;
+                }
+            }
+        }
+        self.join(tandas, cortinas);
+        Ok(removed)
+    }
+
+    pub fn set_track_overrides(
+        &mut self,
+        tanda: usize,
+        index: usize,
+        overrides: TrackOverrides,
+    ) -> Result<(), EditError> {
+        self.track_mut(tanda, index)?.overrides = overrides;
+        Ok(())
+    }
+
+    pub fn set_tanda_overrides(
+        &mut self,
+        index: usize,
+        overrides: TandaOverrides,
+    ) -> Result<(), EditError> {
+        self.tanda_mut(index)
+            .ok_or(EditError::NoSuchTanda(index))?
+            .overrides = overrides;
+        Ok(())
+    }
+
+    /// Takes the items apart into tandas and the slots between them. Only
+    /// valid for the classic layout, which every mutator keeps.
+    fn split(&mut self) -> (Vec<Tanda>, Vec<CortinaSlot>) {
+        let mut tandas = Vec::new();
+        let mut cortinas = Vec::new();
+        for item in std::mem::take(&mut self.items) {
+            match item {
+                Item::Tanda(tanda) => tandas.push(tanda),
+                Item::Cortina(slot) => cortinas.push(slot),
+            }
+        }
+        (tandas, cortinas)
+    }
+
+    /// The inverse of [`Milonga::split`]: tanda, slot, tanda, slot, ... tanda.
+    fn join(&mut self, tandas: Vec<Tanda>, cortinas: Vec<CortinaSlot>) {
+        debug_assert_eq!(cortinas.len(), tandas.len().saturating_sub(1));
+        let mut cortinas = cortinas.into_iter();
+        for (i, tanda) in tandas.into_iter().enumerate() {
+            if i > 0 {
+                self.items
+                    .push(Item::Cortina(cortinas.next().unwrap_or_default()));
+            }
+            self.items.push(Item::Tanda(tanda));
+        }
     }
 
     /// Checks the layout rule (`T C T C ... T`, or empty). Deserializing
@@ -339,6 +552,147 @@ mod tests {
         milonga.set_cortina(0, Some("/cortina.mp3".into()));
         let paths: Vec<&str> = milonga.paths().collect();
         assert_eq!(paths, ["/a.mp3", "/b.mp3", "/cortina.mp3", "/c.mp3"]);
+    }
+
+    /// A milonga of tandas named by their single track, e.g. ["A", "B", "C"],
+    /// with cortina slots filled as given ("" = empty).
+    fn layout(tandas: &[&str], cortinas: &[&str]) -> Milonga {
+        let mut milonga = Milonga::default();
+        for name in tandas {
+            milonga.push_tanda(tanda(&[name]));
+        }
+        for (slot, path) in cortinas.iter().enumerate() {
+            milonga.set_cortina(slot, Some((*path).to_owned()).filter(|p| !p.is_empty()));
+        }
+        milonga
+    }
+
+    /// The milonga in play order: tanda tracks joined by "+", cortinas as
+    /// "|name|", empty slots as "||".
+    fn describe(milonga: &Milonga) -> String {
+        milonga
+            .items()
+            .iter()
+            .map(|item| match item {
+                Item::Tanda(t) => t
+                    .tracks
+                    .iter()
+                    .map(|t| t.path.as_str())
+                    .collect::<Vec<_>>()
+                    .join("+"),
+                Item::Cortina(c) => format!("|{}|", c.path.as_deref().unwrap_or("")),
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn moving_a_track_within_a_tanda() {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(tanda(&["a", "b", "c"]));
+        milonga.move_track((0, 0), (0, 2)).unwrap();
+        assert_eq!(describe(&milonga), "b+c+a");
+        milonga.move_track((0, 2), (0, 0)).unwrap();
+        assert_eq!(describe(&milonga), "a+b+c");
+    }
+
+    #[test]
+    fn moving_a_track_to_another_tanda() {
+        let mut milonga = layout(&["a", "x"], &["c1"]);
+        milonga.move_track((0, 0), (1, 0)).unwrap();
+        assert_eq!(describe(&milonga), " |c1| a+x", "the emptied tanda stays");
+        milonga.move_track((1, 1), (0, 99)).unwrap();
+        assert_eq!(describe(&milonga), "x |c1| a", "past the end means last");
+    }
+
+    #[test]
+    fn a_bad_move_changes_nothing() {
+        let mut milonga = layout(&["a", "b"], &[]);
+        let before = milonga.clone();
+        assert_eq!(
+            milonga.move_track((0, 5), (1, 0)),
+            Err(EditError::NoSuchTrack { tanda: 0, index: 5 })
+        );
+        assert_eq!(
+            milonga.move_track((0, 0), (7, 0)),
+            Err(EditError::NoSuchTanda(7))
+        );
+        assert_eq!(milonga, before);
+    }
+
+    #[test]
+    fn moving_a_tanda_leaves_the_cortinas_in_place() {
+        let mut milonga = layout(&["A", "B", "C"], &["c1", "c2"]);
+        milonga.move_tanda(0, 2).unwrap();
+        assert_eq!(describe(&milonga), "B |c1| C |c2| A");
+        milonga.move_tanda(2, 0).unwrap();
+        assert_eq!(describe(&milonga), "A |c1| B |c2| C");
+        assert_eq!(milonga.move_tanda(3, 0), Err(EditError::NoSuchTanda(3)));
+    }
+
+    #[test]
+    fn removing_a_tanda_merges_the_gaps_around_it() {
+        // First and last tandas take their only neighbouring slot with them.
+        let mut milonga = layout(&["A", "B", "C"], &["c1", "c2"]);
+        milonga.remove_tanda(0).unwrap();
+        assert_eq!(describe(&milonga), "B |c2| C");
+        let mut milonga = layout(&["A", "B", "C"], &["c1", "c2"]);
+        milonga.remove_tanda(2).unwrap();
+        assert_eq!(describe(&milonga), "A |c1| B");
+
+        // A middle tanda: the merged slot keeps whichever cortina there was.
+        let mut milonga = layout(&["A", "B", "C"], &["c1", "c2"]);
+        milonga.remove_tanda(1).unwrap();
+        assert_eq!(
+            describe(&milonga),
+            "A |c1| C",
+            "both filled: the earlier one stays"
+        );
+        let mut milonga = layout(&["A", "B", "C"], &["", "c2"]);
+        milonga.remove_tanda(1).unwrap();
+        assert_eq!(
+            describe(&milonga),
+            "A |c2| C",
+            "an empty slot doesn't win over a cortina"
+        );
+
+        let mut milonga = layout(&["A"], &[]);
+        milonga.remove_tanda(0).unwrap();
+        assert_eq!(describe(&milonga), "");
+        assert_eq!(milonga.check(), Ok(()));
+    }
+
+    #[test]
+    fn removing_a_track_keeps_its_tanda() {
+        let mut milonga = layout(&["a"], &[]);
+        assert_eq!(milonga.remove_track(0, 0).unwrap().path, "a");
+        assert_eq!(milonga.tandas().count(), 1);
+        assert_eq!(
+            milonga.remove_track(0, 0),
+            Err(EditError::NoSuchTrack { tanda: 0, index: 0 })
+        );
+    }
+
+    #[test]
+    fn overrides_can_be_set_on_tracks_and_tandas() {
+        let mut milonga = layout(&["a", "b"], &[]);
+        let singer = TrackOverrides {
+            singer: Some("Morán".into()),
+            ..TrackOverrides::default()
+        };
+        milonga.set_track_overrides(1, 0, singer.clone()).unwrap();
+        assert_eq!(milonga.track(1, 0).unwrap().overrides, singer);
+        let years = TandaOverrides {
+            years: Some("1940s".into()),
+            ..TandaOverrides::default()
+        };
+        milonga.set_tanda_overrides(0, years.clone()).unwrap();
+        assert_eq!(milonga.tanda(0).unwrap().overrides, years);
+        assert!(
+            milonga
+                .set_tanda_overrides(2, TandaOverrides::default())
+                .is_err()
+        );
     }
 
     #[test]

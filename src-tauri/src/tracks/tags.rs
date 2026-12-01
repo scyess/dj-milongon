@@ -1,6 +1,6 @@
 //! Reads one audio file's tags with lofty and maps them to a [`Track`].
 //!
-//! Tango libraries disagree on which tag holds the orchestra, singer or style,
+//! Tango libraries disagree on which tag holds the orchestra or the singer,
 //! so the mapping from tag fields to track fields is configurable
 //! ([`TagMapping`]). Each track field has an ordered list of tag fields; the
 //! first non-empty one wins.
@@ -59,7 +59,7 @@ pub enum TagField {
 impl TagField {
     /// The generic keys to try for a standard field, in order.
     /// Custom fields have none; they are looked up in the native tag.
-    fn item_keys(&self) -> &'static [ItemKey] {
+    pub(crate) fn item_keys(&self) -> &'static [ItemKey] {
         match self {
             TagField::Title => &[ItemKey::TrackTitle],
             TagField::Artist => &[ItemKey::TrackArtist],
@@ -87,12 +87,12 @@ pub struct TagMapping {
     pub album: Vec<TagField>,
     pub year: Vec<TagField>,
     pub genre: Vec<TagField>,
-    pub style: Vec<TagField>,
 }
 
 impl Default for TagMapping {
     /// The defaults from the plan: orchestra from Artist, singer from a custom
-    /// `SINGER` tag then Album Artist, style from Grouping, genre from Genre.
+    /// `SINGER` tag then Album Artist, genre from Genre. (Style isn't read
+    /// from tags: it's set per tanda, default Traditional; the owner's call.)
     fn default() -> Self {
         Self {
             title: vec![TagField::Title],
@@ -101,7 +101,6 @@ impl Default for TagMapping {
             album: vec![TagField::Album],
             year: vec![TagField::Date],
             genre: vec![TagField::Genre],
-            style: vec![TagField::Grouping],
         }
     }
 }
@@ -133,7 +132,6 @@ pub fn read_track(path: &Path, mapping: &TagMapping) -> Track {
             album: None,
             year: None,
             genre: None,
-            style: None,
             duration_ms: None,
             tag_error: Some(err.to_string()),
         },
@@ -261,7 +259,6 @@ impl FileTags {
             album: self.first(&mapping.album),
             year: self.first(&mapping.year).as_deref().and_then(parse_year),
             genre: self.first(&mapping.genre),
-            style: self.first(&mapping.style),
             duration_ms: (millis > 0).then(|| u32::try_from(millis).ok()).flatten(),
             tag_error: None,
         }
@@ -408,7 +405,6 @@ mod tests {
             assert_eq!(track.album.as_deref(), Some("Ausencia"), "{name}");
             assert_eq!(track.year, Some(1944), "{name}");
             assert_eq!(track.genre.as_deref(), Some("Tango"), "{name}");
-            assert_eq!(track.style.as_deref(), Some("Traditional"), "{name}");
             let ms = track.duration_ms.unwrap_or(0);
             assert!((900..=1200).contains(&ms), "{name}: duration {ms}ms");
         }

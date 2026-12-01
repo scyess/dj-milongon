@@ -47,7 +47,6 @@
 }
 
 .milonga-scroll {
-  flex: 1;
   min-height: 0;
   overflow: auto;
   display: flex;
@@ -192,9 +191,6 @@
 .track-list .col-genre {
   width: 64px;
 }
-.track-list .col-style {
-  width: 84px;
-}
 .track-list .col-duration {
   width: 52px;
   text-align: right;
@@ -245,4 +241,184 @@
 .cortina-duration {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+
+/* --- layout: milonga list beside the side panel --- */
+
+.milonga-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 10px;
+}
+
+.milonga-body > .milonga-scroll,
+.milonga-body > .drop-hint {
+  min-height: 0;
+}
+
+/* --- selection and dragging --- */
+
+.tanda-header {
+  cursor: pointer;
+}
+
+.tanda.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.track-list tbody tr {
+  cursor: default;
+}
+
+.track-list tbody tr.selected td {
+  background: var(--accent);
+  color: var(--pane-bg);
+}
+
+.dragging-item {
+  opacity: 0.4;
+}
+
+.drag-handle {
+  all: unset;
+  cursor: grab;
+  color: var(--muted);
+  padding: 0 4px;
+  border-radius: 3px;
+}
+
+.drag-handle:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.drag-preview {
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--pane-bg);
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 25%);
+  width: max-content;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty-tanda td {
+  height: 36px;
+  text-align: center;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.edited-marker {
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.cortina-clear {
+  all: unset;
+  cursor: pointer;
+  color: var(--muted);
+  padding: 0 4px;
+  border-radius: 3px;
+}
+
+.cortina-clear:hover,
+.cortina-clear:focus-visible {
+  color: var(--error);
+  outline: 1px solid currentColor;
+}
+
+/* --- side panel --- */
+
+.side-panel {
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.panel-hint,
+.panel-note,
+.panel-subtitle,
+.panel-origin {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.panel-subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.panel-warning,
+.panel-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+}
+
+.panel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.panel-field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.panel-input-row {
+  display: flex;
+  gap: 4px;
+}
+
+.panel-field select,
+.panel-input-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--pane-bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.panel-field.overridden select,
+.panel-field.overridden input {
+  border-color: var(--accent);
+}
+
+.panel-input-row input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.panel-actions .danger {
+  color: var(--error);
 }

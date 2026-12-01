@@ -2,7 +2,7 @@
 //! changes, and the tags of every file it refers to.
 //!
 //! The UI never edits the milonga itself. It sends actions (drop tracks here,
-//! save, open...) and renders the [`MilongaView`] it gets back.
+//! apply an [`Edit`], save...) and renders the [`MilongaView`] it gets back.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,12 +12,13 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use super::file::{self, FileError};
-use super::model::{Milonga, Tanda, TrackRef};
+use super::model::{EditError, Milonga, Tanda, TandaOverrides, TrackOverrides, TrackRef};
 use crate::metadata::derive::{
     TandaInfo, apply_tanda_overrides, apply_track_overrides, derive_tanda,
 };
 use crate::tracks::Track;
 use crate::tracks::tags::{TagMapping, read_track};
+use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
 
 /// Where dropped tracks go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -30,6 +31,56 @@ pub enum DropTarget {
     Tanda { index: u32 },
     /// A cortina slot (`slot` is between tanda `slot` and `slot + 1`).
     Cortina { slot: u32 },
+}
+
+/// A track's position: tanda number and position in it, both from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TrackPos {
+    pub tanda: u32,
+    pub index: u32,
+}
+
+impl TrackPos {
+    fn get(self) -> (usize, usize) {
+        (self.tanda as usize, self.index as usize)
+    }
+}
+
+/// A change the DJ makes in the editor. One command applies any of them, so
+/// adding a kind of edit means one new variant (the command pattern; in Java,
+/// a sealed interface of records).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum Edit {
+    /// `to.index` is the track's position in the destination tanda once moved.
+    MoveTrack {
+        from: TrackPos,
+        to: TrackPos,
+    },
+    /// Cortina slots stay where they are.
+    MoveTanda {
+        from: u32,
+        to: u32,
+    },
+    RemoveTrack {
+        at: TrackPos,
+    },
+    RemoveTanda {
+        index: u32,
+    },
+    ClearCortina {
+        slot: u32,
+    },
+    SetTrackOverrides {
+        at: TrackPos,
+        overrides: TrackOverrides,
+    },
+    SetTandaOverrides {
+        index: u32,
+        overrides: TandaOverrides,
+    },
 }
 
 /// Everything the UI shows of the open milonga.
@@ -52,8 +103,11 @@ pub struct MilongaView {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TandaView {
-    /// The header: derived from the tracks, with the tanda's overrides applied.
+    /// The header the DJ sees: `derived` with `overrides` applied.
     pub info: TandaInfo,
+    /// The header as derived from the tracks, before the tanda's overrides.
+    pub derived: TandaInfo,
+    pub overrides: TandaOverrides,
     pub tracks: Vec<TrackView>,
 }
 
@@ -61,8 +115,12 @@ pub struct TandaView {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TrackView {
-    /// Tag values with this occurrence's overrides applied.
+    /// What the DJ sees: `tags` with `overrides` applied.
     pub track: Track,
+    /// The values in the file's tags.
+    pub tags: Track,
+    /// This occurrence's overrides (empty for cortinas).
+    pub overrides: TrackOverrides,
     /// The file wasn't found. It's kept in the milonga but can't be played.
     pub missing: bool,
 }
@@ -87,10 +145,12 @@ pub enum SessionError {
     File(#[from] FileError),
     #[error("this milonga hasn't been saved yet; choose where to save it")]
     NoPath,
-    #[error("there is no tanda {0}")]
-    NoSuchTanda(u32),
-    #[error("there is no cortina slot {0}")]
-    NoSuchSlot(u32),
+    #[error(transparent)]
+    Edit(#[from] EditError),
+    #[error("could not write the tags: {0}")]
+    Write(#[from] WriteError),
+    #[error("the file is missing, so its tags can't be written")]
+    MissingFile,
 }
 
 /// A file's tags, and whether it existed when last read.
@@ -173,14 +233,14 @@ impl Session {
                 let tanda = self
                     .milonga
                     .tanda_mut(index as usize)
-                    .ok_or(SessionError::NoSuchTanda(index))?;
+                    .ok_or(EditError::NoSuchTanda(index as usize))?;
                 tanda.tracks.extend(refs);
                 (count, 0)
             }
             DropTarget::Cortina { slot } => {
                 let cortina = refs[0].path.clone();
                 if !self.milonga.set_cortina(slot as usize, Some(cortina)) {
-                    return Err(SessionError::NoSuchSlot(slot));
+                    return Err(EditError::NoSuchSlot(slot as usize).into());
                 }
                 (1, count - 1)
             }
@@ -197,6 +257,66 @@ impl Session {
         Ok((added, unused))
     }
 
+    /// Applies an edit. A bad edit (e.g. a position that no longer exists)
+    /// changes nothing. Unsaved changes are flagged only if something changed.
+    pub fn apply(&mut self, edit: Edit) -> Result<(), SessionError> {
+        let before = self.milonga.clone();
+        let milonga = &mut self.milonga;
+        match edit {
+            Edit::MoveTrack { from, to } => milonga.move_track(from.get(), to.get())?,
+            Edit::MoveTanda { from, to } => milonga.move_tanda(from as usize, to as usize)?,
+            Edit::RemoveTrack { at } => {
+                let (tanda, index) = at.get();
+                milonga.remove_track(tanda, index)?;
+            }
+            Edit::RemoveTanda { index } => {
+                milonga.remove_tanda(index as usize)?;
+            }
+            Edit::ClearCortina { slot } => {
+                if !milonga.set_cortina(slot as usize, None) {
+                    return Err(EditError::NoSuchSlot(slot as usize).into());
+                }
+            }
+            Edit::SetTrackOverrides { at, overrides } => {
+                let (tanda, index) = at.get();
+                milonga.set_track_overrides(tanda, index, overrides)?;
+            }
+            Edit::SetTandaOverrides { index, overrides } => {
+                milonga.set_tanda_overrides(index as usize, overrides)?;
+            }
+        }
+        if self.milonga != before {
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// "Write changes back to original file": saves a track's overrides into its audio file's tags.
+    ///
+    /// Then re-reads the file, and drops each override the file now matches.
+    /// An override the file can't express stays (e.g. hiding a singer whose
+    /// name also comes from Album Artist), so what the DJ sees doesn't change.
+    pub fn write_tags(&mut self, at: TrackPos, mapping: &TagMapping) -> Result<(), SessionError> {
+        let (tanda, index) = at.get();
+        let track = self.milonga.track(tanda, index)?.clone();
+        let writes = writes_for(&track.overrides);
+        if writes.is_empty() {
+            return Ok(());
+        }
+        let path = Path::new(&track.path);
+        if !path.is_file() {
+            return Err(SessionError::MissingFile);
+        }
+        write_fields(path, mapping, &writes)?;
+
+        let reread = read_file(path, mapping);
+        let remaining = remaining_overrides(&track.overrides, &reread.track);
+        self.files.insert(track.path.clone(), reread);
+        self.milonga.set_track_overrides(tanda, index, remaining)?;
+        self.dirty = true;
+        Ok(())
+    }
+
     pub fn view(&self) -> MilongaView {
         let tandas = self
             .milonga
@@ -205,17 +325,14 @@ impl Session {
                 let tracks: Vec<TrackView> = tanda
                     .tracks
                     .iter()
-                    .map(|r| {
-                        let file = self.file(&r.path);
-                        TrackView {
-                            track: apply_track_overrides(&file.track, &r.overrides),
-                            missing: file.missing,
-                        }
-                    })
+                    .map(|r| self.track_view(&r.path, &r.overrides))
                     .collect();
                 let effective: Vec<Track> = tracks.iter().map(|t| t.track.clone()).collect();
+                let derived = derive_tanda(&effective);
                 TandaView {
-                    info: apply_tanda_overrides(derive_tanda(&effective), &tanda.overrides),
+                    info: apply_tanda_overrides(derived.clone(), &tanda.overrides),
+                    derived,
+                    overrides: tanda.overrides.clone(),
                     tracks,
                 }
             })
@@ -225,13 +342,9 @@ impl Session {
             .milonga
             .cortinas()
             .map(|slot| {
-                slot.path.as_ref().map(|path| {
-                    let file = self.file(path);
-                    TrackView {
-                        track: file.track,
-                        missing: file.missing,
-                    }
-                })
+                slot.path
+                    .as_ref()
+                    .map(|path| self.track_view(path, &TrackOverrides::default()))
             })
             .collect();
 
@@ -247,6 +360,16 @@ impl Session {
         }
     }
 
+    fn track_view(&self, path: &str, overrides: &TrackOverrides) -> TrackView {
+        let file = self.file(path);
+        TrackView {
+            track: apply_track_overrides(&file.track, overrides),
+            overrides: overrides.clone(),
+            tags: file.track,
+            missing: file.missing,
+        }
+    }
+
     /// The known tags of a file. Every path in the milonga is read when it's
     /// opened or dropped, so the fallback only guards against a logic error.
     fn file(&self, path: &str) -> FileInfo {
@@ -254,6 +377,56 @@ impl Session {
             track: placeholder_track(Path::new(path)),
             missing: true,
         })
+    }
+}
+
+/// The tag writes that would make the file match the overrides.
+/// A blank text override removes the tag; a blank title is ignored (a track
+/// always has a title).
+fn writes_for(overrides: &TrackOverrides) -> Vec<FieldWrite> {
+    let text = |field, value: &Option<String>| {
+        value.as_ref().map(|v| FieldWrite {
+            field,
+            value: Some(v.trim().to_owned()).filter(|v| !v.is_empty()),
+        })
+    };
+    let title = overrides
+        .title
+        .as_ref()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .map(|t| FieldWrite {
+            field: Field::Title,
+            value: Some(t.to_owned()),
+        });
+    // A hidden year removes the date tag.
+    let year = overrides.year.map(|y| FieldWrite {
+        field: Field::Year,
+        value: y.year().map(|y| y.to_string()),
+    });
+    [
+        title,
+        text(Field::Orchestra, &overrides.orchestra),
+        text(Field::Singer, &overrides.singer),
+        year,
+        text(Field::Genre, &overrides.genre),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The overrides still needed after a write: those whose field the DJ would
+/// otherwise see differently, because the file's tags don't produce it.
+fn remaining_overrides(overrides: &TrackOverrides, tags: &Track) -> TrackOverrides {
+    let seen = apply_track_overrides(tags, overrides);
+    let keep = |value: &Option<String>, differs: bool| value.clone().filter(|_| differs);
+    TrackOverrides {
+        title: keep(&overrides.title, seen.title != tags.title),
+        orchestra: keep(&overrides.orchestra, seen.orchestra != tags.orchestra),
+        singer: keep(&overrides.singer, seen.singer != tags.singer),
+        year: overrides.year.filter(|_| seen.year != tags.year),
+        genre: keep(&overrides.genre, seen.genre != tags.genre),
     }
 }
 
@@ -284,7 +457,6 @@ fn placeholder_track(path: &Path) -> Track {
         album: None,
         year: None,
         genre: None,
-        style: None,
         duration_ms: None,
         tag_error: None,
     }
@@ -293,6 +465,7 @@ fn placeholder_track(path: &Path) -> Track {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::milonga::model::YearOverride;
 
     fn track(title: &str, singer: Option<&str>) -> Track {
         Track {
@@ -392,11 +565,11 @@ mod tests {
             .unwrap();
         assert!(matches!(
             session.add_tracks(vec![track("B", None)], DropTarget::Tanda { index: 1 }),
-            Err(SessionError::NoSuchTanda(1))
+            Err(SessionError::Edit(EditError::NoSuchTanda(1)))
         ));
         assert!(matches!(
             session.add_tracks(vec![track("B", None)], DropTarget::Cortina { slot: 0 }),
-            Err(SessionError::NoSuchSlot(0))
+            Err(SessionError::Edit(EditError::NoSuchSlot(0)))
         ));
     }
 
@@ -410,6 +583,165 @@ mod tests {
         let view = session.view();
         assert!(view.tandas.is_empty());
         assert!(!view.dirty);
+    }
+
+    fn two_tandas() -> Session {
+        let mut session = Session::new();
+        session
+            .add_tracks(
+                vec![track("A", None), track("B", None)],
+                DropTarget::NewTanda,
+            )
+            .unwrap();
+        session
+            .add_tracks(vec![track("C", None)], DropTarget::NewTanda)
+            .unwrap();
+        session.dirty = false;
+        session
+    }
+
+    fn pos(tanda: u32, index: u32) -> TrackPos {
+        TrackPos { tanda, index }
+    }
+
+    #[test]
+    fn edits_change_the_milonga_and_flag_unsaved_changes() {
+        let mut session = two_tandas();
+        session
+            .apply(Edit::MoveTrack {
+                from: pos(0, 0),
+                to: pos(1, 1),
+            })
+            .unwrap();
+        assert_eq!(titles(&session.view()), [vec!["B"], vec!["C", "A"]]);
+        assert!(session.view().dirty);
+
+        session.apply(Edit::MoveTanda { from: 1, to: 0 }).unwrap();
+        assert_eq!(titles(&session.view()), [vec!["C", "A"], vec!["B"]]);
+
+        session.apply(Edit::RemoveTrack { at: pos(0, 0) }).unwrap();
+        session.apply(Edit::RemoveTanda { index: 1 }).unwrap();
+        assert_eq!(titles(&session.view()), [vec!["A"]]);
+    }
+
+    #[test]
+    fn an_edit_that_changes_nothing_leaves_the_milonga_clean() {
+        let mut session = two_tandas();
+        session.apply(Edit::MoveTanda { from: 0, to: 0 }).unwrap();
+        session.apply(Edit::ClearCortina { slot: 0 }).unwrap();
+        assert!(!session.view().dirty);
+    }
+
+    #[test]
+    fn a_bad_edit_is_refused_and_changes_nothing() {
+        let mut session = two_tandas();
+        let before = session.view();
+        let err = session
+            .apply(Edit::RemoveTrack { at: pos(1, 5) })
+            .unwrap_err();
+        assert_eq!(err.to_string(), "tanda 2 has no track 6");
+        assert_eq!(session.view(), before);
+    }
+
+    #[test]
+    fn overrides_show_in_the_view_next_to_the_tags() {
+        let mut session = two_tandas();
+        let overrides = TrackOverrides {
+            singer: Some("Alberto Morán".into()),
+            ..TrackOverrides::default()
+        };
+        session
+            .apply(Edit::SetTrackOverrides {
+                at: pos(0, 1),
+                overrides: overrides.clone(),
+            })
+            .unwrap();
+        session
+            .apply(Edit::SetTandaOverrides {
+                index: 0,
+                overrides: TandaOverrides {
+                    years: Some("1940s".into()),
+                    ..TandaOverrides::default()
+                },
+            })
+            .unwrap();
+
+        let view = session.view();
+        let b = &view.tandas[0].tracks[1];
+        assert_eq!(b.track.singer.as_deref(), Some("Alberto Morán"));
+        assert_eq!(b.tags.singer, None);
+        assert_eq!(b.overrides, overrides);
+        let tanda = &view.tandas[0];
+        assert_eq!(tanda.info.years.as_deref(), Some("1940s"));
+        assert_eq!(tanda.derived.years.as_deref(), Some("1944"));
+    }
+
+    #[test]
+    fn writes_cover_every_overridden_field() {
+        let overrides = TrackOverrides {
+            title: Some("  ".into()),
+            orchestra: Some(" Pugliese ".into()),
+            singer: Some(String::new()),
+            year: Some(YearOverride::Year(1946)),
+            genre: Some("Milonga".into()),
+        };
+        let writes = writes_for(&overrides);
+        let set = |field, value: &str| FieldWrite {
+            field,
+            value: Some(value.to_owned()),
+        };
+        assert_eq!(
+            writes,
+            [
+                set(Field::Orchestra, "Pugliese"),
+                FieldWrite {
+                    field: Field::Singer,
+                    value: None
+                },
+                set(Field::Year, "1946"),
+                set(Field::Genre, "Milonga"),
+            ],
+            "a blank title is skipped, a blank singer removes the tag"
+        );
+        assert!(writes_for(&TrackOverrides::default()).is_empty());
+
+        let hidden_year = TrackOverrides {
+            year: Some(YearOverride::Hidden),
+            ..TrackOverrides::default()
+        };
+        assert_eq!(
+            writes_for(&hidden_year),
+            [FieldWrite {
+                field: Field::Year,
+                value: None
+            }],
+            "a hidden year removes the date tag"
+        );
+    }
+
+    #[test]
+    fn overrides_the_file_now_matches_are_dropped_after_a_write() {
+        let overrides = TrackOverrides {
+            orchestra: Some("Pugliese".into()),
+            singer: Some(String::new()),
+            year: Some(YearOverride::Year(1946)),
+            ..TrackOverrides::default()
+        };
+        // The write worked for orchestra and year, but the singer still shows
+        // (it comes from Album Artist), so the "hide singer" override stays.
+        let tags = Track {
+            orchestra: Some("Pugliese".into()),
+            singer: Some("Osvaldo Pugliese".into()),
+            year: Some(1946),
+            ..track("A", None)
+        };
+        assert_eq!(
+            remaining_overrides(&overrides, &tags),
+            TrackOverrides {
+                singer: Some(String::new()),
+                ..TrackOverrides::default()
+            }
+        );
     }
 
     #[test]

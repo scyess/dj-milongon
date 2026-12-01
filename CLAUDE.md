@@ -33,13 +33,13 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`.
   - **Singer:** shown **only if all tracks have the same singer**.
   - **Years:** a range from the earliest to the latest track (`1939 – 1943`), or a single year if all the same.
   - **Genre:** Tango, Vals or Milonga (most common value).
-  - **Style:** Traditional, Nuevo or Alternative (most common value).
+  - **Style:** Traditional, Nuevo or Alternative. Set on the tanda (default Traditional); **not** read from tags, and tracks have no style.
 - **Cortina:** a short non-tango interlude between tandas. It is **not part of a tanda** and lives in the milonga's cortina slots.
   - Slots are **never auto-filled**. Empty slots appear as placeholders.
   - An optional cortina folder is set in app settings.
   - A cortina plays its **full file** by default. The DJ can press **Fade cortina**, which fades it over the fade time and then plays **1 second of silence** before the next tanda.
   - The fade time has an app-wide default, which each milonga can override.
-- **Track overrides:** metadata edits are saved in the milonga by default. They are written to the audio file's tags **only** through an explicit "Write to file" action. Never write tags as a side effect.
+- **Track overrides:** metadata edits are saved in the milonga by default. They are written to the audio file's tags **only** through an explicit "Write changes back to original file" action. Never write tags as a side effect.
 - **Display window:** a second window, usually fullscreen on another monitor. It shows the tanda header and the ordered track list with the current track highlighted. A track's orchestra appears next to it only if it differs from the tanda's.
 - **Preview:** a second audio output (headphones), independent of the main output.
 - **No library:** tracks are dragged from Finder (files or folders) straight onto the milonga. There is no separate track library or index.
@@ -50,7 +50,8 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`.
 ```
 src-tauri/src/
   lib.rs, commands.rs   Tauri setup; commands stay thin and call into modules below
-  tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping)
+  tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping),
+                        write.rs ("Write changes back to original file": the ONLY code that modifies audio files)
   milonga/              model.rs, file.rs (only place that reads/writes .milonga files), session.rs (the open milonga + MilongaView)
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering
   playback/             engine.rs (state machine), preview.rs, fade.rs

@@ -1,28 +1,68 @@
+import { useDroppable } from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import type { TandaView } from "../ipc/bindings/TandaView";
 import type { TrackView } from "../ipc/bindings/TrackView";
+import { parseId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { formatDuration } from "./format";
+import { useMilongaStore } from "./milongaStore";
 
 type Props = {
   tanda: TandaView;
   index: number;
-  /** Files are being dragged over this tanda. */
+  /** The ids of the tracks to show, in order (they can differ from `tanda.tracks` mid-drag). */
+  trackIds: string[];
+  /** Finds a track by id. */
+  lookup: (id: string) => TrackView | undefined;
+  /** Files from Finder are being dragged over this tanda. */
   hovered: boolean;
 };
 
-/** One tanda: its derived header, then its tracks in play order. */
-export function TandaBlock({ tanda, index, hovered }: Props) {
+/** One tanda: its derived header, then its tracks in play order. Both can be dragged. */
+export function TandaBlock({ tanda, index, trackIds, lookup, hovered }: Props) {
+  const selection = useMilongaStore((s) => s.selection);
+  const select = useMilongaStore((s) => s.select);
+  // Destructured: the object holds a ref callback, and reading fields off it
+  // in render trips the react-hooks "refs" lint rule.
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: tandaId(index),
+  });
+  const { setNodeRef: setTracksRef } = useDroppable({ id: tracksId(index) });
+
   const { info } = tanda;
   const header = [info.orchestra, info.singer, info.years, info.genre, info.style].filter(Boolean);
   const label = `Tanda ${index + 1}`;
+  const tandaSelected = selection?.kind === "tanda" && selection.index === index;
+  const classes = [
+    "tanda",
+    hovered && "drop-hover",
+    tandaSelected && "selected",
+    isDragging && "dragging-item",
+  ];
 
   return (
     <section
-      className={`tanda${hovered ? " drop-hover" : ""}`}
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Translate.toString(transform),
+        transition: transition,
+      }}
+      className={classes.filter(Boolean).join(" ")}
       aria-label={label}
       {...{ [DROP_TARGET_ATTRIBUTE]: encodeTarget({ kind: "tanda", index }) }}
     >
-      <header className="tanda-header">
+      <header className="tanda-header" onClick={() => select({ kind: "tanda", index })}>
+        <button
+          type="button"
+          className="drag-handle"
+          aria-label={`Drag ${label}`}
+          {...attributes}
+          {...listeners}
+          onClick={(e) => e.stopPropagation()}
+        >
+          ⠿
+        </button>
         <h3>{label}</h3>
         <span className="tanda-info">{header.join(" · ")}</span>
       </header>
@@ -35,45 +75,84 @@ export function TandaBlock({ tanda, index, hovered }: Props) {
             <th className="col-singer">Singer</th>
             <th className="col-year">Year</th>
             <th className="col-genre">Genre</th>
-            <th className="col-style">Style</th>
             <th className="col-duration">Time</th>
           </tr>
         </thead>
-        <tbody>
-          {tanda.tracks.map((item, i) => (
-            // The same file may be in a tanda twice, so the path alone isn't a unique key.
-            <TrackRow key={`${i}:${item.track.path}`} item={item} position={i + 1} />
-          ))}
-        </tbody>
+        <SortableContext items={trackIds} strategy={verticalListSortingStrategy}>
+          <tbody ref={setTracksRef} className={trackIds.length === 0 ? "empty" : undefined}>
+            {trackIds.map((id, position) => {
+              const item = lookup(id);
+              return item && <TrackRow key={id} id={id} item={item} position={position + 1} />;
+            })}
+            {trackIds.length === 0 && (
+              <tr className="empty-tanda">
+                <td colSpan={7}>Empty tanda: drag tracks here, or remove it.</td>
+              </tr>
+            )}
+          </tbody>
+        </SortableContext>
       </table>
     </section>
   );
 }
 
-function TrackRow({ item, position }: { item: TrackView; position: number }) {
-  const { track, missing } = item;
-  let className: string | undefined;
+function TrackRow({ id, item, position }: { id: string; item: TrackView; position: number }) {
+  const selection = useMilongaStore((s) => s.selection);
+  const select = useMilongaStore((s) => s.select);
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+  });
+  const at = parseId(id);
+  const { track, missing, overrides } = item;
+
+  const selected =
+    at?.kind === "track" &&
+    selection?.kind === "track" &&
+    selection.at.tanda === at.tanda &&
+    selection.at.index === at.index;
+  const edited = Object.values(overrides).some((v) => v !== null && v !== undefined);
   let tooltip = track.path;
-  if (missing) {
-    className = "track-missing";
-    tooltip = `File not found: ${track.path}`;
-  } else if (track.tagError) {
-    className = "track-unreadable";
-    tooltip = `Could not read tags: ${track.tagError}`;
-  }
+  if (missing) tooltip = `File not found: ${track.path}`;
+  else if (track.tagError) tooltip = `Could not read tags: ${track.tagError}`;
+  const classes = [
+    missing && "track-missing",
+    !missing && track.tagError && "track-unreadable",
+    selected && "selected",
+    isDragging && "dragging-item",
+  ];
 
   return (
-    <tr className={className} title={tooltip}>
+    <tr
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Translate.toString(transform),
+        transition: transition,
+      }}
+      className={classes.filter(Boolean).join(" ") || undefined}
+      title={tooltip}
+      aria-selected={selected}
+      onClick={() =>
+        at?.kind === "track" && select({ kind: "track", at: { tanda: at.tanda, index: at.index } })
+      }
+      {...attributes}
+      {...listeners}
+      // dnd-kit's attributes say role="button"; a table row must stay a row.
+      role="row"
+    >
       <td className="col-index">{position}</td>
       <td>
         {track.title}
+        {edited && (
+          <span className="edited-marker" title="Edited in this milonga">
+            ✎
+          </span>
+        )}
         {missing && <span className="badge-missing">missing</span>}
       </td>
       <td className="col-orchestra">{track.orchestra}</td>
       <td className="col-singer">{track.singer}</td>
       <td className="col-year">{track.year}</td>
       <td className="col-genre">{track.genre}</td>
-      <td className="col-style">{track.style}</td>
       <td className="col-duration">{formatDuration(track.durationMs)}</td>
     </tr>
   );

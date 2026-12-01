@@ -130,3 +130,130 @@ fn opening_a_damaged_file_fails_without_panicking() {
         Err(SessionError::File(_))
     ));
 }
+
+mod write_to_file {
+    use super::*;
+    use dj_milongon_lib::milonga::model::{TrackOverrides, YearOverride};
+    use dj_milongon_lib::milonga::session::{Edit, TrackPos};
+    use dj_milongon_lib::tracks::tags::read_track;
+
+    const FIRST: TrackPos = TrackPos { tanda: 0, index: 0 };
+
+    fn session_with(music: &TempDir, overrides: TrackOverrides) -> (Session, PathBuf) {
+        let path = music.path().join("Pugliese/1 Recuerdo.mp3");
+        let mut session = Session::new();
+        drop_on(
+            &mut session,
+            std::slice::from_ref(&path),
+            DropTarget::NewTanda,
+        );
+        session
+            .apply(Edit::SetTrackOverrides {
+                at: FIRST,
+                overrides,
+            })
+            .unwrap();
+        (session, path)
+    }
+
+    #[test]
+    fn writes_the_overrides_to_the_file_and_clears_them() {
+        let music = music();
+        let (mut session, path) = session_with(
+            &music,
+            TrackOverrides {
+                orchestra: Some("Pugliese".into()),
+                genre: Some("Milonga".into()),
+                ..TrackOverrides::default()
+            },
+        );
+        let seen_before = session.view().tandas[0].tracks[0].track.clone();
+
+        session.write_tags(FIRST, &TagMapping::default()).unwrap();
+
+        let file = read_track(&path, &TagMapping::default());
+        assert_eq!(file.orchestra.as_deref(), Some("Pugliese"));
+        assert_eq!(file.genre.as_deref(), Some("Milonga"));
+        let after = &session.view().tandas[0].tracks[0];
+        assert_eq!(
+            after.overrides,
+            TrackOverrides::default(),
+            "now in the file"
+        );
+        assert_eq!(after.tags, file);
+        assert_eq!(after.track, seen_before, "the DJ sees the same values");
+    }
+
+    #[test]
+    fn an_override_the_file_cannot_express_stays() {
+        // Hiding the singer removes SINGER, but the default mapping then falls
+        // back to Album Artist, so the override is still needed.
+        let music = music();
+        let (mut session, path) = session_with(
+            &music,
+            TrackOverrides {
+                singer: Some(String::new()),
+                ..TrackOverrides::default()
+            },
+        );
+
+        session.write_tags(FIRST, &TagMapping::default()).unwrap();
+
+        let view = session.view();
+        let track = &view.tandas[0].tracks[0];
+        assert_eq!(track.tags.singer.as_deref(), Some("Osvaldo Pugliese"));
+        assert_eq!(track.overrides.singer.as_deref(), Some(""));
+        assert_eq!(track.track.singer, None, "still hidden");
+        assert_eq!(read_track(&path, &TagMapping::default()).title, "Recuerdo");
+    }
+
+    #[test]
+    fn a_hidden_year_is_removed_from_the_file() {
+        let music = music();
+        let (mut session, path) = session_with(
+            &music,
+            TrackOverrides {
+                year: Some(YearOverride::Hidden),
+                ..TrackOverrides::default()
+            },
+        );
+
+        session.write_tags(FIRST, &TagMapping::default()).unwrap();
+
+        assert_eq!(read_track(&path, &TagMapping::default()).year, None);
+        let view = session.view();
+        let track = &view.tandas[0].tracks[0];
+        assert_eq!(
+            track.overrides,
+            TrackOverrides::default(),
+            "now in the file"
+        );
+        assert_eq!(track.track.year, None);
+    }
+
+    #[test]
+    fn a_missing_file_is_not_written() {
+        let music = music();
+        let (mut session, path) = session_with(
+            &music,
+            TrackOverrides {
+                singer: Some("X".into()),
+                ..TrackOverrides::default()
+            },
+        );
+        fs::remove_file(&path).unwrap();
+        assert!(matches!(
+            session.write_tags(FIRST, &TagMapping::default()),
+            Err(SessionError::MissingFile)
+        ));
+    }
+
+    #[test]
+    fn nothing_to_write_touches_nothing() {
+        let music = music();
+        let (mut session, path) = session_with(&music, TrackOverrides::default());
+        let before = fs::read(&path).unwrap();
+        session.write_tags(FIRST, &TagMapping::default()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}

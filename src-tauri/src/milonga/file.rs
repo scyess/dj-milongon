@@ -5,14 +5,14 @@
 //!
 //! ```yaml
 //! # DJ Milongón milonga
-//! schemaVersion: 2
+//! schemaVersion: 3
 //! items:
 //!   - type: tanda
 //!     tracks:
 //!       - path: /Music/Pugliese/Recuerdo.flac
 //!       - path: /Music/Pugliese/La yumba.flac
 //!         overrides:
-//!           year: 1946
+//!           year: 1946         # or '' for no year
 //!   - type: cortina
 //!     path: /Music/Cortinas/Fly me to the moon.mp3
 //!   - type: tanda
@@ -29,6 +29,9 @@
 //! - 1: JSON, with separate `tandas` and `cortinas` lists. JSON is valid YAML,
 //!   so the same parser reads it.
 //! - 2: YAML, one ordered `items` list.
+//! - 3: a track's `year` override may be `''` (no year); tracks no longer have
+//!   a `style` override (style is set per tanda). Version 2 files load as-is:
+//!   their track `style` overrides are ignored.
 //!
 //! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
 //! the list above, and converting the old version in [`from_text`].
@@ -42,7 +45,7 @@ use thiserror::Error;
 
 use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -140,7 +143,9 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        2 => parse::<File<Milonga>>(text)?.milonga,
+        // Version 2 is a subset of 3, apart from track `style` overrides,
+        // which serde skips as unknown fields.
+        2 | 3 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -209,7 +214,7 @@ pub fn with_extension(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::milonga::model::{TandaOverrides, TrackOverrides, TrackRef};
+    use crate::milonga::model::{TandaOverrides, TrackOverrides, TrackRef, YearOverride};
 
     fn sample() -> Milonga {
         let mut milonga = Milonga::default();
@@ -218,7 +223,7 @@ mod tests {
             TrackRef {
                 path: "/Music/Pugliese/La yumba.flac".into(),
                 overrides: TrackOverrides {
-                    year: Some(1946),
+                    year: Some(YearOverride::Year(1946)),
                     ..TrackOverrides::default()
                 },
             },
@@ -248,7 +253,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 2\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 3\n"),
             "{text}"
         );
 
@@ -361,6 +366,63 @@ mod tests {
     }
 
     #[test]
+    fn version_2_files_still_load_without_their_track_styles() {
+        let v2 = "schemaVersion: 2
+items:
+- type: tanda
+  tracks:
+  - path: /Music/a.mp3
+    overrides:
+      style: Nuevo
+      year: 1946
+  overrides:
+    style: Alternative
+";
+        let milonga = from_text(v2).unwrap();
+        let tanda = milonga.tandas().next().unwrap();
+        assert_eq!(
+            tanda.overrides.style.as_deref(),
+            Some("Alternative"),
+            "tanda style kept"
+        );
+        assert_eq!(
+            tanda.tracks[0].overrides,
+            TrackOverrides {
+                year: Some(YearOverride::Year(1946)),
+                ..TrackOverrides::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_hidden_year_round_trips_as_an_empty_string() {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef {
+            path: "/Music/a.mp3".into(),
+            overrides: TrackOverrides {
+                year: Some(YearOverride::Hidden),
+                ..TrackOverrides::default()
+            },
+        }]));
+        let text = to_text(&milonga).unwrap();
+        assert!(text.contains("year: \"\""), "{text}");
+        assert_eq!(from_text(&text).unwrap(), milonga);
+    }
+
+    #[test]
+    fn a_year_override_that_is_not_a_year_is_refused() {
+        let text = "schemaVersion: 3
+items:
+- type: tanda
+  tracks:
+  - path: /Music/a.mp3
+    overrides:
+      year: soon
+";
+        assert!(matches!(from_text(text), Err(FileError::Parse(_))));
+    }
+
+    #[test]
     fn a_version_1_file_with_the_wrong_number_of_cortina_slots_is_refused() {
         let v1 = r#"{ "schemaVersion": 1, "tandas": [{ "tracks": [] }], "cortinas": [null] }"#;
         assert!(matches!(from_text(v1), Err(FileError::Invalid(_))));
@@ -368,8 +430,8 @@ mod tests {
 
     #[test]
     fn files_from_a_newer_version_are_refused() {
-        let err = from_text("schemaVersion: 3\nitems: []\n").unwrap_err();
-        assert!(matches!(err, FileError::NewerSchema { found: 3 }), "{err}");
+        let err = from_text("schemaVersion: 4\nitems: []\n").unwrap_err();
+        assert!(matches!(err, FileError::NewerSchema { found: 4 }), "{err}");
     }
 
     #[test]

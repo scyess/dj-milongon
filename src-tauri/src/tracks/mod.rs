@@ -2,9 +2,11 @@
 //!
 //! - [`scan`] finds audio files inside a dropped folder.
 //! - [`tags`] reads one file's tags through a configurable [`tags::TagMapping`].
+//! - [`write`] saves the DJ's edits into a file's tags ("Write changes back to original file").
 
 pub mod scan;
 pub mod tags;
+pub mod write;
 
 use std::path::{Path, PathBuf};
 
@@ -31,7 +33,6 @@ pub struct Track {
     pub album: Option<String>,
     pub year: Option<i32>,
     pub genre: Option<String>,
-    pub style: Option<String>,
     pub duration_ms: Option<u32>,
     /// Set when the file could not be parsed. The track is still listed so the
     /// DJ can see it, but it is probably not playable.

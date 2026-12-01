@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { onFileDrop, type Point } from "../ipc/fileDrop";
-import { CortinaSlot } from "./CortinaSlot";
 import { DROP_TARGET_ATTRIBUTE, dropTargetAt, encodeTarget } from "./dropTarget";
 import { useMilongaStore } from "./milongaStore";
-import { TandaBlock } from "./TandaBlock";
+import { MilongaList } from "./MilongaList";
+import { SidePanel } from "./SidePanel";
 import "./milonga.css";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
@@ -18,7 +18,8 @@ export function MilongaPane() {
   const busy = useMilongaStore((s) => s.busy);
   const notice = useMilongaStore((s) => s.notice);
   const error = useMilongaStore((s) => s.error);
-  const { load, drop, newMilonga, open, save, saveAs } = useMilongaStore.getState();
+  const { load, drop, newMilonga, open, save, saveAs, select, removeSelected } =
+    useMilongaStore.getState();
   /** Files are being dragged over the window. */
   const [dragging, setDragging] = useState(false);
   /** The encoded drop target under the cursor while dragging, or null. */
@@ -27,6 +28,23 @@ export function MilongaPane() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Delete/Backspace removes the selected track or tanda; Escape deselects.
+  // Ignored while typing in a field, where those keys edit text.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        void removeSelected();
+      } else if (event.key === "Escape") {
+        select(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [removeSelected, select]);
 
   useEffect(() => {
     // Subscribing is async, so the component may unmount before it finishes;
@@ -91,7 +109,7 @@ export function MilongaPane() {
         <button type="button" onClick={saveAs} disabled={busy || !view}>
           Save As…
         </button>
-        <span className="milonga-status" role="status">
+        <span className="milonga-status" role="status" aria-label="Milonga status">
           {busy ? "Working…" : summary}
         </span>
       </div>
@@ -102,39 +120,19 @@ export function MilongaPane() {
         </p>
       )}
 
-      {tandas.length === 0 ? (
-        <p
-          className={`drop-hint${hover === NEW_TANDA ? " drop-hover" : ""}`}
-          {...{ [DROP_TARGET_ATTRIBUTE]: NEW_TANDA }}
-        >
-          Drag tracks or folders from Finder here to start a tanda.
-        </p>
-      ) : (
-        <div className="milonga-scroll">
-          {tandas.map((tanda, i) => (
-            <Fragment key={i}>
-              {i > 0 && (
-                <CortinaSlot
-                  cortina={view?.cortinas[i - 1] ?? null}
-                  slot={i - 1}
-                  hovered={hover === encodeTarget({ kind: "cortina", slot: i - 1 })}
-                />
-              )}
-              <TandaBlock
-                tanda={tanda}
-                index={i}
-                hovered={hover === encodeTarget({ kind: "tanda", index: i })}
-              />
-            </Fragment>
-          ))}
-          <div
-            className={`new-tanda-zone${hover === NEW_TANDA ? " drop-hover" : ""}`}
+      <div className="milonga-body">
+        {view && tandas.length > 0 ? (
+          <MilongaList view={view} hover={hover} />
+        ) : (
+          <p
+            className={`drop-hint${hover === NEW_TANDA ? " drop-hover" : ""}`}
             {...{ [DROP_TARGET_ATTRIBUTE]: NEW_TANDA }}
           >
-            Drop here to start a new tanda
-          </div>
-        </div>
-      )}
+            Drag tracks or folders from Finder here to start a tanda.
+          </p>
+        )}
+        <SidePanel />
+      </div>
     </section>
   );
 }

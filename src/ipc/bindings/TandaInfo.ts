@@ -21,6 +21,7 @@ years: string | null,
  */
 genre: string | null, 
 /**
- * The most common style (Traditional, Nuevo, Alternative).
+ * Traditional, Nuevo or Alternative. Set on the tanda, not read from
+ * tags; [`DEFAULT_STYLE`] unless the DJ changes it.
  */
 style: string | null, };
