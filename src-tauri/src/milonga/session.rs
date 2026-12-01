@@ -12,7 +12,7 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use super::file::{self, FileError};
-use super::model::{CortinaRef, Milonga, Tanda, TrackRef};
+use super::model::{Milonga, Tanda, TrackRef};
 use crate::metadata::derive::{
     TandaInfo, apply_tanda_overrides, apply_track_overrides, derive_tanda,
 };
@@ -178,9 +178,7 @@ impl Session {
                 (count, 0)
             }
             DropTarget::Cortina { slot } => {
-                let cortina = CortinaRef {
-                    path: refs[0].path.clone(),
-                };
+                let cortina = refs[0].path.clone();
                 if !self.milonga.set_cortina(slot as usize, Some(cortina)) {
                     return Err(SessionError::NoSuchSlot(slot));
                 }
@@ -203,7 +201,6 @@ impl Session {
         let tandas = self
             .milonga
             .tandas()
-            .iter()
             .map(|tanda| {
                 let tracks: Vec<TrackView> = tanda
                     .tracks
@@ -227,10 +224,9 @@ impl Session {
         let cortinas = self
             .milonga
             .cortinas()
-            .iter()
             .map(|slot| {
-                slot.as_ref().map(|c| {
-                    let file = self.file(&c.path);
+                slot.path.as_ref().map(|path| {
+                    let file = self.file(path);
                     TrackView {
                         track: file.track,
                         missing: file.missing,

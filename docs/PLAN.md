@@ -23,7 +23,7 @@ A new desktop app for DJing Argentine tango milongas, with a UI in the style of 
   - **Genre**: Tango / Vals / Milonga
   - **Style**: Traditional / Nuevo / Alternative
 - **Track metadata edits** are saved in the milonga by default, as overrides that apply only within that milonga. An explicit **"Write to file"** action saves edits into the audio file's tags.
-- **Storage:** one portable JSON file per milonga (for example, `Saturday.milonga`).
+- **Storage:** one portable YAML file per milonga (for example, `Saturday.milonga`), with tracks and cortinas listed in play order.
 - **Playback:** the main output plays the milonga, and a **separate headphone output** is used for previewing.
   - Cortinas play their full file by default.
   - A **"Fade cortina"** button fades the current cortina early.
@@ -41,7 +41,7 @@ A new desktop app for DJing Argentine tango milongas, with a UI in the style of 
   - `lofty`: read and write tags (MP3, FLAC, M4A, OGG, WAV)
   - `rodio` (built on `cpal`): playback, with two output devices selected independently; volume ramps for fades
   - `symphonia`: decoding, used through rodio
-  - `serde` / `serde_json`: milonga files and settings
+  - `serde` + `serde-saphyr`: milonga files (YAML); `serde_json` for IPC
   - `walkdir`: finding audio files inside dropped folders
   - `thiserror`: error types
 - **Frontend** (`src/`): React + TypeScript + Vite
@@ -58,7 +58,7 @@ A new desktop app for DJing Argentine tango milongas, with a UI in the style of 
 src-tauri/src/
   main.rs / lib.rs        Tauri setup, command registration, windows
   tracks/    scan.rs (audio files in dropped folders), tags.rs (lofty read/write + tag-field mapping)
-  milonga/   model.rs (Milonga, Tanda, CortinaSlot, TrackRef, Overrides), file.rs (load/save JSON, schema version)
+  milonga/   model.rs (Milonga, Tanda, CortinaSlot, TrackRef, Overrides), file.rs (load/save YAML, schema version)
   metadata/  derive.rs   ← pure functions: derive tanda display info from tracks + overrides
   playback/  engine.rs (main output queue, state machine), preview.rs (headphone output), fade.rs
   display/   events.rs (emit "now-playing" payload to display window)
@@ -78,7 +78,7 @@ Key design points:
   - Genre and style: the most common value.
 - **Tag field mapping is configurable**, because tango libraries differ in which tags hold orchestra, singer and style. By default, orchestra is read from Artist, singer from a custom `SINGER` / Album Artist tag, style from Grouping, and genre from Genre.
 - **Track references (kept simple):** a `TrackRef` stores the absolute file path. Tracks whose files are missing when a milonga loads are flagged in the UI and are not playable. Moving milonga files between machines (re-linking paths) is **deferred**: re-evaluate after milestone 7. The versioned file format allows adding it later without breaking existing files.
-- **File format:** pretty-printed JSON with a `schemaVersion` field. All reading and writing goes through `milonga/file.rs`.
+- **File format:** YAML with a `schemaVersion` field and one ordered `items` list (tandas holding their tracks, cortina slots between them). All reading and writing goes through `milonga/file.rs`.
 - **Playback state machine:** `Idle → PlayingTrack → PlayingCortina → (Fading → Silence(1s)) → next Tanda`. The engine sends events, and both windows listen to them.
 - **Display window:** a second Tauri window that can be fullscreened on any monitor you choose. It shows only what it receives from playback events.
   - Each event carries the tanda header (orchestra, singer, years, genre, style), the ordered track list with each track's title and its orchestra _only if different from the tanda's_, and the index of the current track.
@@ -138,7 +138,7 @@ Also set up:
 
 ## Verification
 
-- `cargo test`: derivation rules, for example that a single shared singer is shown, mixed singers are hidden, and the year range is "1939 – 1943"; override precedence; milonga JSON round-trip; tracks whose orchestra differs from the tanda's are flagged in the display payload; missing-file detection; the fade-then-silence state transitions; tag writes on fixture copies.
+- `cargo test`: derivation rules, for example that a single shared singer is shown, mixed singers are hidden, and the year range is "1939 – 1943"; override precedence; milonga file round-trip (including YAML strings like `no` and `1939`, and loading v1 files); tracks whose orchestra differs from the tanda's are flagged in the display payload; missing-file detection; the fade-then-silence state transitions; tag writes on fixture copies.
 - `npm test`: track drop, tanda editor, cortina placeholder rendering, and override editing, with the Tauri connection to Rust mocked.
 - Manual check with `npm run tauri dev`:
   - Build a milonga of 3 tandas with cortinas.
@@ -153,11 +153,11 @@ Also set up:
   - It gives reliable control of two audio devices (main plus headphone preview).
   - It has strong tag libraries (lofty).
   - Apps are small, and one codebase targets Mac and Windows.
-- **Milonga file format:** pretty-printed JSON, not YAML.
-  - `serde_yaml` is archived, and its forks are less proven.
-  - YAML's implicit typing has traps (`no` becomes `false`, `1939` becomes a number).
-  - Only the app writes these files, so hand-editing doesn't matter.
-  - The format is versioned and isolated in `milonga/file.rs`, so switching later is cheap.
+- **Milonga file format:** first pretty-printed JSON (schema 1, milestone 3); changed to YAML in schema 2 at the owner's request (2026-12-01), so files are pleasant to read.
+  - Crate: `serde-saphyr` (YAML 1.2 parser, actively maintained). `serde_yaml` is archived and its forks (`serde_norway`, `serde_yaml_ng`) haven't changed since 2024; `serde_yml` is still 0.0.x.
+  - YAML's implicit-typing trap (`no` becoming `false`, `1939` a number) is handled: YAML 1.2 doesn't treat `no`/`yes` as booleans, the app reads into typed structs, and the writer quotes ambiguous strings. A round-trip test covers the tricky cases.
+  - Schema 1 JSON files still load: JSON is valid YAML, so the same parser reads them and `file.rs` converts them.
+- **Milonga file layout (schema 2):** one ordered `items` list (`type: tanda` with its tracks, `type: cortina` with an optional path) instead of separate `tandas` and `cortinas` lists. The file reads in play order and can hold other item kinds or layouts later without another format change. For now the app still enforces the classic layout (exactly one cortina slot between tandas) in `Milonga::check`.
 - **One repository** for frontend and backend. Tauri builds them into one app, and the IPC contract (types generated by `ts-rs`) must change on both sides in the same commit.
 - **Track references:** absolute paths only. Re-linking across machines was judged possibly fragile and deferred (the owner's call); re-evaluate after milestone 7.
 - **Cortinas:** never auto-inserted. They play in full by default; a manual fade runs over the configurable fade time and is followed by 1s of silence.
@@ -165,6 +165,7 @@ Also set up:
 - **No library; drag from Finder (milestone 2, owner's call, 2026-11-30):** a separate library pane with Add folder / Add files buttons and a sources list was extra steps. Tracks are dragged from Finder straight into the milonga. The SQLite index, sources, rescan, the library grid and search, `rusqlite`, TanStack Table/Virtual and the dialog plugin were removed; tag reading and folder scanning were kept. Trade-off: there's no searching the whole collection by orchestra, singer or year; the DJ finds tracks through their Finder folder layout. Tags are read on every drop (fast enough for folders of hundreds of tracks); add a cache only if large drops prove slow.
 - **Milonga file = references + overrides only (milestone 3):** "Tanda metadata is stored in the milonga file" is read as: the DJ's overrides are stored; derived values are recomputed from the tags on every open, so they can't go stale. Trade-off: a track whose file is missing shows only its file name until it's found again.
 - **Finder drop positions on macOS (milestone 3):** Tauri labels the drag position "physical" but passes wry's value through unconverted. On macOS that is in points (not pixels) and measured from the top of the native webview. On macOS 27 the webview covers the title bar while WebKit lays the page out below it, so drops landed ~30 pt low. The fix measures the inset at the start of each drag as the webview's height (`getCurrentWebview().size()` / scale) minus the page height (`window.innerHeight`); it is 0 when the page fills the webview, so nothing is hard-coded per machine or OS version. Only tanda, cortina-slot and new-tanda zones are drop targets; a drop anywhere else adds nothing and says where to drop.
+- **Track objects in the file (later, owner's note 2026-12-01):** a cortina item stores its `path` directly. A future schema may wrap paths in a track object (as tanda tracks already are) to hold more per-occurrence data, such as temporary metadata. Do it in a later milestone with a schema bump.
 - **Moving a tanda and its cortina (open, milestone 4):** cortina slots currently belong to the gap between two tandas. Decide with the owner whether reordering tandas moves the following cortina along with the tanda or leaves it in place.
 - **ts-rs bindings are committed (milestone 2):** they're written to `src/ipc/bindings/` by `cargo test` (configured in `.cargo/config.toml`), excluded from prettier, and committed so the frontend builds without running cargo first.
 - **Git:** work on `main` during the early phase. Ask the owner before introducing feature branches.

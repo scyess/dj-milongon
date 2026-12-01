@@ -1,21 +1,37 @@
 //! Reading and writing `.milonga` files. This is the only module that touches
 //! the file format.
 //!
-//! A milonga file is pretty-printed JSON:
+//! A milonga file is YAML, with the items in play order:
 //!
-//! ```json
-//! {
-//!   "schemaVersion": 1,
-//!   "tandas": [
-//!     { "tracks": [{ "path": "/Music/Pugliese/Recuerdo.flac" }] },
-//!     { "tracks": [...], "overrides": { "singer": "" } }
-//!   ],
-//!   "cortinas": [{ "path": "/Music/Cortinas/Fly me to the moon.mp3" }]
-//! }
+//! ```yaml
+//! # DJ Milongón milonga
+//! schemaVersion: 2
+//! items:
+//!   - type: tanda
+//!     tracks:
+//!       - path: /Music/Pugliese/Recuerdo.flac
+//!       - path: /Music/Pugliese/La yumba.flac
+//!         overrides:
+//!           year: 1946
+//!   - type: cortina
+//!     path: /Music/Cortinas/Fly me to the moon.mp3
+//!   - type: tanda
+//!     overrides:
+//!       singer: ''
+//!     tracks:
+//!       - path: /Music/Di Sarli/Bahía Blanca.mp3
+//!   - type: cortina          # an empty slot has no path
+//!   - type: tanda
+//!     tracks: [...]
 //! ```
 //!
-//! Changing the format means bumping [`SCHEMA_VERSION`] and keeping older
-//! versions loadable (convert them in [`from_json`]).
+//! Version history (older versions stay loadable, converted on load):
+//! - 1: JSON, with separate `tandas` and `cortinas` lists. JSON is valid YAML,
+//!   so the same parser reads it.
+//! - 2: YAML, one ordered `items` list.
+//!
+//! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
+//! the list above, and converting the old version in [`from_text`].
 
 use std::fs;
 use std::io::{self, Write};
@@ -24,19 +40,24 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::model::Milonga;
+use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
+
+/// The first line of every saved file, so it's recognizable in a text editor.
+const HEADER_COMMENT: &str = "# DJ Milongón milonga\n";
 
 #[derive(Debug, Error)]
 pub enum FileError {
     #[error("could not read or write {path}: {source}")]
     Io { path: PathBuf, source: io::Error },
     #[error("not a valid milonga file: {0}")]
-    Json(#[from] serde_json::Error),
+    Parse(String),
+    #[error("could not write the milonga: {0}")]
+    Write(String),
     #[error(
         "this milonga was saved by a newer version of DJ Milongón (file format {found}, \
          this version reads up to {SCHEMA_VERSION})"
@@ -55,31 +76,71 @@ struct Header {
 
 /// The file's top level: the version, then the milonga's own fields.
 /// `#[serde(flatten)]` puts the milonga's fields next to `schemaVersion`
-/// instead of nesting them in an object.
+/// instead of nesting them under another key.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FileV1<M> {
+struct File<M> {
     schema_version: u32,
     #[serde(flatten)]
     milonga: M,
 }
 
-/// Serializes a milonga to the file format, pretty-printed with a trailing newline.
-pub fn to_json(milonga: &Milonga) -> Result<String, FileError> {
-    let file = FileV1 {
+/// Version 1: separate lists; `cortinas[i]` sat between `tandas[i]` and `tandas[i + 1]`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MilongaV1 {
+    #[serde(default)]
+    fade_ms: Option<u32>,
+    tandas: Vec<Tanda>,
+    cortinas: Vec<Option<CortinaV1>>,
+}
+
+#[derive(Deserialize)]
+struct CortinaV1 {
+    path: String,
+}
+
+impl MilongaV1 {
+    fn upgrade(self) -> Result<Milonga, FileError> {
+        let expected = self.tandas.len().saturating_sub(1);
+        if self.cortinas.len() != expected {
+            return Err(FileError::Invalid(format!(
+                "{} tandas need {expected} cortina slots, but the file has {}",
+                self.tandas.len(),
+                self.cortinas.len()
+            )));
+        }
+        let mut milonga = Milonga::with_fade_ms(self.fade_ms);
+        for tanda in self.tandas {
+            milonga.push_tanda(tanda);
+        }
+        for (slot, cortina) in self.cortinas.into_iter().enumerate() {
+            milonga.set_cortina(slot, cortina.map(|c| c.path));
+        }
+        Ok(milonga)
+    }
+}
+
+fn parse<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, FileError> {
+    serde_saphyr::from_str(text).map_err(|err| FileError::Parse(err.to_string()))
+}
+
+/// Serializes a milonga to the current file format.
+pub fn to_text(milonga: &Milonga) -> Result<String, FileError> {
+    let file = File {
         schema_version: SCHEMA_VERSION,
         milonga,
     };
-    let mut json = serde_json::to_string_pretty(&file)?;
-    json.push('\n');
-    Ok(json)
+    let yaml = serde_saphyr::to_string(&file).map_err(|err| FileError::Write(err.to_string()))?;
+    Ok(format!("{HEADER_COMMENT}{yaml}"))
 }
 
-/// Parses the file format, checking the version and the milonga's invariants.
-pub fn from_json(json: &str) -> Result<Milonga, FileError> {
-    let header: Header = serde_json::from_str(json)?;
+/// Parses any supported version of the file format, checking the milonga's rules.
+pub fn from_text(text: &str) -> Result<Milonga, FileError> {
+    let header: Header = parse(text)?;
     let milonga = match header.schema_version {
-        1 => serde_json::from_str::<FileV1<Milonga>>(json)?.milonga,
+        1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
+        2 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -88,18 +149,18 @@ pub fn from_json(json: &str) -> Result<Milonga, FileError> {
 }
 
 pub fn load(path: &Path) -> Result<Milonga, FileError> {
-    let json = fs::read_to_string(path).map_err(|source| FileError::Io {
+    let text = fs::read_to_string(path).map_err(|source| FileError::Io {
         path: path.to_owned(),
         source,
     })?;
-    from_json(&json)
+    from_text(&text)
 }
 
-/// Saves the milonga to `path`, safely: the JSON goes to a temporary file next
+/// Saves the milonga to `path`, safely: the text goes to a temporary file next
 /// to it, which then replaces the old file in one step (a rename). If the app
 /// crashes or the disk fills up mid-save, the previous version stays intact.
 pub fn save(path: &Path, milonga: &Milonga) -> Result<(), FileError> {
-    let json = to_json(milonga)?;
+    let text = to_text(milonga)?;
     let temp = temp_path(path);
     let io_error = |source| FileError::Io {
         path: path.to_owned(),
@@ -108,7 +169,7 @@ pub fn save(path: &Path, milonga: &Milonga) -> Result<(), FileError> {
 
     let write = || -> io::Result<()> {
         let mut file = fs::File::create(&temp)?;
-        file.write_all(json.as_bytes())?;
+        file.write_all(text.as_bytes())?;
         // Make sure the bytes are on disk before the rename makes them "the file".
         file.sync_all()?;
         fs::rename(&temp, path)
@@ -148,7 +209,7 @@ pub fn with_extension(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::milonga::model::{CortinaRef, Tanda, TandaOverrides, TrackOverrides, TrackRef};
+    use crate::milonga::model::{TandaOverrides, TrackOverrides, TrackRef};
 
     fn sample() -> Milonga {
         let mut milonga = Milonga::default();
@@ -169,57 +230,168 @@ mod tests {
                 ..TandaOverrides::default()
             },
         });
-        milonga.set_cortina(
-            0,
-            Some(CortinaRef {
-                path: "/Music/Cortinas/One.mp3".into(),
-            }),
-        );
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new(
+            "/Music/Biagi/Quejas de bandoneón.mp3",
+        )]));
+        milonga.set_cortina(0, Some("/Music/Cortinas/One.mp3".into()));
         milonga
     }
 
     #[test]
-    fn round_trips_through_json() {
+    fn round_trips_through_yaml() {
         let milonga = sample();
-        let json = to_json(&milonga).unwrap();
-        assert_eq!(from_json(&json).unwrap(), milonga);
+        let text = to_text(&milonga).unwrap();
+        assert_eq!(from_text(&text).unwrap(), milonga);
     }
 
     #[test]
-    fn writes_readable_json_with_the_schema_version_first() {
-        let json = to_json(&sample()).unwrap();
-        assert!(json.starts_with("{\n  \"schemaVersion\": 1,\n"), "{json}");
-        assert!(json.ends_with("}\n"));
-        // Empty overrides are left out to keep the file readable.
-        assert!(!json.contains("\"overrides\": {}"), "{json}");
+    fn writes_items_in_play_order() {
+        let text = to_text(&sample()).unwrap();
         assert!(
-            json.contains("\"singer\": \"\""),
-            "an explicit blank is kept"
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 2\n"),
+            "{text}"
         );
+
+        // Tracks and cortinas appear in the file in the order they play.
+        let order = [
+            "Recuerdo.flac",
+            "La yumba.flac",
+            "Cortinas/One.mp3",
+            "Bahía Blanca.mp3",
+            "Quejas de bandoneón.mp3",
+        ];
+        let positions: Vec<usize> = order.iter().map(|name| text.find(name).unwrap()).collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "{text}");
+
+        assert!(text.contains("type: tanda"), "{text}");
+        assert!(text.contains("type: cortina"), "{text}");
+        assert!(
+            !text.contains('{'),
+            "block style, not JSON-like flow style:\n{text}"
+        );
+        assert!(
+            !text.contains("overrides: {}"),
+            "empty overrides are left out:\n{text}"
+        );
+    }
+
+    /// YAML's classic trap: unquoted `no`, `yes`, `null`, `1939`, `~` can come
+    /// back as booleans, null or numbers. Every string must survive as written.
+    #[test]
+    fn tricky_strings_survive_a_round_trip() {
+        let tricky = [
+            "no",
+            "No",
+            "yes",
+            "on",
+            "off",
+            "true",
+            "null",
+            "~",
+            "1939",
+            "1e3",
+            "0x1F",
+            "-",
+            "- dash",
+            ": colon",
+            "a: b",
+            "# hash",
+            "it's",
+            "\"quoted\"",
+            " padded ",
+            "",
+            "multi\nline",
+            "Mañana",
+            "@at",
+            "*star",
+            "&amp",
+            "!bang",
+            "%pct",
+            "[x]",
+            "{y}",
+            "|",
+            ">",
+        ];
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(
+            tricky
+                .iter()
+                .map(|s| TrackRef {
+                    path: format!("/Music/{s}.mp3"),
+                    overrides: TrackOverrides {
+                        title: Some((*s).to_owned()),
+                        singer: Some((*s).to_owned()),
+                        ..TrackOverrides::default()
+                    },
+                })
+                .collect(),
+        ));
+        let text = to_text(&milonga).unwrap();
+        assert_eq!(from_text(&text).unwrap(), milonga, "{text}");
     }
 
     #[test]
     fn an_empty_milonga_round_trips() {
-        let json = to_json(&Milonga::default()).unwrap();
-        assert_eq!(from_json(&json).unwrap(), Milonga::default());
+        let text = to_text(&Milonga::default()).unwrap();
+        assert_eq!(from_text(&text).unwrap(), Milonga::default());
+    }
+
+    #[test]
+    fn version_1_json_files_still_load() {
+        // Exactly what milestone 3 wrote.
+        let v1 = r#"{
+  "schemaVersion": 1,
+  "tandas": [
+    {
+      "tracks": [
+        { "path": "/Music/Pugliese/Recuerdo.flac" },
+        { "path": "/Music/Pugliese/La yumba.flac", "overrides": { "year": 1946 } }
+      ]
+    },
+    {
+      "tracks": [{ "path": "/Music/Di Sarli/Bahía Blanca.mp3" }],
+      "overrides": { "singer": "" }
+    },
+    { "tracks": [{ "path": "/Music/Biagi/Quejas de bandoneón.mp3" }] }
+  ],
+  "cortinas": [{ "path": "/Music/Cortinas/One.mp3" }, null]
+}
+"#;
+        assert_eq!(from_text(v1).unwrap(), sample());
+    }
+
+    #[test]
+    fn a_version_1_file_with_the_wrong_number_of_cortina_slots_is_refused() {
+        let v1 = r#"{ "schemaVersion": 1, "tandas": [{ "tracks": [] }], "cortinas": [null] }"#;
+        assert!(matches!(from_text(v1), Err(FileError::Invalid(_))));
     }
 
     #[test]
     fn files_from_a_newer_version_are_refused() {
-        let err = from_json(r#"{ "schemaVersion": 2, "tandas": [], "cortinas": [] }"#).unwrap_err();
-        assert!(matches!(err, FileError::NewerSchema { found: 2 }), "{err}");
+        let err = from_text("schemaVersion: 3\nitems: []\n").unwrap_err();
+        assert!(matches!(err, FileError::NewerSchema { found: 3 }), "{err}");
     }
 
     #[test]
-    fn a_wrong_number_of_cortina_slots_is_refused() {
-        let json = r#"{ "schemaVersion": 1, "tandas": [{ "tracks": [] }], "cortinas": [null] }"#;
-        assert!(matches!(from_json(json), Err(FileError::Invalid(_))));
+    fn items_that_do_not_alternate_are_refused() {
+        let text = "schemaVersion: 2\nitems:\n  - type: tanda\n  - type: tanda\n";
+        assert!(matches!(from_text(text), Err(FileError::Invalid(_))));
     }
 
     #[test]
-    fn non_milonga_json_is_refused() {
-        assert!(matches!(from_json("{}"), Err(FileError::Json(_))));
-        assert!(matches!(from_json("not json"), Err(FileError::Json(_))));
+    fn unknown_item_types_are_refused() {
+        let text = "schemaVersion: 2\nitems:\n  - type: announcement\n";
+        assert!(matches!(from_text(text), Err(FileError::Parse(_))));
+    }
+
+    #[test]
+    fn non_milonga_text_is_refused() {
+        assert!(matches!(from_text("{}"), Err(FileError::Parse(_))));
+        assert!(matches!(from_text("not: [valid"), Err(FileError::Parse(_))));
+        assert!(matches!(
+            from_text("just some text"),
+            Err(FileError::Parse(_))
+        ));
     }
 
     #[test]

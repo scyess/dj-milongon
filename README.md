@@ -14,7 +14,7 @@ It runs on macOS first, with Windows support planned. Built with [Tauri 2](https
 
 | Term        | Meaning in the app                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Milonga** | A saved event playlist (one `.milonga` JSON file): tandas, with a cortina slot between each pair                                                                                         |
+| **Milonga** | A saved event playlist (one `.milonga` YAML file): tandas, with a cortina slot between each pair                                                                                         |
 | **Tanda**   | A set of about 3–4 tracks. Its orchestra, singer, years, genre (Tango/Vals/Milonga) and style (Traditional/Nuevo/Alternative) come from the track tags by default and can be overridden. |
 | **Cortina** | A short interlude between tandas. It plays in full, or the DJ fades it early, followed by 1 second of silence.                                                                           |
 | **Display** | A second window for a projector or TV showing the current tanda and its tracks                                                                                                           |

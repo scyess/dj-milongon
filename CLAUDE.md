@@ -7,7 +7,7 @@ The owner is an experienced Java developer who is learning Rust and TypeScript. 
 ## Stack
 
 - **Tauri 2**
-- **Rust core** in `src-tauri/`: lofty (tags), rodio/cpal/symphonia (audio), serde_json, walkdir, thiserror
+- **Rust core** in `src-tauri/`: lofty (tags), rodio/cpal/symphonia (audio), serde-saphyr (milonga files, YAML), serde_json (IPC), walkdir, thiserror
 - **React + TypeScript UI** in `src/`, built with Vite: dnd-kit, Zustand
 - Rust types shared with the UI are exported to TypeScript with `ts-rs`. Don't hand-write duplicates. Bindings land in `src/ipc/bindings/` when `npm run test:rust` runs; commit them with the Rust change.
 
@@ -27,7 +27,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`.
 
 ## Domain glossary
 
-- **Milonga:** a saved event playlist, stored as one pretty-printed JSON file (`*.milonga`) with a `schemaVersion`. It's an ordered list of tandas with a **cortina slot** between each pair of tandas.
+- **Milonga:** a saved event playlist, stored as one YAML file (`*.milonga`) with a `schemaVersion`. It's an ordered list of items in play order: tandas, with a **cortina slot** between each pair of tandas (the only layout allowed for now).
 - **Tanda:** a group of about 3–4 tracks played together. It has metadata that is stored in the milonga file and derived from the track tags by default, with every field overridable:
   - **Orchestra:** the most common orchestra among the tracks.
   - **Singer:** shown **only if all tracks have the same singer**.
@@ -64,7 +64,7 @@ Rules:
 
 - Domain logic lives in pure Rust modules with unit tests. The UI renders and sends user actions to Rust; it doesn't reimplement derivation rules.
 - The playback engine owns audio state and **sends events**. Both windows listen to those events.
-- Any change to the milonga JSON format bumps `schemaVersion` and keeps old files loadable.
+- Any change to the milonga file format bumps `schemaVersion` and keeps old files loadable (convert them in `milonga/file.rs`).
 - No `unwrap()` or `expect()` outside tests and `main`/`run`. Return `Result` with `thiserror` error types.
 
 ## Conventions
