@@ -30,7 +30,7 @@ export type MilongaState = {
   select: (selection: Selection) => void;
   /** Applies an edit in Rust; the selection follows the edited item. */
   edit: (edit: Edit) => Promise<void>;
-  /** Removes the selected track or tanda (asking first for a tanda with tracks). */
+  /** Removes the selected track or tanda (asking first for a tanda with tracks), or empties the selected cortina slot. */
   removeSelected: () => Promise<void>;
   /** "Write changes back to original file" for a track, after asking. */
   writeTags: (at: TrackPos) => Promise<void>;
@@ -93,7 +93,8 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
   async function applyEdit(edit: Edit) {
     const view = await ipc.editMilonga(edit);
-    set({ view, selection: selectionAfter(edit, get().selection) });
+    const slots = get().view?.cortinas.length ?? 0;
+    set({ view, selection: selectionAfter(edit, get().selection, slots) });
   }
 
   async function saveAs() {
@@ -160,6 +161,9 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
           if (tracks > 0 && !(await ipc.confirmRemoveTanda(`Tanda ${selection.index + 1}`, tracks)))
             return;
           await applyEdit({ kind: "removeTanda", index: selection.index });
+        } else if (selection?.kind === "cortina") {
+          // Empties the slot; the slot itself stays between its tandas.
+          await applyEdit({ kind: "clearCortina", slot: selection.slot });
         }
       }),
 

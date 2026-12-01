@@ -1,0 +1,157 @@
+.player-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--pane-bg);
+}
+
+/* One row per output, with the same columns so the two line up:
+   label | buttons | what's playing | position | device. */
+.deck-row {
+  display: grid;
+  grid-template-columns: 58px 150px minmax(140px, 26%) minmax(120px, 1fr) 190px;
+  gap: 12px;
+  align-items: center;
+}
+
+.preview-row {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.deck-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.deck-buttons {
+  display: flex;
+  gap: 5px;
+}
+
+.deck-buttons button {
+  min-width: 38px;
+  height: 36px;
+  font-size: 16px;
+}
+
+.deck-buttons .play {
+  min-width: 48px;
+  font-size: 18px;
+}
+
+.deck-buttons .fade {
+  font-size: 14px;
+  padding: 0 10px;
+}
+
+.deck-info {
+  min-width: 0;
+}
+
+.now-playing,
+.up-next,
+.deck-info > span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.now-title {
+  font-weight: 600;
+}
+
+.now-detail,
+.now-place,
+.up-next {
+  color: var(--muted);
+}
+
+.player-notice {
+  margin-left: 12px;
+  color: var(--error);
+}
+
+.device-picker {
+  width: 100%;
+  min-width: 0;
+}
+
+.player-error {
+  margin: 0;
+  color: var(--error);
+}
+
+/* --- position sliders --- */
+
+.seek {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.seek-time {
+  min-width: 3.2em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* A slider drawn by hand: the played part fills with the accent colour,
+   up to the percentage the component sets in --played. */
+.seek input[type="range"] {
+  flex: 1;
+  min-width: 60px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.seek input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--played, 0%),
+    var(--border) var(--played, 0%)
+  );
+}
+
+.seek input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--pane-bg);
+}
+
+/* The main output's position is the one to notice: thicker. */
+.main-row .seek input[type="range"]::-webkit-slider-runnable-track {
+  height: 12px;
+  border-radius: 6px;
+}
+
+.main-row .seek input[type="range"]::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -5px;
+}
+
+.seek input[type="range"]:disabled {
+  cursor: default;
+}
+
+.seek input[type="range"]:disabled::-webkit-slider-thumb {
+  visibility: hidden;
+}

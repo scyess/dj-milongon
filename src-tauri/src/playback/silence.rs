@@ -1,0 +1,249 @@
+//! Measuring the silence at the start and end of a file, for the "Minimum
+//! gap" setting: only the silence that's missing is added between tracks.
+//!
+//! Nothing is ever trimmed, so a wrong measurement can only make a gap a
+//! little longer or shorter than asked; it can't cut into the music. The
+//! threshold is deliberately low: surface noise on transfers from 78s counts
+//! as sound, so such tracks get the full gap added.
+
+use std::fs::File;
+use std::io::BufReader;
+use std::time::Duration;
+
+use rodio::{Decoder, Source};
+
+/// A window quieter than this (RMS, in dB below full scale) is silence.
+const SILENCE_DB: f32 = -50.0;
+/// Loudness is measured over windows this long.
+const WINDOW: Duration = Duration::from_millis(20);
+/// How far into each end of the file to look. Longer silences count as this long.
+pub const MAX_SCAN: Duration = Duration::from_secs(10);
+
+/// The silence at each end of a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Edges {
+    pub leading: Duration,
+    pub trailing: Duration,
+}
+
+/// Measures a file. Reads only its first and last few seconds when the
+/// format can seek, which every supported format does.
+pub fn measure(path: &str) -> Result<Edges, String> {
+    let open = || -> Result<Decoder<BufReader<File>>, String> {
+        let file = File::open(path).map_err(|e| e.to_string())?;
+        Decoder::try_from(file).map_err(|e| e.to_string())
+    };
+
+    let start = open()?;
+    let (channels, rate) = (start.channels().get(), start.sample_rate().get());
+    let duration = start.total_duration();
+    let leading = leading_silence(start, channels, rate);
+
+    let mut end = open()?;
+    if let Some(duration) = duration {
+        let skip = duration.saturating_sub(MAX_SCAN);
+        // If seeking fails, the whole file is read: slower, same result.
+        if skip > Duration::ZERO {
+            let _ = end.try_seek(skip);
+        }
+    }
+    let trailing = trailing_silence(end, channels, rate);
+    Ok(Edges { leading, trailing })
+}
+
+/// Window loudness as RMS in dB below full scale.
+fn rms_db(sum_of_squares: f32, samples: usize) -> f32 {
+    if samples == 0 {
+        return f32::NEG_INFINITY;
+    }
+    let rms = (sum_of_squares / samples as f32).sqrt();
+    20.0 * rms.max(1e-10).log10()
+}
+
+fn window_samples(channels: u16, rate: u32) -> usize {
+    ((u64::from(rate) * WINDOW.as_millis() as u64 / 1000) as usize * usize::from(channels)).max(1)
+}
+
+fn frames_to_duration(samples: usize, channels: u16, rate: u32) -> Duration {
+    let frames = samples as f64 / f64::from(channels.max(1));
+    Duration::from_secs_f64(frames / f64::from(rate.max(1)))
+}
+
+/// The silence before the first window that isn't silent (up to [`MAX_SCAN`]).
+pub fn leading_silence(samples: impl Iterator<Item = f32>, channels: u16, rate: u32) -> Duration {
+    let window = window_samples(channels, rate);
+    let limit = frames_limit(channels, rate);
+    let mut silent = 0usize;
+    let mut sum = 0.0f32;
+    let mut count = 0usize;
+    for sample in samples.take(limit) {
+        sum += sample * sample;
+        count += 1;
+        if count == window {
+            if rms_db(sum, count) > SILENCE_DB {
+                return frames_to_duration(silent, channels, rate);
+            }
+            silent += count;
+            sum = 0.0;
+            count = 0;
+        }
+    }
+    // Silent to the end of what was read (a partial last window counts too,
+    // unless it's loud).
+    if count > 0 && rms_db(sum, count) <= SILENCE_DB {
+        silent += count;
+    }
+    frames_to_duration(silent, channels, rate)
+}
+
+/// The silence after the last window that isn't silent, reading `samples`
+/// (the end of a file) to the end. Up to [`MAX_SCAN`].
+pub fn trailing_silence(samples: impl Iterator<Item = f32>, channels: u16, rate: u32) -> Duration {
+    let window = window_samples(channels, rate);
+    let mut silent = 0usize; // since the last loud window
+    let mut sum = 0.0f32;
+    let mut count = 0usize;
+    for sample in samples {
+        sum += sample * sample;
+        count += 1;
+        if count == window {
+            if rms_db(sum, count) > SILENCE_DB {
+                silent = 0;
+            } else {
+                silent += count;
+            }
+            sum = 0.0;
+            count = 0;
+        }
+    }
+    if count > 0 {
+        if rms_db(sum, count) > SILENCE_DB {
+            silent = 0;
+        } else {
+            silent += count;
+        }
+    }
+    frames_to_duration(silent, channels, rate).min(MAX_SCAN)
+}
+
+fn frames_limit(channels: u16, rate: u32) -> usize {
+    (MAX_SCAN.as_secs() as usize) * rate as usize * usize::from(channels)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    const RATE: u32 = 1000;
+
+    /// `ms` milliseconds of mono samples at `level`.
+    fn tone(level: f32, ms: usize) -> Vec<f32> {
+        // Alternating signs: a loud signal with no DC offset.
+        (0..ms)
+            .map(|i| if i % 2 == 0 { level } else { -level })
+            .collect()
+    }
+
+    fn join(parts: &[Vec<f32>]) -> Vec<f32> {
+        parts.concat()
+    }
+
+    fn ms(d: Duration) -> u128 {
+        d.as_millis()
+    }
+
+    #[test]
+    fn measures_silence_at_both_ends() {
+        let audio = join(&[tone(0.0, 300), tone(0.5, 1000), tone(0.0, 700)]);
+        assert_eq!(ms(leading_silence(audio.iter().copied(), 1, RATE)), 300);
+        assert_eq!(ms(trailing_silence(audio.iter().copied(), 1, RATE)), 700);
+    }
+
+    #[test]
+    fn quiet_noise_is_silence_but_surface_noise_is_not() {
+        // -60 dB: silence. -40 dB (loud surface noise): sound.
+        let hiss = join(&[tone(0.001, 200), tone(0.5, 100)]);
+        assert_eq!(ms(leading_silence(hiss.iter().copied(), 1, RATE)), 200);
+        let crackle = join(&[tone(0.01, 200), tone(0.5, 100)]);
+        assert_eq!(ms(leading_silence(crackle.iter().copied(), 1, RATE)), 0);
+    }
+
+    #[test]
+    fn music_from_the_first_moment_has_no_silence() {
+        let audio = tone(0.5, 500);
+        assert_eq!(
+            leading_silence(audio.iter().copied(), 1, RATE),
+            Duration::ZERO
+        );
+        assert_eq!(
+            trailing_silence(audio.iter().copied(), 1, RATE),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn counts_stereo_frames_not_samples() {
+        // 200 ms of stereo silence = 400 samples.
+        let audio = join(&[vec![0.0; 400], tone(0.5, 200)]);
+        assert_eq!(ms(leading_silence(audio.iter().copied(), 2, RATE)), 200);
+    }
+
+    #[test]
+    fn long_silences_count_only_up_to_the_scan_limit() {
+        let audio = join(&[tone(0.0, 15_000), tone(0.5, 100)]);
+        assert_eq!(leading_silence(audio.iter().copied(), 1, RATE), MAX_SCAN);
+        let audio = join(&[tone(0.5, 100), tone(0.0, 15_000)]);
+        assert_eq!(trailing_silence(audio.iter().copied(), 1, RATE), MAX_SCAN);
+    }
+
+    /// Writes a 16-bit mono WAV at 8 kHz.
+    fn write_wav(path: &std::path::Path, samples: &[f32]) {
+        let rate: u32 = 8000;
+        let data: Vec<u8> = samples
+            .iter()
+            .flat_map(|s| ((s * 32767.0) as i16).to_le_bytes())
+            .collect();
+        let mut file = File::create(path).unwrap();
+        file.write_all(b"RIFF").unwrap();
+        file.write_all(&(36 + data.len() as u32).to_le_bytes())
+            .unwrap();
+        file.write_all(b"WAVEfmt ").unwrap();
+        file.write_all(&16u32.to_le_bytes()).unwrap();
+        file.write_all(&1u16.to_le_bytes()).unwrap(); // PCM
+        file.write_all(&1u16.to_le_bytes()).unwrap(); // mono
+        file.write_all(&rate.to_le_bytes()).unwrap();
+        file.write_all(&(rate * 2).to_le_bytes()).unwrap();
+        file.write_all(&2u16.to_le_bytes()).unwrap();
+        file.write_all(&16u16.to_le_bytes()).unwrap();
+        file.write_all(b"data").unwrap();
+        file.write_all(&(data.len() as u32).to_le_bytes()).unwrap();
+        file.write_all(&data).unwrap();
+    }
+
+    #[test]
+    fn measures_a_file_reading_only_its_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("track.wav");
+        // At 8 kHz: 0.5 s silence, 12 s of sound, 1.5 s silence.
+        let n = |seconds: f32| (seconds * 8000.0) as usize;
+        let samples = join(&[
+            vec![0.0; n(0.5)],
+            (0..n(12.0))
+                .map(|i| if i % 2 == 0 { 0.5 } else { -0.5 })
+                .collect(),
+            vec![0.0; n(1.5)],
+        ]);
+        write_wav(&path, &samples);
+
+        let edges = measure(path.to_str().unwrap()).unwrap();
+        assert_eq!(ms(edges.leading), 500);
+        assert_eq!(ms(edges.trailing), 1500);
+    }
+
+    #[test]
+    fn a_missing_file_is_an_error() {
+        assert!(measure("/no/such/file.wav").is_err());
+    }
+}

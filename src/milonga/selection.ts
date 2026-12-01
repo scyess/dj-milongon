@@ -1,8 +1,25 @@
 import type { Edit } from "../ipc/bindings/Edit";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
 
-/** What the side panel shows: a track, a tanda, or nothing. */
-export type Selection = { kind: "track"; at: TrackPos } | { kind: "tanda"; index: number } | null;
+/** What the side panel shows: a track, a tanda, a cortina slot, or nothing. */
+export type Selection =
+  | { kind: "track"; at: TrackPos }
+  | { kind: "tanda"; index: number }
+  | { kind: "cortina"; slot: number }
+  | null;
+
+/**
+ * Where cortina slot `slot` ends up when tanda `index` is removed, given how
+ * many slots there were. The two gaps around the tanda become one (see
+ * `Milonga::remove_tanda` in Rust). Null if the slot itself is gone.
+ */
+export function slotAfterTandaRemoved(slot: number, index: number, slots: number): number | null {
+  if (slots === 0) return slot;
+  if (index === 0) return slot === 0 ? null : slot - 1; // the slot after the first tanda goes
+  if (index === slots) return slot === index - 1 ? null : slot; // the slot before the last goes
+  // A middle tanda: its two slots merge into the earlier one.
+  return slot >= index ? slot - 1 : slot;
+}
 
 /**
  * Where item `i` of a list ends up when the item at `from` moves to `to`
@@ -16,11 +33,19 @@ export function indexAfterMove(i: number, from: number, to: number): number {
 }
 
 /**
- * Keeps the selection on the same track or tanda after an edit moves things
- * around, or clears it if that item was removed.
+ * Keeps the selection on the same track, tanda or cortina slot after an edit
+ * moves things around, or clears it if that item was removed. `slots` is how
+ * many cortina slots there were before the edit.
  */
-export function selectionAfter(edit: Edit, selection: Selection): Selection {
+export function selectionAfter(edit: Edit, selection: Selection, slots = 0): Selection {
   if (selection === null) return null;
+
+  if (selection.kind === "cortina") {
+    // Cortina slots stay in place; only removing a tanda changes them.
+    if (edit.kind !== "removeTanda") return selection;
+    const slot = slotAfterTandaRemoved(selection.slot, edit.index, slots);
+    return slot === null ? null : { kind: "cortina", slot };
+  }
 
   switch (edit.kind) {
     case "moveTanda": {

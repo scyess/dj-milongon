@@ -1,0 +1,39 @@
+import type { AudioDevicesView } from "../ipc/bindings/AudioDevicesView";
+import type { NowPlaying } from "../ipc/bindings/NowPlaying";
+import type { PlaybackView } from "../ipc/bindings/PlaybackView";
+import type { PlayPos } from "../ipc/bindings/PlayPos";
+
+/** The main output's state; stopped unless overridden. */
+export function makePlayback(overrides: Partial<PlaybackView> = {}): PlaybackView {
+  return {
+    state: "stopped",
+    fading: false,
+    fadeMs: 3000,
+    current: null,
+    next: null,
+    notice: null,
+    ...overrides,
+  };
+}
+
+export function nowPlaying(at: PlayPos, positionMs = 0): NowPlaying {
+  return { at, path: "/music/x.mp3", positionMs, durationMs: 180_000 };
+}
+
+export const DEVICES: AudioDevicesView = {
+  devices: [
+    { id: "coreaudio:speakers", name: "MacBook Speakers" },
+    { id: "coreaudio:usb", name: "USB Headphones" },
+  ],
+  main: null,
+  preview: null,
+};
+
+/** Answers the commands the player bar sends on start: stopped, no preview. */
+export function playerHandlers() {
+  return {
+    playback_view: () => makePlayback(),
+    preview_view: () => null,
+    audio_devices: () => DEVICES,
+  };
+}

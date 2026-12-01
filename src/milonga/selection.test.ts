@@ -16,6 +16,27 @@ describe("indexAfterMove", () => {
   });
 });
 
+describe("cortina slots", () => {
+  it("stay put through moves and edits, and empty slots stay selected", () => {
+    const cortina = { kind: "cortina", slot: 1 } as const;
+    expect(selectionAfter({ kind: "moveTanda", from: 0, to: 2 }, cortina, 2)).toEqual(cortina);
+    expect(selectionAfter({ kind: "clearCortina", slot: 1 }, cortina, 2)).toEqual(cortina);
+  });
+
+  it("follow the merge when a tanda is removed", () => {
+    // Tandas T0 C0 T1 C1 T2 C2 T3: three slots.
+    const after = (slot: number, index: number) =>
+      selectionAfter({ kind: "removeTanda", index }, { kind: "cortina", slot }, 3);
+    expect(after(0, 0)).toBeNull(); // the first tanda takes the slot after it
+    expect(after(1, 0)).toEqual({ kind: "cortina", slot: 0 });
+    expect(after(2, 3)).toBeNull(); // the last tanda takes the slot before it
+    expect(after(0, 3)).toEqual({ kind: "cortina", slot: 0 });
+    expect(after(1, 1)).toEqual({ kind: "cortina", slot: 0 }); // merged into the earlier slot
+    expect(after(0, 1)).toEqual({ kind: "cortina", slot: 0 });
+    expect(after(2, 1)).toEqual({ kind: "cortina", slot: 1 });
+  });
+});
+
 describe("selectionAfter", () => {
   it("follows a moved track, within and across tandas", () => {
     const within = {

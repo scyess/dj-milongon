@@ -1,0 +1,304 @@
+import { emit } from "@tauri-apps/api/event";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import type { PlaybackView } from "../ipc/bindings/PlaybackView";
+import type { PreviewView } from "../ipc/bindings/PreviewView";
+import { initialMilongaState, useMilongaStore } from "../milonga/milongaStore";
+import { fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
+import { DEVICES, makePlayback, nowPlaying, playerHandlers } from "../test/player";
+import { initialPlayerState, usePlayerStore } from "./playerStore";
+
+// Native drag and drop and window events need a real Tauri window.
+vi.mock("../ipc/fileDrop", () => ({ onFileDrop: async () => () => {} }));
+vi.mock("../ipc/window", () => ({ onCloseRequested: async () => () => {} }));
+
+const view = makeView({
+  tandas: [
+    makeTanda(["Recuerdo", "La yumba"]),
+    makeTanda(["Bahía Blanca"], { orchestra: "Carlos Di Sarli" }),
+  ],
+  cortinas: [makeTrackView({ title: "Fly me to the moon", orchestra: "Frank Sinatra" })],
+});
+
+const playing = (overrides: Partial<PlaybackView> = {}) =>
+  makePlayback({ state: "playing", ...overrides });
+
+type Handlers = Parameters<typeof fakeBackend>[0];
+
+async function setup(handlers: Handlers = {}) {
+  const user = userEvent.setup();
+  const calls = fakeBackend({
+    app_version: () => "0.0.0",
+    milonga_view: () => view,
+    ...playerHandlers(),
+    ...handlers,
+  });
+  render(<App />);
+  await screen.findByRole("region", { name: "Tanda 1" });
+  await screen.findByLabelText("Main output");
+  return { user, calls };
+}
+
+const bar = () => within(screen.getByRole("region", { name: "Player" }));
+const panel = () => within(screen.getByRole("complementary", { name: "Details" }));
+const row = (title: string) =>
+  within(screen.getByRole("table", { name: "Tanda 1 tracks" }))
+    .getByText(title)
+    .closest("tr") as HTMLElement;
+
+/** Rust reports a change in the main output. */
+const rustSends = (playback: PlaybackView) => act(() => emit("playback", playback));
+
+const sent = (calls: ReturnType<typeof fakeBackend>, cmd: string) =>
+  calls.filter((c) => c.cmd === cmd).map((c) => c.args);
+
+describe("the player bar", () => {
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    usePlayerStore.setState(initialPlayerState);
+  });
+
+  it("plays from the selected track, and shows it playing", async () => {
+    const at = { kind: "track", tanda: 0, index: 1 } as const;
+    const { user, calls } = await setup({
+      playback_play_from: () => playing({ current: nowPlaying(at) }),
+    });
+    expect(bar().getByRole("status", { name: "Now playing" })).toHaveTextContent("Stopped");
+
+    await user.click(screen.getByText("La yumba"));
+    await user.click(bar().getByRole("button", { name: "Play" }));
+
+    expect(sent(calls, "playback_play_from")).toEqual([{ at }]);
+    const now = bar().getByRole("status", { name: "Now playing" });
+    expect(now).toHaveTextContent("La yumba");
+    expect(now).toHaveTextContent("Tanda 1, track 2");
+    expect(bar().getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    expect(row("La yumba")).toHaveAttribute("aria-current", "true");
+    expect(row("Recuerdo")).not.toHaveAttribute("aria-current");
+  });
+
+  it("plays from the start when nothing is selected", async () => {
+    const { user, calls } = await setup({ playback_play_from: () => playing() });
+    await user.click(bar().getByRole("button", { name: "Play" }));
+    expect(sent(calls, "playback_play_from")).toEqual([
+      { at: { kind: "track", tanda: 0, index: 0 } },
+    ]);
+  });
+
+  it("follows what Rust reports: position, what's next, and skipped files", async () => {
+    await setup();
+    await rustSends(
+      playing({
+        current: nowPlaying({ kind: "track", tanda: 0, index: 1 }, 61_000),
+        next: nowPlaying({ kind: "cortina", slot: 0 }),
+        notice: "Skipped “x.mp3”: the file is missing",
+      }),
+    );
+    const now = bar().getByRole("status", { name: "Now playing" });
+    const position = bar().getByRole("slider", { name: "Position" });
+    expect(position).toHaveValue("61000");
+    expect(position.parentElement).toHaveTextContent("1:013:00");
+    expect(bar().getByText(/Next: Fly me to the moon/)).toHaveTextContent("(Cortina 1)");
+    expect(bar().getByText("Skipped “x.mp3”: the file is missing")).toBeInTheDocument();
+
+    await rustSends(playing({ next: nowPlaying({ kind: "cortina", slot: 0 }) }));
+    expect(now).toHaveTextContent("Silence before the next track");
+  });
+
+  it("moves within the track by dragging the position slider", async () => {
+    const { calls } = await setup({
+      playback_seek: (args) =>
+        playing({
+          current: nowPlaying({ kind: "track", tanda: 0, index: 0 }, args.ms as number),
+        }),
+    });
+    const position = bar().getByRole("slider", { name: "Position" });
+    expect(position).toBeDisabled();
+
+    await rustSends(playing({ current: nowPlaying({ kind: "track", tanda: 0, index: 0 }) }));
+    expect(position).toBeEnabled();
+    fireEvent.change(position, { target: { value: "90000" } });
+    expect(position.parentElement).toHaveTextContent("1:30", { normalizeWhitespace: true });
+    fireEvent.pointerUp(position);
+    await waitFor(() => expect(sent(calls, "playback_seek")).toEqual([{ ms: 90_000 }]));
+    expect(position).toHaveValue("90000");
+  });
+
+  it("pauses and resumes; there is no stop", async () => {
+    const { user, calls } = await setup({
+      playback_transport: (args) =>
+        playing({ state: args.action === "pause" ? "paused" : "playing" }),
+    });
+    await rustSends(playing({ current: nowPlaying({ kind: "track", tanda: 0, index: 0 }) }));
+
+    await user.click(bar().getByRole("button", { name: "Pause" }));
+    await user.click(bar().getByRole("button", { name: "Play" }));
+    expect(sent(calls, "playback_transport")).toEqual([{ action: "pause" }, { action: "resume" }]);
+    expect(bar().queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+  });
+
+  it("fades only a playing cortina", async () => {
+    const cortina = nowPlaying({ kind: "cortina", slot: 0 });
+    const { user, calls } = await setup({
+      playback_transport: () => playing({ current: cortina, fading: true }),
+    });
+    await rustSends(playing({ current: nowPlaying({ kind: "track", tanda: 0, index: 0 }) }));
+    expect(bar().getByRole("button", { name: "Fade cortina" })).toBeDisabled();
+
+    await rustSends(playing({ current: cortina }));
+    expect(screen.getByRole("group", { name: "Cortina 1" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await user.click(bar().getByRole("button", { name: "Fade cortina" }));
+    expect(sent(calls, "playback_transport")).toEqual([{ action: "fadeCortina" }]);
+    expect(bar().getByRole("button", { name: "Fading…" })).toBeDisabled();
+  });
+
+  it("shows why something can't play", async () => {
+    const { user } = await setup({
+      playback_play_from: () => {
+        throw "can't play “Recuerdo.mp3”: the file is missing";
+      },
+    });
+    await user.click(bar().getByRole("button", { name: "Play" }));
+    expect(await bar().findByRole("alert")).toHaveTextContent(
+      "can't play “Recuerdo.mp3”: the file is missing",
+    );
+  });
+});
+
+describe("preview", () => {
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    usePlayerStore.setState(initialPlayerState);
+  });
+
+  const previewing = (path: string, overrides: Partial<PreviewView> = {}): PreviewView => ({
+    path,
+    paused: false,
+    positionMs: 0,
+    durationMs: 181_000,
+    ...overrides,
+  });
+
+  it("previews a track from its row, without selecting it, then seeks and stops", async () => {
+    const { user, calls } = await setup({
+      preview_play: (args) => previewing(args.path as string),
+      preview_control: (args) =>
+        (args.action as { kind: string }).kind === "stop"
+          ? null
+          : previewing("/music/La yumba.mp3", { positionMs: 60_000 }),
+    });
+
+    await user.click(screen.getByRole("button", { name: "Preview La yumba" }));
+    expect(sent(calls, "preview_play")).toEqual([{ path: "/music/La yumba.mp3" }]);
+    const strip = within(bar().getByRole("group", { name: "Preview" }));
+    expect(strip.getByText(/La yumba/)).toBeInTheDocument();
+    expect(panel().getByText(/Select a track, a tanda header or a cortina/)).toBeInTheDocument();
+
+    const slider = strip.getByRole("slider", { name: "Preview position" });
+    fireEvent.change(slider, { target: { value: "60000" } });
+    fireEvent.pointerUp(slider);
+    await waitFor(() =>
+      expect(sent(calls, "preview_control")).toEqual([{ action: { kind: "seek", ms: 60_000 } }]),
+    );
+
+    // The row's 🎧 is now 🟥: it stops the preview.
+    const stop = screen.getByRole("button", { name: "Stop preview of La yumba" });
+    expect(stop).toHaveTextContent("🟥");
+    await user.click(stop);
+    expect(sent(calls, "preview_control")).toContainEqual({ action: { kind: "stop" } });
+    expect(await bar().findByText("Preview: click 🎧 on a track")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview La yumba" })).toHaveTextContent("🎧");
+  });
+
+  it("previews a cortina from its slot, and plays or previews it from the side panel", async () => {
+    const { user, calls } = await setup({
+      preview_play: (args) => previewing(args.path as string),
+      playback_play_from: () => playing(),
+    });
+    const slot = screen.getByRole("group", { name: "Cortina 1" });
+    expect(within(slot).queryByRole("button", { name: /Play/ })).not.toBeInTheDocument();
+    await user.click(within(slot).getByRole("button", { name: "Preview cortina 1" }));
+    expect(panel().getByText(/Select a track/)).toBeInTheDocument(); // previewing doesn't select
+
+    await user.click(slot);
+    expect(panel().getByRole("heading", { name: "Cortina 1" })).toBeInTheDocument();
+    await user.click(panel().getByRole("button", { name: "▶ Play from here" }));
+    expect(sent(calls, "preview_play")).toEqual([{ path: "/music/Fly me to the moon.mp3" }]);
+    expect(sent(calls, "playback_play_from")).toEqual([{ at: { kind: "cortina", slot: 0 } }]);
+    // The preview is still on, so the panel offers to stop it.
+    expect(panel().getByRole("button", { name: "Stop preview of cortina 1" })).toBeInTheDocument();
+  });
+
+  it("plays and previews from the side panel", async () => {
+    const { user, calls } = await setup({
+      preview_play: (args) => previewing(args.path as string),
+      playback_play_from: () => playing(),
+    });
+    await user.click(screen.getByText("La yumba"));
+    await user.click(panel().getByRole("button", { name: "▶ Play from here" }));
+    await user.click(panel().getByRole("button", { name: "Preview La yumba" }));
+    await user.click(screen.getByText("Tanda 2"));
+    await user.click(panel().getByRole("button", { name: "▶ Play this tanda" }));
+
+    expect(sent(calls, "playback_play_from")).toEqual([
+      { at: { kind: "track", tanda: 0, index: 1 } },
+      { at: { kind: "track", tanda: 1, index: 0 } },
+    ]);
+    expect(sent(calls, "preview_play")).toEqual([{ path: "/music/La yumba.mp3" }]);
+  });
+});
+
+describe("output devices", () => {
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    usePlayerStore.setState(initialPlayerState);
+  });
+
+  it("has a row per output, each with its own controls, position and device", async () => {
+    await setup();
+    const main = within(bar().getByRole("group", { name: "Main" }));
+    const preview = within(bar().getByRole("group", { name: "Preview" }));
+
+    expect(main.getByRole("slider", { name: "Position" })).toBeInTheDocument();
+    expect(main.getByRole("button", { name: "Fade cortina" })).toBeInTheDocument();
+    expect(main.getByRole("combobox", { name: "Main output" })).toBeInTheDocument();
+
+    expect(preview.getByRole("slider", { name: "Preview position" })).toBeDisabled();
+    expect(preview.getByRole("button", { name: "Stop preview" })).toBeDisabled();
+    expect(preview.queryByRole("button", { name: "Fade cortina" })).not.toBeInTheDocument();
+    expect(preview.getByRole("combobox", { name: "Preview output" })).toBeInTheDocument();
+  });
+
+  it("chooses each output's device", async () => {
+    const { user, calls } = await setup({
+      audio_set_device: (args) => ({ ...DEVICES, preview: args.device as string | null }),
+    });
+    const previewOutput = bar().getByLabelText("Preview output");
+    await user.selectOptions(previewOutput, "USB Headphones");
+    expect(previewOutput).toHaveValue("coreaudio:usb");
+    await user.selectOptions(previewOutput, "System default");
+    expect(sent(calls, "audio_set_device")).toEqual([
+      { role: "preview", device: "coreaudio:usb" },
+      { role: "preview", device: null },
+    ]);
+  });
+
+  it("locks the main output while music plays, but not while paused", async () => {
+    await setup();
+    expect(bar().getByLabelText("Main output")).toBeEnabled();
+    await rustSends(playing());
+    expect(bar().getByLabelText("Main output")).toBeDisabled();
+    await rustSends(playing({ state: "paused" }));
+    expect(bar().getByLabelText("Main output")).toBeEnabled();
+  });
+
+  it("keeps a remembered device that isn't connected", async () => {
+    await setup({ audio_devices: () => ({ ...DEVICES, main: "coreaudio:gone" }) });
+    expect(bar().getByLabelText("Main output")).toHaveDisplayValue("(not connected)");
+  });
+});

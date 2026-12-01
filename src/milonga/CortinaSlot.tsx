@@ -13,11 +13,18 @@ type Props = {
   hovered: boolean;
 };
 
-/** The slot between two tandas. Empty slots are placeholders; nothing fills them automatically. */
+/**
+ * The slot between two tandas. Empty slots are placeholders; nothing fills
+ * them automatically. Click it to see it in the side panel (play from it,
+ * preview it).
+ */
 export function CortinaSlot({ cortina, slot, hovered }: Props) {
   const edit = useMilongaStore((s) => s.edit);
+  const select = useMilongaStore((s) => s.select);
+  const selected = useMilongaStore(
+    (s) => s.selection?.kind === "cortina" && s.selection.slot === slot,
+  );
   const playingAt = usePlayerStore((s) => s.playback?.current?.at);
-  const { playFrom } = usePlayerStore.getState();
   const playing = samePos(playingAt, { kind: "cortina", slot });
   const classes = [
     "cortina-slot",
@@ -25,6 +32,7 @@ export function CortinaSlot({ cortina, slot, hovered }: Props) {
     hovered && "drop-hover",
     cortina?.missing && "track-missing",
     playing && "playing",
+    selected && "selected",
   ];
 
   return (
@@ -32,6 +40,7 @@ export function CortinaSlot({ cortina, slot, hovered }: Props) {
       role="group"
       aria-label={`Cortina ${slot + 1}`}
       aria-current={playing || undefined}
+      onClick={() => select({ kind: "cortina", slot })}
       className={classes.filter(Boolean).join(" ")}
       title={cortina?.missing ? `File not found: ${cortina.track.path}` : cortina?.track.path}
       {...{ [DROP_TARGET_ATTRIBUTE]: encodeTarget({ kind: "cortina", slot }) }}
@@ -53,18 +62,11 @@ export function CortinaSlot({ cortina, slot, hovered }: Props) {
           />
           <button
             type="button"
-            className="preview-button"
-            onClick={() => playFrom({ kind: "cortina", slot })}
-            disabled={cortina.missing}
-            aria-label={`Play from cortina ${slot + 1}`}
-            title="Play the milonga from this cortina"
-          >
-            ▶
-          </button>
-          <button
-            type="button"
             className="cortina-clear"
-            onClick={() => edit({ kind: "clearCortina", slot })}
+            onClick={(e) => {
+              e.stopPropagation();
+              void edit({ kind: "clearCortina", slot });
+            }}
             aria-label={`Remove cortina ${slot + 1}`}
             title="Empty this slot"
           >

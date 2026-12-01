@@ -48,7 +48,9 @@ describe("the side panel", () => {
 
   it("invites the DJ to select something", async () => {
     await setup(milonga());
-    expect(within(panel()).getByText(/Select a track or a tanda/)).toBeInTheDocument();
+    expect(
+      within(panel()).getByText(/Select a track, a tanda header or a cortina/),
+    ).toBeInTheDocument();
   });
 
   it("shows the selected track's fields", async () => {
@@ -317,7 +319,9 @@ describe("removing", () => {
 
     await user.keyboard("{Escape}");
 
-    expect(within(panel()).getByText(/Select a track or a tanda/)).toBeInTheDocument();
+    expect(
+      within(panel()).getByText(/Select a track, a tanda header or a cortina/),
+    ).toBeInTheDocument();
   });
 });
 
@@ -382,5 +386,34 @@ describe("milonga settings", () => {
     await user.tab();
     expect(edits(calls)).toEqual([]);
     expect(fade).toHaveValue(3);
+  });
+});
+
+describe("a selected cortina", () => {
+  beforeEach(() => useMilongaStore.setState(initialMilongaState));
+
+  it("shows its title and artist, read-only", async () => {
+    const { user } = await setup(milonga());
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    const details = within(panel());
+    expect(details.getByRole("heading", { name: "Cortina 1" })).toBeInTheDocument();
+    expect(details.getByText("Fly me to the moon")).toBeInTheDocument();
+    expect(details.getByText("Frank Sinatra")).toBeInTheDocument();
+    expect(details.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("is emptied with Delete, and stays selected", async () => {
+    const { user, calls } = await setup(milonga());
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    await user.keyboard("{Delete}");
+    expect(edits(calls)).toEqual([{ kind: "clearCortina", slot: 0 }]);
+    expect(within(panel()).getByRole("heading", { name: "Cortina 1" })).toBeInTheDocument();
+  });
+
+  it("is emptied by its × without being selected", async () => {
+    const { user, calls } = await setup(milonga());
+    await user.click(screen.getByRole("button", { name: "Remove cortina 1" }));
+    expect(edits(calls)).toEqual([{ kind: "clearCortina", slot: 0 }]);
+    expect(within(panel()).getByText(/Select a track/)).toBeInTheDocument();
   });
 });

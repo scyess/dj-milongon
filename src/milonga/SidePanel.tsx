@@ -6,6 +6,7 @@ import type { TrackGap } from "../ipc/bindings/TrackGap";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
 import { PreviewButton } from "../player/PreviewButton";
 import { usePlayerStore } from "../player/playerStore";
+import { formatDuration } from "./format";
 import { useMilongaStore } from "./milongaStore";
 import { countOverrides, textOverride, titleOverride, yearOverride } from "./overrides";
 
@@ -23,10 +24,14 @@ export function SidePanel() {
     content = <TrackPanel view={view} at={selection.at} />;
   } else if (view && selection?.kind === "tanda" && view.tandas[selection.index]) {
     content = <TandaPanel view={view} index={selection.index} />;
+  } else if (view && selection?.kind === "cortina" && selection.slot < view.cortinas.length) {
+    content = <CortinaPanel view={view} slot={selection.slot} />;
   } else {
     content = (
       <>
-        <p className="panel-hint">Select a track or a tanda header to see and edit its details.</p>
+        <p className="panel-hint">
+          Select a track, a tanda header or a cortina to see and edit its details.
+        </p>
         {view && <MilongaSettings view={view} />}
       </>
     );
@@ -146,6 +151,68 @@ function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
           Remove from milonga
         </button>
       </div>
+    </>
+  );
+}
+
+/** A cortina slot: what's in it (read-only), and playing or previewing it. */
+function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }) {
+  const { edit } = useMilongaStore.getState();
+  const { playFrom } = usePlayerStore.getState();
+  const cortina = view.cortinas[slot];
+
+  return (
+    <>
+      <h3 className="panel-title">Cortina {slot + 1}</h3>
+      <p className="panel-subtitle">
+        Between tanda {slot + 1} and tanda {slot + 2}
+      </p>
+      {cortina ? (
+        <>
+          {cortina.missing && (
+            <p className="panel-warning">The file is missing, so it can't be played.</p>
+          )}
+          <div className="panel-actions">
+            <button
+              type="button"
+              onClick={() => playFrom({ kind: "cortina", slot })}
+              disabled={cortina.missing}
+              title="Play the milonga from this cortina, replacing what's playing"
+            >
+              ▶ Play from here
+            </button>
+            <PreviewButton
+              path={cortina.track.path}
+              name={`cortina ${slot + 1}`}
+              disabled={cortina.missing}
+              text="Preview"
+            />
+          </div>
+          <dl className="panel-readonly">
+            <dt>Title</dt>
+            <dd>{cortina.track.title}</dd>
+            <dt>Artist</dt>
+            <dd>{cortina.track.orchestra ?? "(none)"}</dd>
+            <dt>Time</dt>
+            <dd>{formatDuration(cortina.track.durationMs)}</dd>
+            <dt>File</dt>
+            <dd className="panel-path" title={cortina.track.path}>
+              {cortina.track.path.split("/").pop()}
+            </dd>
+          </dl>
+          <div className="panel-actions">
+            <button
+              type="button"
+              className="danger"
+              onClick={() => edit({ kind: "clearCortina", slot })}
+            >
+              Empty this slot
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="panel-hint">Empty: drag a file from Finder onto this slot to fill it.</p>
+      )}
     </>
   );
 }

@@ -1,0 +1,605 @@
+//! The deck: the audio source that one output plays, forever.
+//!
+//! Each output (main, preview) has one deck, added once to the device's
+//! mixer. rodio pulls samples from it on the audio thread; it plays the
+//! current file, then the queued next one, with no gap unless asked for. It
+//! inserts gap silence and runs the fade itself, so timing is exact to the
+//! sample, whatever the UI or the controller thread are doing.
+//!
+//! The controller talks to it through channels, never shared memory: it sends
+//! [`DeckCommand`]s and receives [`DeckEvent`]s. (Like two Java threads
+//! exchanging messages through `BlockingQueue`s, without any locks.)
+
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
+
+use rodio::source::UniformSourceIterator;
+use rodio::{ChannelCount, Sample, SampleRate, Source};
+
+/// Decoded audio, already converted to the deck's channel count and rate.
+pub type Audio = Box<dyn Source + Send>;
+
+/// Converts any source to the deck's format.
+pub fn uniform(source: impl Source + Send + 'static, format: Format) -> Audio {
+    Box::new(UniformSourceIterator::new(
+        source,
+        format.channels,
+        format.rate,
+    ))
+}
+
+/// The output's channel count and sample rate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Format {
+    pub channels: ChannelCount,
+    pub rate: SampleRate,
+}
+
+impl Format {
+    fn frames(self, duration: Duration) -> u64 {
+        (duration.as_secs_f64() * f64::from(self.rate.get())).round() as u64
+    }
+
+    fn millis(self, frames: u64) -> u64 {
+        frames * 1000 / u64::from(self.rate.get())
+    }
+}
+
+/// Identifies one thing the controller asked the deck to play, so events can
+/// be matched to it. (The same file can be played twice; tokens never repeat.)
+pub type Token = u64;
+
+pub enum DeckCommand {
+    /// Plays `audio` now, dropping whatever was playing or queued.
+    Play {
+        token: Token,
+        audio: Audio,
+    },
+    /// What to play when the current audio ends (`None` = stop there), and
+    /// how much silence to put before it.
+    Queue(Option<Queued>),
+    Pause,
+    Resume,
+    /// Stops and drops everything.
+    Stop,
+    /// Moves within the current audio.
+    Seek(Duration),
+    /// Fades the current audio out over `over`, then plays `then_silence`,
+    /// then starts the queued audio (without its own gap).
+    Fade {
+        over: Duration,
+        then_silence: Duration,
+    },
+}
+
+pub struct Queued {
+    pub token: Token,
+    pub audio: Audio,
+    pub gap: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeckEvent {
+    /// The audio for `token` started (after any gap or silence before it).
+    Started { token: Token },
+    /// Played up to `ms` (sent about ten times a second while playing).
+    Position { token: Token, ms: u64 },
+    /// The audio for `token` ended, or was faded out.
+    Finished { token: Token },
+}
+
+struct Current {
+    token: Token,
+    audio: Audio,
+    /// Frames played so far: the position.
+    frames: u64,
+}
+
+/// A fade in progress: the gain drops from 1 to 0 over `total` frames.
+struct Fade {
+    done: u64,
+    total: u64,
+    then_silence: u64,
+}
+
+impl Fade {
+    /// A squared curve: it sounds more even than a straight line, which seems
+    /// to hold and then drop suddenly at the end.
+    fn gain(&self) -> f32 {
+        let left = 1.0 - (self.done as f32 / self.total.max(1) as f32);
+        left * left
+    }
+}
+
+pub struct Deck {
+    format: Format,
+    commands: Receiver<DeckCommand>,
+    events: Sender<DeckEvent>,
+    current: Option<Current>,
+    queued: Option<Queued>,
+    /// Frames of silence still to play before the queued audio starts.
+    silence: u64,
+    paused: bool,
+    fade: Option<Fade>,
+    /// The next sample's channel: state only changes between frames.
+    channel: u16,
+    /// Frames until the next command check and position report.
+    until_poll: u64,
+    until_report: u64,
+}
+
+/// Commands are checked every this many frames (about 10 ms at 48 kHz).
+/// Tests check every frame, so they can say exactly when a command applies.
+#[cfg(not(test))]
+const POLL_FRAMES: u64 = 512;
+#[cfg(test)]
+const POLL_FRAMES: u64 = 1;
+
+impl Deck {
+    pub fn new(format: Format, commands: Receiver<DeckCommand>, events: Sender<DeckEvent>) -> Self {
+        Self {
+            format,
+            commands,
+            events,
+            current: None,
+            queued: None,
+            silence: 0,
+            paused: false,
+            fade: None,
+            channel: 0,
+            until_poll: 0,
+            until_report: 0,
+        }
+    }
+
+    fn send(&self, event: DeckEvent) {
+        // The controller is gone only while the app shuts down.
+        let _ = self.events.send(event);
+    }
+
+    fn poll(&mut self) {
+        // Until the queue is empty (or the controller is gone, at shutdown).
+        while let Ok(command) = self.commands.try_recv() {
+            self.handle(command);
+        }
+    }
+
+    fn handle(&mut self, command: DeckCommand) {
+        match command {
+            DeckCommand::Play { token, audio } => {
+                self.queued = None;
+                self.fade = None;
+                self.silence = 0;
+                self.paused = false;
+                self.start(token, audio);
+            }
+            DeckCommand::Queue(queued) => {
+                // Arriving while idle (the current audio already ended): its
+                // gap still applies, counted from now.
+                if self.current.is_none()
+                    && self.silence == 0
+                    && let Some(q) = &queued
+                {
+                    self.silence = self.format.frames(q.gap);
+                }
+                self.queued = queued;
+            }
+            DeckCommand::Pause => self.paused = true,
+            DeckCommand::Resume => self.paused = false,
+            DeckCommand::Stop => {
+                self.current = None;
+                self.queued = None;
+                self.fade = None;
+                self.silence = 0;
+                self.paused = false;
+            }
+            DeckCommand::Seek(to) => {
+                if let Some(current) = &mut self.current {
+                    // A failed seek leaves the audio where it was.
+                    if current.audio.try_seek(to).is_ok() {
+                        current.frames = self.format.frames(to);
+                        self.until_report = 0;
+                    }
+                }
+            }
+            DeckCommand::Fade { over, then_silence } => {
+                if self.current.is_some() {
+                    self.fade = Some(Fade {
+                        done: 0,
+                        total: self.format.frames(over),
+                        then_silence: self.format.frames(then_silence),
+                    });
+                }
+            }
+        }
+    }
+
+    fn start(&mut self, token: Token, audio: Audio) {
+        self.current = Some(Current {
+            token,
+            audio,
+            frames: 0,
+        });
+        self.until_report = 0;
+        self.send(DeckEvent::Started { token });
+    }
+
+    /// The current audio ended (or was faded out): queue up what's next.
+    fn finish(&mut self, silence: Option<u64>) {
+        if let Some(done) = self.current.take() {
+            self.send(DeckEvent::Finished { token: done.token });
+        }
+        self.fade = None;
+        self.silence = match silence {
+            Some(frames) => frames,
+            None => self
+                .queued
+                .as_ref()
+                .map_or(0, |q| self.format.frames(q.gap)),
+        };
+    }
+
+    /// Called at the start of every frame: the only place state changes.
+    fn begin_frame(&mut self) {
+        if self.until_poll == 0 {
+            self.poll();
+            self.until_poll = POLL_FRAMES;
+        }
+        self.until_poll -= 1;
+        if self.paused {
+            return;
+        }
+
+        if self.current.is_none() {
+            if self.silence > 0 {
+                self.silence -= 1;
+            } else if let Some(next) = self.queued.take() {
+                self.start(next.token, next.audio);
+            }
+        }
+
+        if let Some(fade) = &mut self.fade {
+            fade.done += 1;
+            // The last frame of the fade has no volume left: it's silent.
+            if fade.done >= fade.total {
+                let then_silence = fade.then_silence;
+                self.finish(Some(then_silence));
+            }
+        }
+
+        if let Some(current) = &mut self.current {
+            if self.until_report == 0 {
+                let event = DeckEvent::Position {
+                    token: current.token,
+                    ms: self.format.millis(current.frames),
+                };
+                self.until_report = u64::from(self.format.rate.get()) / 10;
+                // `self.send()` would borrow all of `self`, but `current`
+                // still borrows `self.current`; using the field directly
+                // borrows only `self.events`, which doesn't overlap.
+                let _ = self.events.send(event);
+            }
+            self.until_report -= 1;
+            current.frames += 1;
+        }
+    }
+}
+
+impl Iterator for Deck {
+    type Item = Sample;
+
+    fn next(&mut self) -> Option<Sample> {
+        if self.channel == 0 {
+            self.begin_frame();
+        }
+        let mut sample = 0.0;
+        if !self.paused
+            && let Some(current) = &mut self.current
+        {
+            match current.audio.next() {
+                Some(s) => sample = s * self.fade.as_ref().map_or(1.0, Fade::gain),
+                // Audio ends between frames; if it ended mid-frame, the
+                // rest of the frame is silent.
+                None if self.channel == 0 => {
+                    self.finish(None);
+                    // Start the next audio within this same frame, if
+                    // there's no gap: back to back, sample-accurate.
+                    if self.silence == 0 {
+                        if let Some(next) = self.queued.take() {
+                            self.start(next.token, next.audio);
+                            if let Some(current) = &mut self.current {
+                                current.frames = 1;
+                                sample = current.audio.next().unwrap_or(0.0);
+                            }
+                        }
+                    } else {
+                        // This frame is the first of the gap.
+                        self.silence -= 1;
+                    }
+                }
+                None => {}
+            }
+        }
+        self.channel = (self.channel + 1) % self.format.channels;
+        // A deck never ends: it outputs silence when there's nothing to play.
+        Some(sample)
+    }
+}
+
+impl Source for Deck {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        self.format.channels
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        self.format.rate
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZero;
+    use std::sync::mpsc::{Receiver, Sender, channel};
+
+    use rodio::buffer::SamplesBuffer;
+
+    use super::*;
+
+    /// Mono at 1 kHz: one frame per millisecond, so frames are easy to count.
+    const FORMAT: Format = Format {
+        channels: NonZero::new(1).unwrap(),
+        rate: NonZero::new(1000).unwrap(),
+    };
+
+    struct Rig {
+        deck: Deck,
+        commands: Sender<DeckCommand>,
+        events: Receiver<DeckEvent>,
+    }
+
+    fn rig() -> Rig {
+        let (commands, command_rx) = channel();
+        let (event_tx, events) = channel();
+        Rig {
+            deck: Deck::new(FORMAT, command_rx, event_tx),
+            commands,
+            events,
+        }
+    }
+
+    /// `frames` samples, all `value`.
+    fn tone(value: f32, frames: usize) -> Audio {
+        Box::new(SamplesBuffer::new(
+            FORMAT.channels,
+            FORMAT.rate,
+            vec![value; frames],
+        ))
+    }
+
+    impl Rig {
+        fn send(&self, command: DeckCommand) {
+            self.commands.send(command).unwrap();
+        }
+
+        fn take(&mut self, n: usize) -> Vec<f32> {
+            (&mut self.deck).take(n).collect()
+        }
+
+        /// Events other than position reports.
+        fn changes(&self) -> Vec<DeckEvent> {
+            self.events
+                .try_iter()
+                .filter(|e| !matches!(e, DeckEvent::Position { .. }))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn plays_silence_when_idle() {
+        let mut rig = rig();
+        assert_eq!(rig.take(3), [0.0; 3]);
+    }
+
+    #[test]
+    fn plays_the_queued_audio_right_after_the_current_one() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(0.5, 3),
+        });
+        rig.send(DeckCommand::Queue(Some(Queued {
+            token: 2,
+            audio: tone(0.25, 2),
+            gap: Duration::ZERO,
+        })));
+        assert_eq!(rig.take(6), [0.5, 0.5, 0.5, 0.25, 0.25, 0.0]);
+        assert_eq!(
+            rig.changes(),
+            [
+                DeckEvent::Started { token: 1 },
+                DeckEvent::Finished { token: 1 },
+                DeckEvent::Started { token: 2 },
+                DeckEvent::Finished { token: 2 },
+            ]
+        );
+    }
+
+    #[test]
+    fn puts_the_gap_between_the_current_and_the_queued_audio() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(0.5, 2),
+        });
+        rig.send(DeckCommand::Queue(Some(Queued {
+            token: 2,
+            audio: tone(0.25, 1),
+            gap: Duration::from_millis(3),
+        })));
+        assert_eq!(rig.take(7), [0.5, 0.5, 0.0, 0.0, 0.0, 0.25, 0.0]);
+    }
+
+    #[test]
+    fn a_new_queue_replaces_the_old_one() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(0.5, 1),
+        });
+        rig.send(DeckCommand::Queue(Some(Queued {
+            token: 2,
+            audio: tone(0.25, 1),
+            gap: Duration::ZERO,
+        })));
+        rig.send(DeckCommand::Queue(Some(Queued {
+            token: 3,
+            audio: tone(0.75, 1),
+            gap: Duration::ZERO,
+        })));
+        assert_eq!(rig.take(3), [0.5, 0.75, 0.0]);
+    }
+
+    #[test]
+    fn stops_at_the_end_when_nothing_is_queued() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(0.5, 2),
+        });
+        assert_eq!(rig.take(4), [0.5, 0.5, 0.0, 0.0]);
+        assert_eq!(
+            rig.changes(),
+            [
+                DeckEvent::Started { token: 1 },
+                DeckEvent::Finished { token: 1 },
+            ]
+        );
+    }
+
+    #[test]
+    fn pausing_holds_the_position_and_outputs_silence() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(0.5, 3),
+        });
+        assert_eq!(rig.take(1), [0.5]);
+        rig.send(DeckCommand::Pause);
+        assert_eq!(rig.take(3), [0.0; 3]);
+        rig.send(DeckCommand::Resume);
+        assert_eq!(
+            rig.take(3),
+            [0.5, 0.5, 0.0],
+            "the two frames that were left"
+        );
+    }
+
+    #[test]
+    fn a_fade_lowers_the_volume_to_nothing_then_plays_silence_then_the_next() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(1.0, 100),
+        });
+        rig.send(DeckCommand::Queue(Some(Queued {
+            token: 2,
+            audio: tone(0.5, 1),
+            // A fade replaces the queued audio's gap with its own silence.
+            gap: Duration::from_millis(50),
+        })));
+        rig.send(DeckCommand::Fade {
+            over: Duration::from_millis(4),
+            then_silence: Duration::from_millis(2),
+        });
+        let out = rig.take(8);
+        assert_eq!(out[..3], [0.5625, 0.25, 0.0625], "(3/4)², (2/4)², (1/4)²");
+        assert_eq!(out[3], 0.0, "the end of the fade");
+        assert_eq!(out[4..6], [0.0, 0.0], "then 2 ms of silence");
+        assert_eq!(
+            out[6..8],
+            [0.5, 0.0],
+            "then the next audio, without its gap"
+        );
+        assert_eq!(
+            rig.changes(),
+            [
+                DeckEvent::Started { token: 1 },
+                DeckEvent::Finished { token: 1 },
+                DeckEvent::Started { token: 2 },
+                DeckEvent::Finished { token: 2 },
+            ]
+        );
+    }
+
+    #[test]
+    fn stop_drops_everything() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(0.5, 10),
+        });
+        rig.send(DeckCommand::Queue(Some(Queued {
+            token: 2,
+            audio: tone(0.25, 10),
+            gap: Duration::ZERO,
+        })));
+        rig.send(DeckCommand::Stop);
+        assert_eq!(rig.take(20), [0.0; 20]);
+    }
+
+    #[test]
+    fn reports_the_position_about_ten_times_a_second() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 7,
+            audio: tone(0.5, 250),
+        });
+        rig.take(250);
+        let positions: Vec<u64> = rig
+            .events
+            .try_iter()
+            .filter_map(|e| match e {
+                DeckEvent::Position { token: 7, ms } => Some(ms),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(positions, [0, 100, 200]);
+    }
+
+    #[test]
+    fn stereo_audio_switches_only_between_frames() {
+        let stereo = Format {
+            channels: NonZero::new(2).unwrap(),
+            rate: NonZero::new(1000).unwrap(),
+        };
+        let (commands, command_rx) = channel();
+        let (event_tx, _events) = channel();
+        let mut deck = Deck::new(stereo, command_rx, event_tx);
+        let left_right = |l: f32, r: f32| -> Audio {
+            Box::new(SamplesBuffer::new(stereo.channels, stereo.rate, vec![l, r]))
+        };
+        commands
+            .send(DeckCommand::Play {
+                token: 1,
+                audio: left_right(0.1, 0.2),
+            })
+            .unwrap();
+        commands
+            .send(DeckCommand::Queue(Some(Queued {
+                token: 2,
+                audio: left_right(0.3, 0.4),
+                gap: Duration::ZERO,
+            })))
+            .unwrap();
+        let out: Vec<f32> = (&mut deck).take(6).collect();
+        assert_eq!(out, [0.1, 0.2, 0.3, 0.4, 0.0, 0.0]);
+    }
+}
