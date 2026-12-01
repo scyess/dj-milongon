@@ -1,0 +1,124 @@
+.milonga-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.milonga-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.milonga-header h2 {
+  margin: 0;
+}
+
+.milonga-error {
+  margin: 0;
+  color: var(--error);
+}
+
+.drop-hint {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border: 2px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pane-bg) 85%, transparent);
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.track-list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+}
+
+.track-list {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.track-list th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--pane-bg);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: 600;
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+
+.track-list td {
+  height: 24px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-list tbody tr:nth-child(even) td {
+  background: var(--row-alt);
+}
+
+.track-list tbody tr:hover td {
+  background: var(--row-hover);
+}
+
+.track-unreadable td {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* Column widths; the title takes whatever is left. */
+.track-list .col-index {
+  width: 36px;
+  color: var(--muted);
+  text-align: right;
+}
+.track-list .col-orchestra {
+  width: 20%;
+}
+.track-list .col-singer {
+  width: 16%;
+}
+.track-list .col-year {
+  width: 52px;
+}
+.track-list .col-genre {
+  width: 64px;
+}
+.track-list .col-style {
+  width: 84px;
+}
+.track-list .col-duration {
+  width: 52px;
+  text-align: right;
+}

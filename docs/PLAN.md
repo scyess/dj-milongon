@@ -12,7 +12,7 @@ A new desktop app for DJing Argentine tango milongas, with a UI in the style of 
 
 ## Requirements (confirmed)
 
-- **Library:** add tracks from disk (files and folders).
+- **No separate library:** tracks are dragged from Finder (files or folders) straight into the milonga. (Changed in milestone 2; see the decision log.)
 - **Milonga** (similar to a playlist): an ordered list of **tandas**, with a **cortina slot** between each pair of tandas.
   - Empty slots appear as visible placeholders. Nothing is inserted automatically.
   - You fill a slot from an optional **cortina folder** that you set in app settings.
@@ -42,11 +42,9 @@ A new desktop app for DJing Argentine tango milongas, with a UI in the style of 
   - `rodio` (built on `cpal`): playback, with two output devices selected independently; volume ramps for fades
   - `symphonia`: decoding, used through rodio
   - `serde` / `serde_json`: milonga files and settings
-  - `walkdir`: folder scanning
-  - `rusqlite`: a library index cache, so large libraries rescan quickly
+  - `walkdir`: finding audio files inside dropped folders
   - `thiserror`: error types
 - **Frontend** (`src/`): React + TypeScript + Vite
-  - TanStack Table + TanStack Virtual: a dense track grid that stays fast with thousands of rows
   - `dnd-kit`: drag and drop for tandas and tracks
   - Zustand: UI state
 - **Tests:**
@@ -59,14 +57,14 @@ A new desktop app for DJing Argentine tango milongas, with a UI in the style of 
 ```
 src-tauri/src/
   main.rs / lib.rs        Tauri setup, command registration, windows
-  library/   scan.rs, tags.rs (lofty read/write + tag-field mapping), index.rs (sqlite)
+  tracks/    scan.rs (audio files in dropped folders), tags.rs (lofty read/write + tag-field mapping)
   milonga/   model.rs (Milonga, Tanda, CortinaSlot, TrackRef, Overrides), file.rs (load/save JSON, schema version)
   metadata/  derive.rs   ← pure functions: derive tanda display info from tracks + overrides
   playback/  engine.rs (main output queue, state machine), preview.rs (headphone output), fade.rs
   display/   events.rs (emit "now-playing" payload to display window)
   commands.rs             thin Tauri command layer → calls the modules above
 src/
-  app/ (main window layout), library/ (grid), milonga/ (tanda list, cortina slots, editor panels),
+  app/ (main window layout), milonga/ (track drop target, tanda list, cortina slots, editor panels),
   player/ (transport, fade button, device pickers), display/ (second-window page), settings/, ipc/ (typed command wrappers)
 ```
 
@@ -99,9 +97,15 @@ Key design points:
    - Expand `README.md` with the project description, prerequisites, `npm run tauri dev`, the test commands and the domain glossary.
    - Add CLAUDE.md, lint and format hooks, and the agents below.
    - Confirm that `cargo test`, `npm test` and `npm run tauri dev` all run.
-2. **Library:** scan folders, read tags, and show the virtualized grid.
+2. ✅ **Track import:** drag files and folders from Finder onto the window, read their tags.
+   - First built as a library (SQLite index, sources, rescan, sortable/searchable grid), then replaced at the owner's request: tracks go straight into the milonga. See the decision log.
+   - Tauri's native drag and drop gives absolute paths. A dropped folder adds its audio files recursively in path order; several dropped items keep their drop order, and drops are processed one at a time so a slow folder can't be overtaken.
+   - Hidden files and folders are skipped, including macOS `._*` files on external drives. Formats: mp3, flac, m4a, aac, wav, ogg (no Opus: symphonia can't decode it). Dropped non-audio items are counted and reported.
+   - Unparseable files are still added (title = file name) with a tag error, so the DJ sees them.
+   - Tag mapping: `TagMapping` with an ordered fallback list per field (default singer = `SINGER` custom tag, then Album Artist). Hard-coded defaults until milestone 7. Year = first 4-digit run of the recording date.
+   - Interim UI: dropped tracks form one flat, numbered list in the milonga pane (plain table, no sorting). Milestone 3 replaces it with tandas and cortina slots.
 3. **Milonga model and file:** tandas, cortina slots and overrides; save and load; tests for derivation rules.
-4. **Milonga editor UI:** drag tracks into tandas, placeholder cortina slots, metadata panels with override and "Write to file".
+4. **Milonga editor UI:** drop tracks from Finder into a specific tanda, reorder with dnd-kit, placeholder cortina slots, metadata panels with override and "Write to file".
 5. **Playback:** main output and queue, then the preview output with device pickers, then the fade button and 1 second of silence.
 6. **Display window:** pick a monitor, show live tanda info.
 7. **Settings and polish:** cortina folder, default fade time, tag mapping. Then the Windows build.
@@ -127,7 +131,7 @@ Also set up:
 ## Verification
 
 - `cargo test`: derivation rules, for example that a single shared singer is shown, mixed singers are hidden, and the year range is "1939 – 1943"; override precedence; milonga JSON round-trip; tracks whose orchestra differs from the tanda's are flagged in the display payload; missing-file detection; the fade-then-silence state transitions; tag writes on fixture copies.
-- `npm test`: grid, tanda editor, cortina placeholder rendering, and override editing, with the Tauri connection to Rust mocked.
+- `npm test`: track drop, tanda editor, cortina placeholder rendering, and override editing, with the Tauri connection to Rust mocked.
 - Manual check with `npm run tauri dev`:
   - Build a milonga of 3 tandas with cortinas.
   - Play it on the speakers while previewing on headphones.
@@ -149,4 +153,7 @@ Also set up:
 - **One repository** for frontend and backend. Tauri builds them into one app, and the IPC contract (types generated by `ts-rs`) must change on both sides in the same commit.
 - **Track references:** absolute paths only. Re-linking across machines was judged possibly fragile and deferred (the owner's call); re-evaluate after milestone 7.
 - **Cortinas:** never auto-inserted. They play in full by default; a manual fade runs over the configurable fade time and is followed by 1s of silence.
+- **Custom tags need native lofty tags (milestone 2):** lofty 0.25's generic `Tag` drops keys it doesn't know (such as `SINGER`), so `tracks/tags.rs` reads each file with its concrete type and looks custom fields up in the native tag: ID3v2 `TXXX`, Vorbis comments, or MP4 `----:com.apple.iTunes:` freeform atoms.
+- **No library; drag from Finder (milestone 2, owner's call, 2026-11-30):** a separate library pane with Add folder / Add files buttons and a sources list was extra steps. Tracks are dragged from Finder straight into the milonga. The SQLite index, sources, rescan, the library grid and search, `rusqlite`, TanStack Table/Virtual and the dialog plugin were removed; tag reading and folder scanning were kept. Trade-off: there's no searching the whole collection by orchestra, singer or year; the DJ finds tracks through their Finder folder layout. Tags are read on every drop (fast enough for folders of hundreds of tracks); add a cache only if large drops prove slow.
+- **ts-rs bindings are committed (milestone 2):** they're written to `src/ipc/bindings/` by `cargo test` (configured in `.cargo/config.toml`), excluded from prettier, and committed so the frontend builds without running cargo first.
 - **Git:** work on `main` during the early phase. Ask the owner before introducing feature branches.
