@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { onFileDrop } from "../ipc/fileDrop";
+import { onFileDrop, type Point } from "../ipc/fileDrop";
 import { CortinaSlot } from "./CortinaSlot";
 import { DROP_TARGET_ATTRIBUTE, dropTargetAt, encodeTarget } from "./dropTarget";
 import { useMilongaStore } from "./milongaStore";
@@ -11,7 +11,7 @@ const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 /**
  * The milonga: the whole main window. Tracks arrive by dragging files or
  * folders from Finder onto a tanda (adds to it), a cortina slot (fills it),
- * or anywhere else (starts a new tanda).
+ * or the space below the last tanda (starts a new tanda).
  */
 export function MilongaPane() {
   const view = useMilongaStore((s) => s.view);
@@ -19,6 +19,8 @@ export function MilongaPane() {
   const notice = useMilongaStore((s) => s.notice);
   const error = useMilongaStore((s) => s.error);
   const { load, drop, newMilonga, open, save, saveAs } = useMilongaStore.getState();
+  /** Files are being dragged over the window. */
+  const [dragging, setDragging] = useState(false);
   /** The encoded drop target under the cursor while dragging, or null. */
   const [hover, setHover] = useState<string | null>(null);
 
@@ -31,11 +33,22 @@ export function MilongaPane() {
     // `cancelled` makes sure we still unsubscribe in that case.
     let cancelled = false;
     let unlisten: (() => void) | undefined;
+    const encoded = (point: Point) => {
+      const target = dropTargetAt(point);
+      return target ? encodeTarget(target) : null;
+    };
+    const stopDragging = () => {
+      setDragging(false);
+      setHover(null);
+    };
     onFileDrop({
-      onOver: (point) => setHover(encodeTarget(dropTargetAt(point))),
-      onLeave: () => setHover(null),
+      onOver: (point) => {
+        setDragging(true);
+        setHover(encoded(point));
+      },
+      onLeave: stopDragging,
       onDrop: (paths, point) => {
-        setHover(null);
+        stopDragging();
         void drop(paths, dropTargetAt(point));
       },
     }).then((fn) => {
@@ -53,7 +66,7 @@ export function MilongaPane() {
   const summary = `${tandas.length} ${tandas.length === 1 ? "tanda" : "tandas"}, ${trackCount} ${trackCount === 1 ? "track" : "tracks"}`;
 
   return (
-    <section className={`pane milonga-pane${hover ? " dragging" : ""}`} aria-label="Milonga">
+    <section className={`pane milonga-pane${dragging ? " dragging" : ""}`} aria-label="Milonga">
       <div className="milonga-toolbar">
         <h2>
           {view?.name ?? "Milonga"}

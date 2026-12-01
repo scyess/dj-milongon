@@ -6,7 +6,9 @@ import { initialMilongaState, useMilongaStore } from "./milonga/milongaStore";
 import { fakeBackend, makeTanda, makeView } from "./test/milonga";
 
 // Native drag and drop and window events need a real Tauri window.
-vi.mock("./ipc/fileDrop", () => ({ onFileDrop: async () => () => {} }));
+vi.mock("./ipc/fileDrop", () => ({
+  onFileDrop: async () => () => {},
+}));
 const closeGuard = vi.hoisted(() => ({ shouldClose: null as null | (() => Promise<boolean>) }));
 vi.mock("./ipc/window", () => ({
   onCloseRequested: async (shouldClose: () => Promise<boolean>) => {

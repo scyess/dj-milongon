@@ -12,7 +12,7 @@ import {
   makeView,
 } from "../test/milonga";
 import { MilongaPane } from "./MilongaPane";
-import { initialMilongaState, useMilongaStore } from "./milongaStore";
+import { initialMilongaState, MISSED_DROP, useMilongaStore } from "./milongaStore";
 
 // vi.mock is hoisted above the imports, so the fake must be created with vi.hoisted.
 const fakeDrop = vi.hoisted(() => ({ current: null as ReturnType<typeof createFakeDrop> | null }));
@@ -170,10 +170,31 @@ describe("MilongaPane", () => {
       expect(tanda).not.toHaveClass("drop-hover");
     });
 
+    it("ignores a drop that misses every target, and says where to drop", async () => {
+      const calls = await renderPane(twoTandas);
+      aimAt(screen.getByRole("button", { name: "Save" }));
+
+      act(() => fakeDrop.current!.drop(["/music/a.mp3"]));
+
+      expect(await screen.findByText(MISSED_DROP)).toBeInTheDocument();
+      expect(called(calls, "milonga_drop")).toHaveLength(0);
+    });
+
+    it("highlights nothing over the toolbar, but still outlines the drop zones", async () => {
+      await renderPane(twoTandas);
+      aimAt(screen.getByRole("heading", { name: /Untitled milonga/ }));
+
+      act(() => fakeDrop.current!.over());
+
+      expect(screen.getByRole("region", { name: "Milonga" })).toHaveClass("dragging");
+      expect(document.querySelector(".drop-hover")).toBeNull();
+    });
+
     it("tells the DJ about skipped and unused files", async () => {
       await renderPane(twoTandas, {
         milonga_drop: () => makeDropResult(twoTandas, { unused: 1, skipped: 1 }),
       });
+      aimAt(screen.getByRole("region", { name: "Tanda 1" }));
       act(() => fakeDrop.current!.drop(["/a.mp3", "/b.mp3", "/notes.pdf"]));
       expect(
         await screen.findByText(
@@ -201,6 +222,7 @@ describe("MilongaPane", () => {
       await renderPane(twoTandas, {
         milonga_drop: () => Promise.reject("there is no tanda 5"),
       });
+      aimAt(screen.getByRole("region", { name: "Tanda 1" }));
       act(() => fakeDrop.current!.drop(["/a.mp3"]));
       expect(await screen.findByRole("alert")).toHaveTextContent("there is no tanda 5");
     });

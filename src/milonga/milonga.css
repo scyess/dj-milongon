@@ -73,9 +73,9 @@
   font-size: 15px;
 }
 
+/* Fills all the space below the last tanda, so "below the tandas" is one big target. */
 .new-tanda-zone {
-  min-height: 56px;
-  flex-shrink: 0;
+  flex: 1 0 56px;
 }
 
 /* Drop zones only stand out while files are being dragged. */

@@ -19,17 +19,23 @@ export function encodeTarget(target: DropTarget): string {
   }
 }
 
-export function decodeTarget(encoded: string | undefined): DropTarget {
+/** Decodes a `data-drop-target` value; null if it isn't one. */
+export function decodeTarget(encoded: string | null | undefined): DropTarget | null {
   const [kind, number] = (encoded ?? "").split(":");
   const n = Number(number);
+  if (kind === "newTanda" && number === undefined) return { kind: "newTanda" };
   if (kind === "tanda" && Number.isInteger(n)) return { kind: "tanda", index: n };
   if (kind === "cortina" && Number.isInteger(n)) return { kind: "cortina", slot: n };
-  return { kind: "newTanda" };
+  return null;
 }
 
-/** The drop target under `point`. Anywhere that isn't a tanda or cortina slot starts a new tanda. */
-export function dropTargetAt(point: Point): DropTarget {
+/**
+ * The drop target under `point`, or null if it isn't over one (the header,
+ * the toolbar...). Only marked elements are targets, so what's highlighted is
+ * always what's under the cursor.
+ */
+export function dropTargetAt(point: Point): DropTarget | null {
   const element = document.elementFromPoint(point.x, point.y);
   const marked = element?.closest(`[${DROP_TARGET_ATTRIBUTE}]`);
-  return decodeTarget(marked?.getAttribute(DROP_TARGET_ATTRIBUTE) ?? undefined);
+  return decodeTarget(marked?.getAttribute(DROP_TARGET_ATTRIBUTE));
 }

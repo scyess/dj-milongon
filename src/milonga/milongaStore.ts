@@ -21,7 +21,8 @@ export type MilongaState = {
   error: string | null;
 
   load: () => Promise<void>;
-  drop: (paths: string[], target: DropTarget) => Promise<void>;
+  /** `target` is null when the drop missed every drop target. */
+  drop: (paths: string[], target: DropTarget | null) => Promise<void>;
   newMilonga: () => Promise<void>;
   /** Opens `path`, or asks for a file if none is given. */
   open: (path?: string) => Promise<void>;
@@ -42,6 +43,9 @@ export const initialMilongaState = {
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+export const MISSED_DROP =
+  "Nothing was added: drop onto a tanda, a cortina slot, or the space below the last tanda.";
 
 const isMilongaFile = (path: string) => path.toLowerCase().endsWith(".milonga");
 
@@ -96,6 +100,10 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       // Dropping a single .milonga file opens it.
       if (paths.length === 1 && isMilongaFile(paths[0])) {
         return enqueue(() => open(paths[0]));
+      }
+      if (target === null) {
+        set({ notice: MISSED_DROP });
+        return Promise.resolve();
       }
       return enqueue(async () => {
         const result = await ipc.dropOnMilonga(paths, target);

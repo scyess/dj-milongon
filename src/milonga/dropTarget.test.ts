@@ -15,9 +15,11 @@ describe("drop target encoding", () => {
     }
   });
 
-  it("treats anything unrecognized as a new tanda", () => {
-    expect(decodeTarget(undefined)).toEqual({ kind: "newTanda" });
-    expect(decodeTarget("tanda:x")).toEqual({ kind: "newTanda" });
+  it("treats anything unrecognized as no target", () => {
+    expect(decodeTarget(undefined)).toBeNull();
+    expect(decodeTarget("")).toBeNull();
+    expect(decodeTarget("tanda:x")).toBeNull();
+    expect(decodeTarget("newTanda:1")).toBeNull();
   });
 });
 
@@ -28,11 +30,11 @@ describe("dropTargetAt", () => {
     expect(dropTargetAt({ x: 1, y: 1 })).toEqual({ kind: "tanda", index: 2 });
   });
 
-  it("starts a new tanda when the point is over nothing marked", () => {
+  it("finds no target when the point is over nothing marked", () => {
     document.body.innerHTML = `<div id="plain"></div>`;
     aimAt(document.getElementById("plain"));
-    expect(dropTargetAt({ x: 1, y: 1 })).toEqual({ kind: "newTanda" });
+    expect(dropTargetAt({ x: 1, y: 1 })).toBeNull();
     aimAt(null);
-    expect(dropTargetAt({ x: 1, y: 1 })).toEqual({ kind: "newTanda" });
+    expect(dropTargetAt({ x: 1, y: 1 })).toBeNull();
   });
 });
