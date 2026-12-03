@@ -215,6 +215,34 @@ describe("preview", () => {
     expect(screen.getByRole("button", { name: "Preview La yumba" })).toHaveTextContent("🎧");
   });
 
+  it("pauses and resumes the preview, and stops it from the bar", async () => {
+    let paused = false;
+    const { user, calls } = await setup({
+      preview_play: (args) => previewing(args.path as string),
+      preview_control: (args) => {
+        const kind = (args.action as { kind: string }).kind;
+        if (kind === "stop") return null;
+        paused = kind === "pause";
+        return previewing("/music/Recuerdo.mp3", { paused });
+      },
+    });
+    await user.click(screen.getByRole("button", { name: "Preview Recuerdo" }));
+    const strip = within(bar().getByRole("group", { name: "Preview" }));
+
+    await user.click(strip.getByRole("button", { name: "Pause preview" }));
+    await user.click(await strip.findByRole("button", { name: "Resume preview" }));
+    await user.click(await strip.findByRole("button", { name: "Pause preview" }));
+    await user.click(strip.getByRole("button", { name: "Stop preview" }));
+
+    expect(sent(calls, "preview_control").map((a) => (a.action as { kind: string }).kind)).toEqual([
+      "pause",
+      "resume",
+      "pause",
+      "stop",
+    ]);
+    expect(await bar().findByText("Preview: click 🎧 on a track")).toBeInTheDocument();
+  });
+
   it("previews a cortina from its slot, and plays or previews it from the side panel", async () => {
     const { user, calls } = await setup({
       preview_play: (args) => previewing(args.path as string),

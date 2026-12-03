@@ -6,6 +6,7 @@ pub mod commands;
 pub mod metadata;
 pub mod milonga;
 pub mod playback;
+pub mod session;
 pub mod settings;
 pub mod tracks;
 
@@ -19,7 +20,6 @@ pub fn run() {
     // it loads, which may be before `setup` has run.
     let (state, events) = AppState::new(TagMapping::default());
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(move |app| {

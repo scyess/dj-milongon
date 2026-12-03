@@ -11,12 +11,13 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
 
-use super::file::{self, FileError};
-use super::model::{EditError, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef};
 use crate::metadata::derive::{
     TandaInfo, apply_tanda_overrides, apply_track_overrides, derive_tanda,
 };
-use crate::playback::player::DEFAULT_FADE_MS;
+use crate::milonga::file::{self, FileError};
+use crate::milonga::model::{
+    DEFAULT_FADE_MS, EditError, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
+};
 use crate::tracks::Track;
 use crate::tracks::tags::{TagMapping, read_track};
 use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};

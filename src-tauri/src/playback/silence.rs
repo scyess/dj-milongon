@@ -6,6 +6,7 @@
 //! threshold is deliberately low: surface noise on transfers from 78s counts
 //! as sound, so such tracks get the full gap added.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
 use std::time::Duration;
@@ -24,6 +25,47 @@ pub const MAX_SCAN: Duration = Duration::from_secs(10);
 pub struct Edges {
     pub leading: Duration,
     pub trailing: Duration,
+}
+
+/// Measures the silence at a file's ends. A trait so the player can be
+/// tested without audio files.
+pub trait SilenceMeter: Send {
+    /// `None` if the file can't be measured (then a minimum gap adds all of
+    /// its silence).
+    fn measure(&self, path: &str) -> Option<Edges>;
+}
+
+/// Measures files on disk.
+pub struct FileSilence;
+
+impl SilenceMeter for FileSilence {
+    fn measure(&self, path: &str) -> Option<Edges> {
+        measure(path).ok()
+    }
+}
+
+/// Each file's silence, measured once.
+pub struct SilenceCache {
+    meter: Box<dyn SilenceMeter>,
+    known: HashMap<String, Option<Edges>>,
+}
+
+impl SilenceCache {
+    pub fn new(meter: Box<dyn SilenceMeter>) -> Self {
+        Self {
+            meter,
+            known: HashMap::new(),
+        }
+    }
+
+    pub fn edges(&mut self, path: &str) -> Option<Edges> {
+        if let Some(known) = self.known.get(path) {
+            return *known;
+        }
+        let measured = self.meter.measure(path);
+        self.known.insert(path.to_owned(), measured);
+        measured
+    }
 }
 
 /// Measures a file. Reads only its first and last few seconds when the
@@ -245,5 +287,30 @@ mod tests {
     #[test]
     fn a_missing_file_is_an_error() {
         assert!(measure("/no/such/file.wav").is_err());
+        assert_eq!(FileSilence.measure("/no/such/file.wav"), None);
+    }
+
+    /// Counts how often each file is measured.
+    struct CountingMeter(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    impl SilenceMeter for CountingMeter {
+        fn measure(&self, path: &str) -> Option<Edges> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            (!path.contains("missing")).then_some(Edges {
+                leading: Duration::from_millis(100),
+                trailing: Duration::ZERO,
+            })
+        }
+    }
+
+    #[test]
+    fn the_cache_measures_each_file_once_even_when_it_fails() {
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut cache = SilenceCache::new(Box::new(CountingMeter(count.clone())));
+        for _ in 0..3 {
+            assert_eq!(ms(cache.edges("a.flac").unwrap().leading), 100);
+            assert_eq!(cache.edges("missing.flac"), None);
+        }
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 }

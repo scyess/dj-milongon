@@ -1,4 +1,5 @@
 import type { Edit } from "../ipc/bindings/Edit";
+import type { PlayPos } from "../ipc/bindings/PlayPos";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
 
 /** What the side panel shows: a track, a tanda, a cortina slot, or nothing. */
@@ -90,4 +91,11 @@ export function selectionAfter(edit: Edit, selection: Selection, slots = 0): Sel
     case "setTrackGap":
       return selection;
   }
+}
+
+/** Where Play starts when nothing is playing: the selected track, the selected tanda's first track, or the top. */
+export function playStart(selection: Selection): PlayPos {
+  if (selection?.kind === "track") return { kind: "track", ...selection.at };
+  if (selection?.kind === "tanda") return { kind: "track", tanda: selection.index, index: 0 };
+  return { kind: "track", tanda: 0, index: 0 };
 }

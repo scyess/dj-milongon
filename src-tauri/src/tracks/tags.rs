@@ -355,6 +355,7 @@ mod tests {
             fixture("tagged.mp3"),
             fixture("tagged.flac"),
             fixture("tagged.ogg"),
+            fixture("tagged.aac"),
             m4a,
         ];
         (dir, paths)
@@ -406,8 +407,26 @@ mod tests {
             assert_eq!(track.year, Some(1944), "{name}");
             assert_eq!(track.genre.as_deref(), Some("Tango"), "{name}");
             let ms = track.duration_ms.unwrap_or(0);
-            assert!((900..=1200).contains(&ms), "{name}: duration {ms}ms");
+            // Raw AAC has no length in the file: it's estimated from the bitrate.
+            assert!((900..=1300).contains(&ms), "{name}: duration {ms}ms");
         }
+    }
+
+    #[test]
+    fn reads_a_wav_whose_only_tags_are_riff_info() {
+        let track = read_track(&fixture("riff.wav"), &TagMapping::default());
+        assert_eq!(track.tag_error, None);
+        assert_eq!(track.title, "Recuerdo");
+        assert_eq!(track.orchestra.as_deref(), Some("Osvaldo Pugliese"));
+        assert_eq!(track.genre.as_deref(), Some("Tango"));
+    }
+
+    #[test]
+    fn a_format_without_tag_support_is_listed_with_an_error() {
+        let track = read_track(&fixture("untagged.aiff"), &TagMapping::default());
+        assert_eq!(track.title, "untagged", "the file name stands in");
+        let error = track.tag_error.unwrap_or_default();
+        assert!(error.contains("Aiff"), "{error}");
     }
 
     #[test]

@@ -6,7 +6,6 @@ import type { PlayPos } from "../ipc/bindings/PlayPos";
 import type { PreviewView } from "../ipc/bindings/PreviewView";
 import type { Transport } from "../ipc/bindings/Transport";
 import * as ipc from "../ipc/playback";
-import { useMilongaStore } from "../milonga/milongaStore";
 
 /**
  * UI state for both outputs. Rust owns playback: this store holds the latest
@@ -21,8 +20,8 @@ export type PlayerState = {
   /** Fetches the current state and subscribes to updates. Returns the unsubscribe. */
   start: () => Promise<() => void>;
   playFrom: (at: PlayPos) => Promise<void>;
-  /** Play/Pause: pauses, resumes, or (when stopped) plays from the selection or the start. */
-  playPause: () => Promise<void>;
+  /** Play/Pause: pauses, resumes, or (when stopped) plays from `startAt`. */
+  playPause: (startAt: PlayPos) => Promise<void>;
   transport: (action: Transport) => Promise<void>;
   /** Moves within the playing track or cortina. */
   seek: (ms: number) => Promise<void>;
@@ -43,14 +42,6 @@ export const initialPlayerState = {
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-/** Where Play starts when stopped: the selected track, the selected tanda's first track, or the top. */
-function startingPoint(): PlayPos {
-  const { selection } = useMilongaStore.getState();
-  if (selection?.kind === "track") return { kind: "track", ...selection.at };
-  if (selection?.kind === "tanda") return { kind: "track", tanda: selection.index, index: 0 };
-  return { kind: "track", tanda: 0, index: 0 };
 }
 
 function createPlayerStore() {
@@ -86,11 +77,11 @@ function createPlayerStore() {
           (playback) => ({ playback }),
         ),
 
-      playPause: async () => {
+      playPause: async (startAt) => {
         const state = get().playback?.state ?? "stopped";
         if (state === "playing") return get().transport("pause");
         if (state === "paused") return get().transport("resume");
-        return get().playFrom(startingPoint());
+        return get().playFrom(startAt);
       },
 
       seek: (ms) =>

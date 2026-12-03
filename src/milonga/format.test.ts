@@ -1,18 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeDropResult, makeView } from "../test/milonga";
-import { describeDrop, formatDuration } from "./format";
-
-describe("formatDuration", () => {
-  it("formats minutes and zero-padded seconds", () => {
-    expect(formatDuration(181_000)).toBe("3:01");
-    expect(formatDuration(59_600)).toBe("1:00");
-    expect(formatDuration(0)).toBe("0:00");
-  });
-
-  it("is empty when unknown", () => {
-    expect(formatDuration(null)).toBe("");
-  });
-});
+import { describeDrop } from "./format";
 
 describe("describeDrop", () => {
   const view = makeView();

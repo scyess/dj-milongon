@@ -602,4 +602,64 @@ mod tests {
         let out: Vec<f32> = (&mut deck).take(6).collect();
         assert_eq!(out, [0.1, 0.2, 0.3, 0.4, 0.0, 0.0]);
     }
+
+    /// `frames` samples counting up by 0.001: the value says where it is.
+    fn ramp(frames: usize) -> Audio {
+        Box::new(SamplesBuffer::new(
+            FORMAT.channels,
+            FORMAT.rate,
+            (0..frames).map(|i| i as f32 / 1000.0).collect::<Vec<_>>(),
+        ))
+    }
+
+    #[test]
+    fn seeks_within_the_current_audio_and_reports_the_new_position() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: ramp(1000),
+        });
+        rig.take(10);
+        rig.events.try_iter().for_each(drop);
+
+        rig.send(DeckCommand::Seek(Duration::from_millis(500)));
+        let after = rig.take(2);
+        assert!((after[0] - 0.5).abs() < 0.002, "{after:?}");
+        let reported: Vec<u64> = rig
+            .events
+            .try_iter()
+            .filter_map(|e| match e {
+                DeckEvent::Position { token: 1, ms } => Some(ms),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            reported.first().is_some_and(|ms| (500..=502).contains(ms)),
+            "reported right away: {reported:?}"
+        );
+    }
+
+    #[test]
+    fn seeking_with_nothing_playing_does_nothing() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Seek(Duration::from_millis(500)));
+        assert_eq!(rig.take(3), [0.0; 3]);
+        assert!(rig.changes().is_empty());
+    }
+
+    #[test]
+    fn a_queued_item_arriving_after_the_end_still_gets_its_gap() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(1.0, 2),
+        });
+        assert_eq!(rig.take(4), [1.0, 1.0, 0.0, 0.0], "ended, now idle");
+        rig.send(DeckCommand::Queue(Some(Queued {
+            token: 2,
+            audio: tone(0.5, 2),
+            gap: Duration::from_millis(3),
+        })));
+        assert_eq!(rig.take(6), [0.0, 0.0, 0.0, 0.5, 0.5, 0.0]);
+    }
 }

@@ -4,8 +4,8 @@ import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { OutputRole } from "../ipc/bindings/OutputRole";
 import type { PlaybackView } from "../ipc/bindings/PlaybackView";
 import type { PreviewView } from "../ipc/bindings/PreviewView";
-import { formatDuration } from "../milonga/format";
-import { useMilongaStore } from "../milonga/milongaStore";
+import type { PlayPos } from "../ipc/bindings/PlayPos";
+import { formatDuration } from "../shared/duration";
 import { describeItem, titleForPath } from "./nowPlaying";
 import { usePlayerStore } from "./playerStore";
 import "./player.css";
@@ -15,13 +15,15 @@ import "./player.css";
  * they line up. Main (the speakers): play/pause, fade cortina, what's
  * playing and what's next, position, device. Preview (headphones): the same,
  * with stop instead of fade.
+ *
+ * `view` names what's playing; `startAt` is where Play starts when nothing is
+ * playing. They come from the milonga editor, so the player doesn't depend on it.
  */
-export function PlayerBar() {
+export function PlayerBar({ view, startAt }: { view: MilongaView | null; startAt: PlayPos }) {
   const playback = usePlayerStore((s) => s.playback);
   const preview = usePlayerStore((s) => s.preview);
   const devices = usePlayerStore((s) => s.devices);
   const error = usePlayerStore((s) => s.error);
-  const view = useMilongaStore((s) => s.view);
 
   // Playback state comes from Rust: fetch it, then follow its events.
   useEffect(() => {
@@ -42,7 +44,7 @@ export function PlayerBar() {
 
   return (
     <section className="player-bar" aria-label="Player">
-      <MainRow playback={playback} view={view} devices={devices} />
+      <MainRow playback={playback} view={view} devices={devices} startAt={startAt} />
       <PreviewRow preview={preview} view={view} devices={devices} />
       {error && (
         <p className="player-error" role="alert">
@@ -57,10 +59,12 @@ function MainRow({
   playback,
   view,
   devices,
+  startAt,
 }: {
   playback: PlaybackView | null;
   view: MilongaView | null;
   devices: AudioDevicesView | null;
+  startAt: PlayPos;
 }) {
   const { playPause, transport, seek } = usePlayerStore.getState();
   const state = playback?.state ?? "stopped";
@@ -93,7 +97,7 @@ function MainRow({
         <button
           type="button"
           className="play"
-          onClick={playPause}
+          onClick={() => playPause(startAt)}
           disabled={state === "stopped" && !hasTracks}
           aria-label={state === "playing" ? "Pause" : "Play"}
           title={

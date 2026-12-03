@@ -1,0 +1,113 @@
+import type { MilongaView } from "../../ipc/bindings/MilongaView";
+import type { TrackOverrides } from "../../ipc/bindings/TrackOverrides";
+import type { TrackPos } from "../../ipc/bindings/TrackPos";
+import { PreviewButton } from "../../player/PreviewButton";
+import { usePlayerStore } from "../../player/playerStore";
+import { useMilongaStore } from "../milongaStore";
+import { countOverrides, textOverride, titleOverride, yearOverride } from "../overrides";
+import { OverrideField } from "./fields";
+import { useOverrideEditor } from "./useOverrideEditor";
+
+type TextKey = "orchestra" | "singer" | "genre";
+
+/** A track: play or preview it, and edit its details (saved in the milonga, or written to the file). */
+export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
+  const { edit, writeTags } = useMilongaStore.getState();
+  const { playFrom } = usePlayerStore.getState();
+  const tanda = view.tandas[at.tanda];
+  const item = tanda.tracks[at.index];
+  const { track, tags, overrides, missing } = item;
+  const setOverrides = useOverrideEditor(overrides, (next: TrackOverrides) =>
+    edit({ kind: "setTrackOverrides", at, overrides: next }),
+  );
+  const changes = countOverrides(overrides);
+  // Fields re-mount when the track or its values change, discarding stale drafts.
+  const key = `${at.tanda}:${at.index}:${track.path}`;
+
+  const textField = (field: TextKey, label: string) => (
+    <OverrideField
+      key={`${key}:${field}:${track[field]}`}
+      label={label}
+      shown={track[field] ?? ""}
+      original={tags[field] ?? ""}
+      overridden={overrides[field] != null}
+      origin="File"
+      onCommit={(typed) =>
+        setOverrides({ ...overrides, [field]: textOverride(typed, tags[field]) })
+      }
+      onReset={() => setOverrides({ ...overrides, [field]: null })}
+    />
+  );
+
+  return (
+    <>
+      <h3 className="panel-title">{track.title}</h3>
+      <p className="panel-subtitle" title={track.path}>
+        Tanda {at.tanda + 1}, track {at.index + 1} · {track.path.split("/").pop()}
+      </p>
+      {missing && (
+        <p className="panel-warning">The file is missing, so it can't be played or written to.</p>
+      )}
+      <div className="panel-actions">
+        <button
+          type="button"
+          onClick={() => playFrom({ kind: "track", ...at })}
+          disabled={missing}
+          title="Play the milonga from this track, replacing what's playing"
+        >
+          ▶ Play from here
+        </button>
+        <PreviewButton path={track.path} name={track.title} disabled={missing} text="Preview" />
+      </div>
+
+      <OverrideField
+        key={`${key}:title:${track.title}`}
+        label="Title"
+        shown={track.title}
+        original={tags.title}
+        overridden={overrides.title != null}
+        origin="File"
+        onCommit={(typed) =>
+          setOverrides({ ...overrides, title: titleOverride(typed, tags.title) })
+        }
+        onReset={() => setOverrides({ ...overrides, title: null })}
+      />
+      {textField("orchestra", "Orchestra")}
+      {textField("singer", "Singer")}
+      <OverrideField
+        key={`${key}:year:${track.year}`}
+        label="Year"
+        shown={track.year?.toString() ?? ""}
+        original={tags.year?.toString() ?? ""}
+        overridden={overrides.year != null}
+        origin="File"
+        validate={(typed) =>
+          yearOverride(typed, tags.year) === "invalid" ? "Enter a four-digit year." : null
+        }
+        onCommit={(typed) => {
+          const year = yearOverride(typed, tags.year);
+          if (year !== "invalid") setOverrides({ ...overrides, year });
+        }}
+        onReset={() => setOverrides({ ...overrides, year: null })}
+      />
+      {textField("genre", "Genre")}
+
+      <p className="panel-note">Edits are saved in this milonga only.</p>
+      <div className="panel-actions">
+        <button
+          type="button"
+          onClick={() => writeTags(at)}
+          disabled={changes === 0 || missing}
+          title="Save these edits into the audio file's own tags"
+        >
+          Write changes back to original file
+        </button>
+      </div>
+      <div className="panel-actions">
+        <button type="button" className="danger" onClick={() => edit({ kind: "removeTrack", at })}>
+          Remove from milonga
+        </button>
+      </div>
+    </>
+  );
+}

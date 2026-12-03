@@ -36,6 +36,38 @@ impl Settings {
     }
 }
 
+/// The settings, and the file they're kept in (none in tests, or if the
+/// app has no config folder: then they last until it quits).
+#[derive(Debug, Default)]
+pub struct SettingsStore {
+    settings: Settings,
+    path: Option<PathBuf>,
+}
+
+impl SettingsStore {
+    /// Reads the settings at `path`, and keeps them there from now on.
+    pub fn open(path: PathBuf) -> Self {
+        Self {
+            settings: Settings::load(&path),
+            path: Some(path),
+        }
+    }
+
+    pub fn get(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Changes the settings and saves them. If saving fails, the change
+    /// still holds until the app quits.
+    pub fn update(&mut self, change: impl FnOnce(&mut Settings)) -> std::io::Result<()> {
+        change(&mut self.settings);
+        match &self.path {
+            Some(path) => self.settings.save(path),
+            None => Ok(()),
+        }
+    }
+}
+
 /// Where the settings live, given the app's config folder.
 pub fn settings_path(config_dir: &Path) -> PathBuf {
     config_dir.join("settings.json")
@@ -60,5 +92,38 @@ mod tests {
 
         fs::write(&path, "not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default(), "unreadable");
+    }
+
+    #[test]
+    fn the_store_saves_every_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = settings_path(dir.path());
+        let mut store = SettingsStore::open(path.clone());
+        assert_eq!(store.get(), &Settings::default());
+        store
+            .update(|s| s.preview_device = Some("phones".into()))
+            .unwrap();
+        assert_eq!(
+            SettingsStore::open(path).get().preview_device.as_deref(),
+            Some("phones")
+        );
+    }
+
+    #[test]
+    fn a_store_without_a_file_keeps_changes_in_memory() {
+        let mut store = SettingsStore::default();
+        store.update(|s| s.main_device = Some("x".into())).unwrap();
+        assert_eq!(store.get().main_device.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn a_failed_save_is_reported_but_the_change_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder where the file should be: writing it fails.
+        let path = settings_path(dir.path());
+        fs::create_dir(&path).unwrap();
+        let mut store = SettingsStore::open(path);
+        assert!(store.update(|s| s.main_device = Some("x".into())).is_err());
+        assert_eq!(store.get().main_device.as_deref(), Some("x"));
     }
 }

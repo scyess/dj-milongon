@@ -12,7 +12,6 @@ use rodio::source::SeekError;
 use rodio::{ChannelCount, Decoder, Sample, SampleRate, Source};
 
 use super::deck::{Audio, Format, uniform};
-use super::silence::{self, Edges};
 
 /// An opened file, ready to play.
 pub struct Loaded {
@@ -24,20 +23,12 @@ pub trait Loader: Send {
     /// Opens `path` and converts it to `format`. The error is a sentence for
     /// the DJ, e.g. "the file is missing".
     fn load(&self, path: &str, format: Format) -> Result<Loaded, String>;
-
-    /// The silence at the file's start and end, or `None` if it can't be
-    /// measured (then a minimum gap adds all of its silence).
-    fn silence(&self, path: &str) -> Option<Edges>;
 }
 
 /// Decodes files from disk (MP3, FLAC, M4A/AAC, WAV, OGG).
 pub struct FileLoader;
 
 impl Loader for FileLoader {
-    fn silence(&self, path: &str) -> Option<Edges> {
-        silence::measure(path).ok()
-    }
-
     fn load(&self, path: &str, format: Format) -> Result<Loaded, String> {
         let file = File::open(path).map_err(|err| match err.kind() {
             std::io::ErrorKind::NotFound => "the file is missing".to_owned(),

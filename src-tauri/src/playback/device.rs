@@ -1,0 +1,74 @@
+//! The real audio devices, through cpal and rodio. The only code that
+//! touches sound hardware; everything else uses [`OutputOpener`].
+
+use std::num::NonZero;
+use std::str::FromStr;
+use std::sync::mpsc::{Sender, channel};
+
+use rodio::DeviceSinkBuilder;
+use rodio::cpal::traits::{DeviceTrait, HostTrait};
+use rodio::cpal::{self, DeviceId};
+
+use super::control::DeckLink;
+use super::deck::{Deck, DeckEvent, Format};
+use super::outputs::{AudioDevice, Output, OutputError, OutputOpener};
+
+/// Most tango collections are CD rips at 44.1 kHz; playing them at that rate
+/// avoids resampling (rodio's resampler is basic linear interpolation).
+const PREFERRED_RATE: u32 = 44_100;
+
+/// The computer's output devices.
+pub struct SystemDevices;
+
+impl OutputOpener for SystemDevices {
+    fn devices(&self) -> Vec<AudioDevice> {
+        let Ok(devices) = cpal::default_host().output_devices() else {
+            return Vec::new();
+        };
+        devices
+            .filter_map(|device| {
+                Some(AudioDevice {
+                    id: device.id().ok()?.to_string(),
+                    name: device.description().ok()?.name().to_owned(),
+                })
+            })
+            .collect()
+    }
+
+    /// Opens a device (`None`, or one that's gone: the system default) and
+    /// starts a deck on it.
+    fn open(
+        &self,
+        device_id: Option<&str>,
+        events: Sender<DeckEvent>,
+    ) -> Result<(Output, DeckLink), OutputError> {
+        let host = cpal::default_host();
+        let chosen = device_id
+            .and_then(|id| DeviceId::from_str(id).ok())
+            .and_then(|id| host.device_by_id(&id));
+        let device = chosen
+            .or_else(|| host.default_output_device())
+            .ok_or(OutputError::NoDevice)?;
+
+        let supports_preferred = device.supported_output_configs().is_ok_and(|mut configs| {
+            configs.any(|c| (c.min_sample_rate()..=c.max_sample_rate()).contains(&PREFERRED_RATE))
+        });
+        let mut builder = DeviceSinkBuilder::from_device(device)
+            .map_err(|err| OutputError::Open(err.to_string()))?;
+        if supports_preferred && let Some(rate) = NonZero::new(PREFERRED_RATE) {
+            builder = builder.with_sample_rate(rate);
+        }
+        let mut sink = builder
+            .open_sink_or_fallback()
+            .map_err(|err| OutputError::Open(err.to_string()))?;
+        sink.log_on_drop(false);
+
+        let format = Format {
+            channels: sink.config().channel_count(),
+            rate: sink.config().sample_rate(),
+        };
+        let (commands, deck_commands) = channel();
+        sink.mixer().add(Deck::new(format, deck_commands, events));
+        Ok((Output::new(sink), DeckLink { commands, format }))
+    }
+}

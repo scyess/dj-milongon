@@ -6,9 +6,9 @@ use std::time::Duration;
 use serde::Serialize;
 use ts_rs::TS;
 
+use super::control::{DeckDriver, DeckLink, PlaybackError, millis};
 use super::deck::{DeckCommand, DeckEvent, Token};
 use super::loader::Loader;
-use super::player::{DeckLink, PlaybackError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -21,52 +21,32 @@ pub struct PreviewView {
 }
 
 pub struct Preview {
-    loader: Box<dyn Loader>,
-    deck: Option<DeckLink>,
+    driver: DeckDriver,
     current: Option<(Token, PreviewView)>,
-    next_token: Token,
 }
 
 impl Preview {
     pub fn new(loader: Box<dyn Loader>) -> Self {
         Self {
-            loader,
-            deck: None,
+            driver: DeckDriver::new(loader),
             current: None,
-            next_token: 1,
         }
     }
 
     pub fn has_deck(&self) -> bool {
-        self.deck.is_some()
+        self.driver.has_deck()
     }
 
     /// Connects to a (new) deck, stopping any preview.
     pub fn attach(&mut self, deck: DeckLink) {
         self.stop();
-        self.deck = Some(deck);
-    }
-
-    fn send(&self, command: DeckCommand) {
-        if let Some(deck) = &self.deck {
-            let _ = deck.commands.send(command);
-        }
+        self.driver.connect(deck);
     }
 
     pub fn play(&mut self, path: &str) -> Result<(), PlaybackError> {
-        let format = self.deck.as_ref().ok_or(PlaybackError::NoOutput)?.format;
-        let loaded = self
-            .loader
-            .load(path, format)
-            .map_err(|reason| PlaybackError::Load {
-                name: std::path::Path::new(path)
-                    .file_name()
-                    .map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned()),
-                reason,
-            })?;
-        let token = self.next_token;
-        self.next_token += 1;
-        self.send(DeckCommand::Play {
+        let loaded = self.driver.load(path)?;
+        let token = self.driver.token();
+        self.driver.send(DeckCommand::Play {
             token,
             audio: loaded.audio,
         });
@@ -76,9 +56,7 @@ impl Preview {
                 path: path.to_owned(),
                 paused: false,
                 position_ms: 0,
-                duration_ms: loaded
-                    .duration
-                    .map(|d| u32::try_from(d.as_millis()).unwrap_or(u32::MAX)),
+                duration_ms: loaded.duration.map(millis),
             },
         ));
         Ok(())
@@ -87,14 +65,14 @@ impl Preview {
     pub fn pause(&mut self) {
         if let Some((_, view)) = &mut self.current {
             view.paused = true;
-            self.send(DeckCommand::Pause);
+            self.driver.send(DeckCommand::Pause);
         }
     }
 
     pub fn resume(&mut self) {
         if let Some((_, view)) = &mut self.current {
             view.paused = false;
-            self.send(DeckCommand::Resume);
+            self.driver.send(DeckCommand::Resume);
         }
     }
 
@@ -102,13 +80,14 @@ impl Preview {
         if let Some((_, view)) = &mut self.current {
             let ms = view.duration_ms.map_or(ms, |d| ms.min(d));
             view.position_ms = ms;
-            self.send(DeckCommand::Seek(Duration::from_millis(ms.into())));
+            self.driver
+                .send(DeckCommand::Seek(Duration::from_millis(ms.into())));
         }
     }
 
     pub fn stop(&mut self) {
         if self.current.take().is_some() {
-            self.send(DeckCommand::Stop);
+            self.driver.send(DeckCommand::Stop);
         }
     }
 
@@ -137,64 +116,16 @@ impl Preview {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZero;
-    use std::sync::mpsc::{Receiver, channel};
-
-    use rodio::buffer::SamplesBuffer;
+    use std::sync::mpsc::Receiver;
 
     use super::*;
-    use crate::playback::deck::Format;
-    use crate::playback::loader::Loaded;
-
-    const FORMAT: Format = Format {
-        channels: NonZero::new(1).unwrap(),
-        rate: NonZero::new(1000).unwrap(),
-    };
-
-    struct FakeLoader;
-
-    impl Loader for FakeLoader {
-        fn silence(&self, _: &str) -> Option<crate::playback::silence::Edges> {
-            None
-        }
-
-        fn load(&self, path: &str, _: Format) -> Result<Loaded, String> {
-            if path.contains("missing") {
-                return Err("the file is missing".into());
-            }
-            Ok(Loaded {
-                audio: Box::new(SamplesBuffer::new(
-                    FORMAT.channels,
-                    FORMAT.rate,
-                    vec![0.5; 10],
-                )),
-                duration: Some(Duration::from_secs(60)),
-            })
-        }
-    }
+    use crate::playback::testing::{FakeLoader, fake_deck, sent};
 
     fn preview() -> (Preview, Receiver<DeckCommand>) {
-        let (commands, deck) = channel();
+        let (link, deck) = fake_deck();
         let mut preview = Preview::new(Box::new(FakeLoader));
-        preview.attach(DeckLink {
-            commands,
-            format: FORMAT,
-        });
+        preview.attach(link);
         (preview, deck)
-    }
-
-    fn kinds(deck: &Receiver<DeckCommand>) -> Vec<&'static str> {
-        deck.try_iter()
-            .map(|c| match c {
-                DeckCommand::Play { .. } => "play",
-                DeckCommand::Pause => "pause",
-                DeckCommand::Resume => "resume",
-                DeckCommand::Seek(_) => "seek",
-                DeckCommand::Stop => "stop",
-                DeckCommand::Queue(_) => "queue",
-                DeckCommand::Fade { .. } => "fade",
-            })
-            .collect()
     }
 
     #[test]
@@ -202,17 +133,32 @@ mod tests {
         let (mut preview, deck) = preview();
         preview.play("/Music/a.mp3").unwrap();
         preview.pause();
-        preview.seek(90_000);
+        preview.seek(999_000);
         let view = preview.view().unwrap();
         assert!(view.paused);
         assert_eq!(
-            view.position_ms, 60_000,
+            view.position_ms, 180_000,
             "seeking past the end stops at the end"
         );
         preview.resume();
+        assert!(!preview.view().unwrap().paused);
         preview.stop();
         assert_eq!(preview.view(), None);
-        assert_eq!(kinds(&deck), ["play", "pause", "seek", "resume", "stop"]);
+        assert_eq!(
+            sent(&deck),
+            ["play 1", "pause", "seek 180000", "resume", "stop"]
+        );
+    }
+
+    #[test]
+    fn controls_do_nothing_when_nothing_is_previewing() {
+        let (mut preview, deck) = preview();
+        preview.pause();
+        preview.resume();
+        preview.seek(1000);
+        preview.stop();
+        assert!(sent(&deck).is_empty());
+        assert!(!preview.on_event(DeckEvent::Finished { token: 1 }));
     }
 
     #[test]
@@ -221,6 +167,7 @@ mod tests {
         preview.play("/Music/a.mp3").unwrap();
         assert!(preview.on_event(DeckEvent::Position { token: 1, ms: 400 }));
         assert_eq!(preview.view().unwrap().position_ms, 400);
+        assert!(!preview.on_event(DeckEvent::Started { token: 1 }));
         assert!(preview.on_event(DeckEvent::Finished { token: 1 }));
         assert_eq!(preview.view(), None);
     }
@@ -235,12 +182,29 @@ mod tests {
     }
 
     #[test]
+    fn a_new_output_stops_the_preview() {
+        let (mut preview, old) = preview();
+        preview.play("/Music/a.mp3").unwrap();
+        let (link, new) = fake_deck();
+        preview.attach(link);
+        assert_eq!(preview.view(), None);
+        assert_eq!(sent(&old), ["play 1", "stop"]);
+        assert!(sent(&new).is_empty());
+    }
+
+    #[test]
     fn explains_a_file_that_cannot_be_played() {
         let (mut preview, _deck) = preview();
         let err = preview.play("/Music/missing.mp3").unwrap_err();
         assert_eq!(
             err.to_string(),
             "can't play “missing.mp3”: the file is missing"
+        );
+        let mut unattached = Preview::new(Box::new(FakeLoader));
+        assert!(!unattached.has_deck());
+        assert_eq!(
+            unattached.play("/Music/a.mp3"),
+            Err(PlaybackError::NoOutput)
         );
     }
 }

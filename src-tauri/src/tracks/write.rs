@@ -296,7 +296,13 @@ mod tests {
     use std::path::PathBuf;
     use tempfile::TempDir;
 
-    const FORMATS: [&str; 4] = ["tagged.mp3", "tagged.flac", "tagged.m4a", "tagged.ogg"];
+    const FORMATS: [&str; 5] = [
+        "tagged.mp3",
+        "tagged.flac",
+        "tagged.m4a",
+        "tagged.ogg",
+        "tagged.aac",
+    ];
 
     /// A temp copy of a fixture: writing to the real fixtures would break other tests.
     fn copy_of(name: &str) -> (TempDir, PathBuf) {
@@ -389,7 +395,7 @@ mod tests {
             singer: vec![TagField::Custom("singer".into())],
             ..TagMapping::default()
         };
-        for name in ["tagged.mp3", "tagged.flac", "tagged.ogg"] {
+        for name in ["tagged.mp3", "tagged.flac", "tagged.ogg", "tagged.aac"] {
             // The fixtures already have SINGER (uppercase).
             let (_dir, path) = copy_of(name);
             write_fields(&path, &lower, &[set(Field::Singer, "Roberto Chanel")]).unwrap();
@@ -506,5 +512,81 @@ mod tests {
             write_fields(&dir.path().join("gone.mp3"), &TagMapping::default(), &[]).unwrap_err();
         assert!(matches!(err, WriteError::Io(_)), "{err}");
         assert!(err.to_string().contains("No such file"), "{err}");
+    }
+
+    #[test]
+    fn an_mp4_custom_field_is_replaced_keeping_its_spelling() {
+        let (_dir, path) = copy_of("tagged.m4a");
+        let custom = |name: &str| TagMapping {
+            singer: vec![TagField::Custom(name.into())],
+            ..TagMapping::default()
+        };
+        write_fields(&path, &custom("Singer"), &[set(Field::Singer, "Morán")]).unwrap();
+        write_fields(&path, &custom("SINGER"), &[set(Field::Singer, "Chanel")]).unwrap();
+
+        let file =
+            lofty::mp4::Mp4File::read_from(&mut File::open(&path).unwrap(), ParseOptions::new())
+                .unwrap();
+        let singers: Vec<String> = file
+            .ilst()
+            .unwrap()
+            .into_iter()
+            .filter_map(|atom| match atom.ident() {
+                AtomIdent::Freeform { name, .. } if name.eq_ignore_ascii_case("singer") => {
+                    Some(name.to_string())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(singers, ["Singer"], "one atom, spelled as it was");
+        assert_eq!(
+            read_track(&path, &custom("SINGER")).singer.as_deref(),
+            Some("Chanel")
+        );
+
+        write_fields(&path, &custom("singer"), &[remove(Field::Singer)]).unwrap();
+        assert_eq!(read_track(&path, &custom("Singer")).singer, None);
+    }
+
+    #[test]
+    fn a_wav_with_only_riff_info_keeps_its_tags() {
+        // The new ID3v2 tag starts from the RIFF INFO list, so nothing is lost.
+        let (_dir, path) = copy_of("riff.wav");
+        write_fields(
+            &path,
+            &TagMapping::default(),
+            &[set(Field::Singer, "Morán")],
+        )
+        .unwrap();
+        let track = read_track(&path, &TagMapping::default());
+        assert_eq!(track.title, "Recuerdo");
+        assert_eq!(track.orchestra.as_deref(), Some("Osvaldo Pugliese"));
+        assert_eq!(track.singer.as_deref(), Some("Morán"));
+    }
+
+    #[test]
+    fn a_field_the_mapping_has_no_place_for_is_refused_before_touching_the_file() {
+        let (_dir, path) = copy_of("tagged.mp3");
+        let before = std::fs::read(&path).unwrap();
+        let nowhere = TagMapping {
+            singer: vec![],
+            ..TagMapping::default()
+        };
+        let err = write_fields(&path, &nowhere, &[set(Field::Singer, "X")]).unwrap_err();
+        assert!(matches!(err, WriteError::Unmapped(Field::Singer)), "{err}");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn a_format_without_tag_support_is_refused_and_left_alone() {
+        let (_dir, path) = copy_of("untagged.aiff");
+        let before = std::fs::read(&path).unwrap();
+        let err =
+            write_fields(&path, &TagMapping::default(), &[set(Field::Singer, "X")]).unwrap_err();
+        assert!(
+            matches!(err, WriteError::UnsupportedFormat(FileType::Aiff)),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 }

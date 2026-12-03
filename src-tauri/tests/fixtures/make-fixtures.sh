@@ -33,10 +33,18 @@ make tagged.flac -c:a flac
 make tagged.m4a -c:a aac -b:a 16k
 # ffmpeg's built-in Vorbis encoder is experimental and needs stereo.
 make tagged.ogg -ac 2 -c:a vorbis -strict experimental
+# Raw AAC (ADTS) with an ID3v2 tag in front.
+make tagged.aac -c:a aac -b:a 16k -f adts -write_id3v2 1
+# A WAV whose only tags are a RIFF INFO list (no ID3v2).
+make riff.wav -c:a pcm_s16le -fflags +bitexact
 
 # No tags at all: the title must fall back to the file name.
 ffmpeg -y -loglevel error -f lavfi -i sine=frequency=440:duration=1:sample_rate=8000 \
   -ac 1 -map_metadata -1 -fflags +bitexact -c:a pcm_s16le untagged.wav
 
 # Not audio, but has an audio extension: tag reading must fail gracefully.
+# A format the app reads audio from but doesn't write tags to.
+ffmpeg -y -loglevel error -f lavfi -i sine=frequency=440:duration=0.2:sample_rate=8000 \
+  -ac 1 -map_metadata -1 -fflags +bitexact -c:a pcm_s16be untagged.aiff
+
 printf 'this is not audio' > corrupt.mp3

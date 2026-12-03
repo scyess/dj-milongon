@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { indexAfterMove, selectionAfter, type Selection } from "./selection";
+import { indexAfterMove, playStart, selectionAfter, type Selection } from "./selection";
 
 const track = (tanda: number, index: number): Selection => ({
   kind: "track",
@@ -85,5 +85,14 @@ describe("selectionAfter", () => {
   it("leaves the selection alone for edits that don't move anything", () => {
     expect(selectionAfter({ kind: "clearCortina", slot: 0 }, track(0, 0))).toEqual(track(0, 0));
     expect(selectionAfter({ kind: "moveTanda", from: 0, to: 1 }, null)).toBeNull();
+  });
+});
+
+describe("playStart", () => {
+  it("starts from the selected track, the selected tanda's first track, or the top", () => {
+    expect(playStart(track(1, 2))).toEqual({ kind: "track", tanda: 1, index: 2 });
+    expect(playStart(tanda(3))).toEqual({ kind: "track", tanda: 3, index: 0 });
+    expect(playStart({ kind: "cortina", slot: 1 })).toEqual({ kind: "track", tanda: 0, index: 0 });
+    expect(playStart(null)).toEqual({ kind: "track", tanda: 0, index: 0 });
   });
 });

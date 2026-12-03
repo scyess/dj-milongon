@@ -10,46 +10,21 @@
 //! should come next and re-queues if needed, so edits made during playback
 //! take effect.
 
-use std::collections::HashMap;
-use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use serde::Serialize;
-use thiserror::Error;
 use ts_rs::TS;
 
-use super::deck::{DeckCommand, DeckEvent, Format, Queued, Token};
+use super::control::{DeckDriver, file_name, millis};
+pub use super::control::{DeckLink, PlaybackError};
+use super::deck::{DeckCommand, DeckEvent, Queued, Token};
 use super::loader::Loader;
 use super::order::{Cursor, Entry, Gap, PlayPos, find, gap_between, play_order};
-use super::silence::Edges;
+use super::silence::{SilenceCache, SilenceMeter};
 use crate::milonga::model::Milonga;
-
-/// The fade time when the milonga doesn't set one. (An app setting in
-/// milestone 7.)
-pub const DEFAULT_FADE_MS: u32 = 3000;
 
 /// The silence after a manual fade, before the next tanda.
 pub const SILENCE_AFTER_FADE: Duration = Duration::from_secs(1);
-
-/// The deck this controller drives: where commands go, and its format.
-pub struct DeckLink {
-    pub commands: Sender<DeckCommand>,
-    pub format: Format,
-}
-
-#[derive(Debug, Error, PartialEq, Eq)]
-pub enum PlaybackError {
-    #[error("no audio output is available")]
-    NoOutput,
-    #[error("there's nothing to play there")]
-    NothingThere,
-    #[error("can't play “{name}”: {reason}")]
-    Load { name: String, reason: String },
-    #[error("only a cortina can be faded")]
-    NotACortina,
-    #[error("pause the music before changing the main output")]
-    Playing,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -100,8 +75,7 @@ struct Item {
 }
 
 pub struct Player {
-    loader: Box<dyn Loader>,
-    deck: Option<DeckLink>,
+    driver: DeckDriver,
     state: PlayState,
     current: Option<Item>,
     queued: Option<Item>,
@@ -116,27 +90,15 @@ pub struct Player {
     fading: bool,
     /// The milonga was replaced (New, Open): finish the current item, then stop.
     detached: bool,
-    next_token: Token,
     notice: Option<String>,
-    /// Each file's silence, measured once (for "Minimum gap").
-    silences: HashMap<String, Option<Edges>>,
-}
-
-fn millis(duration: Duration) -> u32 {
-    u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
-}
-
-fn file_name(path: &str) -> String {
-    std::path::Path::new(path)
-        .file_name()
-        .map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
+    /// Each file's silence (for "Minimum gap").
+    silences: SilenceCache,
 }
 
 impl Player {
-    pub fn new(loader: Box<dyn Loader>) -> Self {
+    pub fn new(loader: Box<dyn Loader>, silence: Box<dyn SilenceMeter>) -> Self {
         Self {
-            loader,
-            deck: None,
+            driver: DeckDriver::new(loader),
             state: PlayState::Stopped,
             current: None,
             queued: None,
@@ -145,21 +107,20 @@ impl Player {
             last: None,
             fading: false,
             detached: false,
-            next_token: 1,
             notice: None,
-            silences: HashMap::new(),
+            silences: SilenceCache::new(silence),
         }
     }
 
     pub fn has_deck(&self) -> bool {
-        self.deck.is_some()
+        self.driver.has_deck()
     }
 
     /// Connects to a (new) deck. Only while stopped: the old deck's audio is
     /// lost with it.
     pub fn attach(&mut self, deck: DeckLink) {
         self.stop();
-        self.deck = Some(deck);
+        self.driver.connect(deck);
     }
 
     pub fn state(&self) -> PlayState {
@@ -167,31 +128,22 @@ impl Player {
     }
 
     fn send(&self, command: DeckCommand) {
-        if let Some(deck) = &self.deck {
-            // The deck is gone only if its output was closed; nothing to do.
-            let _ = deck.commands.send(command);
-        }
+        self.driver.send(command);
     }
 
     fn token(&mut self) -> Token {
-        let token = self.next_token;
-        self.next_token += 1;
-        token
+        self.driver.token()
     }
 
     /// Starts playing at `at`, replacing whatever is playing.
     pub fn play_from(&mut self, milonga: &Milonga, at: PlayPos) -> Result<(), PlaybackError> {
-        let format = self.deck.as_ref().ok_or(PlaybackError::NoOutput)?.format;
+        if !self.driver.has_deck() {
+            return Err(PlaybackError::NoOutput);
+        }
         let order = play_order(milonga);
         let index = find(&order, at).ok_or(PlaybackError::NothingThere)?;
         let entry = order[index].clone();
-        let loaded =
-            self.loader
-                .load(&entry.path, format)
-                .map_err(|reason| PlaybackError::Load {
-                    name: file_name(&entry.path),
-                    reason,
-                })?;
+        let loaded = self.driver.load(&entry.path)?;
 
         let token = self.token();
         self.send(DeckCommand::Play {
@@ -248,9 +200,8 @@ impl Player {
             return Ok(());
         };
 
-        let format = deck.format;
-        self.deck = Some(deck);
-        match self.loader.load(&item.entry.path, format) {
+        self.driver.connect(deck);
+        match self.driver.load(&item.entry.path) {
             Ok(loaded) => {
                 item.token = self.token();
                 self.send(DeckCommand::Play {
@@ -266,11 +217,12 @@ impl Player {
                 self.superseded = None;
                 self.queue_next(milonga);
             }
-            Err(reason) => {
+            Err(err) => {
                 self.stop();
                 self.notice = Some(format!(
-                    "Couldn't continue “{}” on the new output: {reason}",
-                    file_name(&item.entry.path)
+                    "Couldn't continue “{}” on the new output: {}",
+                    file_name(&item.entry.path),
+                    err.reason()
                 ));
             }
         }
@@ -308,7 +260,7 @@ impl Player {
         }
         if !self.fading {
             self.send(DeckCommand::Fade {
-                over: Duration::from_millis(fade_ms(milonga).into()),
+                over: Duration::from_millis(milonga.effective_fade_ms().into()),
                 then_silence: SILENCE_AFTER_FADE,
             });
             self.fading = true;
@@ -383,9 +335,9 @@ impl Player {
         if self.state == PlayState::Stopped || self.detached {
             return;
         }
-        let Some(format) = self.deck.as_ref().map(|d| d.format) else {
+        if !self.driver.has_deck() {
             return;
-        };
+        }
         let (Some(cursor), Some(last)) = (&mut self.cursor, &self.last) else {
             return;
         };
@@ -405,7 +357,7 @@ impl Player {
             {
                 return; // Already queued.
             }
-            match self.loader.load(&candidate.path, format) {
+            match self.driver.load(&candidate.path) {
                 Ok(loaded) => {
                     let token = self.token();
                     // Measured before `send`, which borrows `self` for the call.
@@ -425,10 +377,11 @@ impl Player {
                     });
                     return;
                 }
-                Err(reason) => {
+                Err(err) => {
                     self.notice = Some(format!(
-                        "Skipped “{}”: {reason}",
-                        file_name(&candidate.path)
+                        "Skipped “{}”: {}",
+                        file_name(&candidate.path),
+                        err.reason()
                     ));
                     index += 1;
                 }
@@ -455,23 +408,16 @@ impl Player {
             Gap::Fixed(duration) => duration,
             Gap::AtLeast(minimum) => {
                 let trailing = self
-                    .silence(&before.path)
+                    .silences
+                    .edges(&before.path)
                     .map_or(Duration::ZERO, |e| e.trailing);
                 let leading = self
-                    .silence(&after.path)
+                    .silences
+                    .edges(&after.path)
                     .map_or(Duration::ZERO, |e| e.leading);
                 minimum.saturating_sub(trailing + leading)
             }
         }
-    }
-
-    fn silence(&mut self, path: &str) -> Option<Edges> {
-        if let Some(known) = self.silences.get(path) {
-            return *known;
-        }
-        let measured = self.loader.silence(path);
-        self.silences.insert(path.to_owned(), measured);
-        measured
     }
 
     pub fn view(&self, milonga: &Milonga) -> PlaybackView {
@@ -485,7 +431,7 @@ impl Player {
         PlaybackView {
             state: self.state,
             fading: self.fading,
-            fade_ms: fade_ms(milonga),
+            fade_ms: milonga.effective_fade_ms(),
             current: self.current.as_ref().map(now_playing),
             next: self.queued.as_ref().map(now_playing),
             notice: self.notice.clone(),
@@ -493,61 +439,23 @@ impl Player {
     }
 }
 
-pub fn fade_ms(milonga: &Milonga) -> u32 {
-    milonga.fade_ms().unwrap_or(DEFAULT_FADE_MS)
-}
-
 #[cfg(test)]
 mod tests {
-    use std::num::NonZero;
     use std::sync::mpsc::{Receiver, channel};
-
-    use rodio::buffer::SamplesBuffer;
 
     use super::*;
     use crate::milonga::model::{Tanda, TrackGap, TrackRef};
-    use crate::playback::loader::Loaded;
+    use crate::playback::testing::{FORMAT, FakeLoader, FakeSilence, fake_deck, sent};
 
-    const FORMAT: Format = Format {
-        channels: NonZero::new(1).unwrap(),
-        rate: NonZero::new(1000).unwrap(),
-    };
-
-    /// "Opens" any path, except those containing "missing". Every file has
-    /// 0.3 s of silence at the start and 0.5 s at the end.
-    struct FakeLoader;
-
-    impl Loader for FakeLoader {
-        fn silence(&self, _: &str) -> Option<Edges> {
-            Some(Edges {
-                leading: Duration::from_millis(300),
-                trailing: Duration::from_millis(500),
-            })
-        }
-
-        fn load(&self, path: &str, _: Format) -> Result<Loaded, String> {
-            if path.contains("missing") {
-                return Err("the file is missing".into());
-            }
-            Ok(Loaded {
-                audio: Box::new(SamplesBuffer::new(
-                    FORMAT.channels,
-                    FORMAT.rate,
-                    vec![0.5; 10],
-                )),
-                duration: Some(Duration::from_millis(180_000)),
-            })
-        }
+    fn new_player() -> Player {
+        Player::new(Box::new(FakeLoader), Box::new(FakeSilence))
     }
 
     /// A player on a fake deck, and the deck's end of the command channel.
     fn player() -> (Player, Receiver<DeckCommand>) {
-        let (commands, deck) = channel();
-        let mut player = Player::new(Box::new(FakeLoader));
-        player.attach(DeckLink {
-            commands,
-            format: FORMAT,
-        });
+        let (link, deck) = fake_deck();
+        let mut player = new_player();
+        player.attach(link);
         deck.try_iter().for_each(drop);
         (player, deck)
     }
@@ -563,30 +471,6 @@ mod tests {
             milonga.set_cortina(slot, Some((*path).to_owned()).filter(|p| !p.is_empty()));
         }
         milonga
-    }
-
-    /// The commands sent to the deck, in short form.
-    fn sent(deck: &Receiver<DeckCommand>) -> Vec<String> {
-        deck.try_iter()
-            .map(|command| match command {
-                DeckCommand::Play { token, .. } => format!("play {token}"),
-                DeckCommand::Queue(Some(q)) => {
-                    format!("queue {} gap {}", q.token, q.gap.as_millis())
-                }
-                DeckCommand::Queue(None) => "queue none".into(),
-                DeckCommand::Pause => "pause".into(),
-                DeckCommand::Resume => "resume".into(),
-                DeckCommand::Stop => "stop".into(),
-                DeckCommand::Seek(to) => format!("seek {}", to.as_millis()),
-                DeckCommand::Fade { over, then_silence } => {
-                    format!(
-                        "fade {} then {}",
-                        over.as_millis(),
-                        then_silence.as_millis()
-                    )
-                }
-            })
-            .collect()
     }
 
     fn track(tanda: u32, index: u32) -> PlayPos {
@@ -894,11 +778,61 @@ mod tests {
 
     #[test]
     fn needs_an_output() {
-        let mut player = Player::new(Box::new(FakeLoader));
+        let mut player = new_player();
         let m = milonga(&[&["a1"]], &[]);
         assert_eq!(
             player.play_from(&m, track(0, 0)),
             Err(PlaybackError::NoOutput)
+        );
+        assert!(!player.has_deck());
+    }
+
+    #[test]
+    fn a_stopped_player_simply_moves_to_a_new_output() {
+        let (mut player, old_deck) = player();
+        let m = milonga(&[&["a1"]], &[]);
+        let (link, new_deck) = fake_deck();
+        player.switch_deck(&m, link).unwrap();
+        assert_eq!(sent(&old_deck), ["stop"]);
+        player.play_from(&m, track(0, 0)).unwrap();
+        assert_eq!(sent(&new_deck), ["play 1"], "the new deck plays");
+    }
+
+    /// Opens files until told the disk is gone.
+    struct UnpluggableLoader(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl Loader for UnpluggableLoader {
+        fn load(
+            &self,
+            path: &str,
+            format: crate::playback::deck::Format,
+        ) -> Result<crate::playback::loader::Loaded, String> {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("the file is missing".into());
+            }
+            FakeLoader.load(path, format)
+        }
+    }
+
+    #[test]
+    fn a_paused_track_that_cannot_be_reopened_stops_with_a_notice() {
+        let unplugged = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut player = Player::new(
+            Box::new(UnpluggableLoader(unplugged.clone())),
+            Box::new(FakeSilence),
+        );
+        player.attach(fake_deck().0);
+        let m = milonga(&[&["/Music/a1.flac"]], &[]);
+        player.play_from(&m, track(0, 0)).unwrap();
+        player.pause();
+
+        unplugged.store(true, std::sync::atomic::Ordering::SeqCst);
+        player.switch_deck(&m, fake_deck().0).unwrap();
+        let view = player.view(&m);
+        assert_eq!(view.state, PlayState::Stopped);
+        assert_eq!(
+            view.notice.as_deref(),
+            Some("Couldn't continue “a1.flac” on the new output: the file is missing")
         );
     }
 }

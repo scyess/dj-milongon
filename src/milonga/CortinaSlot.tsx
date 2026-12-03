@@ -1,6 +1,6 @@
 import type { TrackView } from "../ipc/bindings/TrackView";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
-import { formatDuration } from "./format";
+import { formatDuration } from "../shared/duration";
 import { useMilongaStore } from "./milongaStore";
 import { samePos } from "../player/nowPlaying";
 import { PreviewButton } from "../player/PreviewButton";

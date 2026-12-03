@@ -114,6 +114,24 @@ describe("the side panel", () => {
     expect(edits(calls)[0]).toMatchObject({ overrides: { singer: null, year: 1946 } });
   });
 
+  it("edits and resets a title and a year", async () => {
+    const { user, calls } = await setup(milonga({ title: "Yumba", year: 1946 }));
+    const details = await selectTrack(user, "Yumba");
+
+    await user.clear(details.getByLabelText("Title"));
+    await user.type(details.getByLabelText("Title"), "La yumba (1946){Enter}");
+    await user.click(details.getByRole("button", { name: "Reset Year" }));
+    await user.click(details.getByRole("button", { name: "Reset Title" }));
+
+    await waitFor(() => expect(edits(calls)).toHaveLength(3));
+    const sent = edits(calls).map((e) => (e as { overrides: TrackOverrides }).overrides);
+    expect(sent).toEqual([
+      { title: "La yumba (1946)", year: 1946 },
+      { title: "Yumba", year: null },
+      { title: null, year: 1946 },
+    ]);
+  });
+
   it("puts the value back on Escape, without saving", async () => {
     const { user, calls } = await setup(milonga());
     const details = await selectTrack(user, "La yumba");
@@ -310,6 +328,22 @@ describe("removing", () => {
 
     await user.click(screen.getByRole("button", { name: "Remove cortina 1" }));
 
+    await waitFor(() => expect(edits(calls)).toEqual([{ kind: "clearCortina", slot: 0 }]));
+  });
+
+  it("removes the selected track with its panel button", async () => {
+    const { user, calls } = await setup(milonga());
+    const details = await selectTrack(user, "La yumba");
+    await user.click(details.getByRole("button", { name: "Remove from milonga" }));
+    await waitFor(() =>
+      expect(edits(calls)).toEqual([{ kind: "removeTrack", at: { tanda: 0, index: 1 } }]),
+    );
+  });
+
+  it("empties a selected cortina slot with its panel button", async () => {
+    const { user, calls } = await setup(milonga());
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    await user.click(within(panel()).getByRole("button", { name: "Empty this slot" }));
     await waitFor(() => expect(edits(calls)).toEqual([{ kind: "clearCortina", slot: 0 }]));
   });
 

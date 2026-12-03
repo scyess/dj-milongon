@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use dj_milongon_lib::milonga::session::{DropTarget, Session, SessionError};
+use dj_milongon_lib::session::{DropTarget, Session, SessionError};
 use dj_milongon_lib::tracks::read_dropped;
 use dj_milongon_lib::tracks::tags::TagMapping;
 use tempfile::TempDir;
@@ -134,7 +134,7 @@ fn opening_a_damaged_file_fails_without_panicking() {
 mod write_to_file {
     use super::*;
     use dj_milongon_lib::milonga::model::{TrackOverrides, YearOverride};
-    use dj_milongon_lib::milonga::session::{Edit, TrackPos};
+    use dj_milongon_lib::session::{Edit, TrackPos};
     use dj_milongon_lib::tracks::tags::read_track;
 
     const FIRST: TrackPos = TrackPos { tanda: 0, index: 0 };

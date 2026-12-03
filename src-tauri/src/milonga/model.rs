@@ -282,6 +282,10 @@ impl Tanda {
     }
 }
 
+/// How long "Fade cortina" takes unless the milonga says otherwise.
+/// (An app setting from milestone 7.)
+pub const DEFAULT_FADE_MS: u32 = 3000;
+
 impl Milonga {
     /// An empty milonga with a fade time override (`None` = app default).
     pub fn with_fade_ms(fade_ms: Option<u32>) -> Self {
@@ -311,8 +315,14 @@ impl Milonga {
         })
     }
 
+    /// The milonga's own fade time, if it overrides the default.
     pub fn fade_ms(&self) -> Option<u32> {
         self.fade_ms
+    }
+
+    /// The fade time to use: the milonga's own, or the default.
+    pub fn effective_fade_ms(&self) -> u32 {
+        self.fade_ms.unwrap_or(DEFAULT_FADE_MS)
     }
 
     pub fn set_fade_ms(&mut self, fade_ms: Option<u32>) {

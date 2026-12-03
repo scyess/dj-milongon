@@ -3,6 +3,7 @@ import { getAppVersion } from "./ipc/commands";
 import { onCloseRequested } from "./ipc/window";
 import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
+import { playStart } from "./milonga/selection";
 import { PlayerBar } from "./player/PlayerBar";
 import "./App.css";
 
@@ -28,6 +29,8 @@ function handleShortcut(event: KeyboardEvent) {
  */
 function App() {
   const [version, setVersion] = useState<string | null>(null);
+  const view = useMilongaStore((s) => s.view);
+  const selection = useMilongaStore((s) => s.selection);
 
   useEffect(() => {
     getAppVersion()
@@ -63,7 +66,7 @@ function App() {
       <main className="app-panes">
         <MilongaPane />
       </main>
-      <PlayerBar />
+      <PlayerBar view={view} startAt={playStart(selection)} />
     </div>
   );
 }
