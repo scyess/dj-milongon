@@ -76,6 +76,18 @@ export function selectionAfter(edit: Edit, selection: Selection, slots = 0): Sel
       return { kind: "track", at: { tanda: at.tanda, index } };
     }
 
+    case "moveTrackToNewTanda": {
+      // The new tanda goes after the last one; there was one more tanda than slots.
+      if (selection.kind !== "track") return selection;
+      const { from } = edit;
+      const at = selection.at;
+      if (at.tanda === from.tanda && at.index === from.index)
+        return { kind: "track", at: { tanda: slots + 1, index: 0 } };
+      if (at.tanda === from.tanda && at.index > from.index)
+        return { kind: "track", at: { tanda: at.tanda, index: at.index - 1 } };
+      return selection;
+    }
+
     case "removeTrack": {
       if (selection.kind !== "track" || selection.at.tanda !== edit.at.tanda) return selection;
       if (selection.at.index === edit.at.index) return null;

@@ -58,6 +58,16 @@ describe("selectionAfter", () => {
     expect(selectionAfter(across, tanda(1))).toEqual(tanda(1));
   });
 
+  it("follows a track moved to a new tanda, after the last one", () => {
+    const move = { kind: "moveTrackToNewTanda", from: { tanda: 0, index: 1 } } as const;
+    // Two slots before the edit: three tandas, so the new one is tanda 3.
+    expect(selectionAfter(move, track(0, 1), 2)).toEqual(track(3, 0));
+    expect(selectionAfter(move, track(0, 2), 2), "closes the gap").toEqual(track(0, 1));
+    expect(selectionAfter(move, track(0, 0), 2)).toEqual(track(0, 0));
+    expect(selectionAfter(move, track(1, 2), 2)).toEqual(track(1, 2));
+    expect(selectionAfter(move, tanda(0), 2)).toEqual(tanda(0));
+  });
+
   it("follows tandas when they move", () => {
     const move = { kind: "moveTanda", from: 0, to: 2 } as const;
     expect(selectionAfter(move, tanda(0))).toEqual(tanda(2));

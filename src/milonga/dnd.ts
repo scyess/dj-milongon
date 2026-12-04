@@ -1,3 +1,9 @@
+import {
+  closestCenter,
+  closestCorners,
+  pointerWithin,
+  type CollisionDetection,
+} from "@dnd-kit/core";
 import type { Edit } from "../ipc/bindings/Edit";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 
@@ -7,7 +13,8 @@ import type { MilongaView } from "../ipc/bindings/MilongaView";
  * dnd-kit identifies draggables and drop zones by id:
  * - `track:T:I` a track, by its position in the view when the drag started;
  * - `tracks:T`  the track area of tanda T (so you can drop into an empty tanda);
- * - `tanda:T`   a tanda, dragged by its handle.
+ * - `tanda:T`   a tanda, dragged by its handle;
+ * - `newTanda`  the zone below the last tanda: a track dropped there starts a new tanda.
  *
  * During a track drag, a "layout" (the track ids of each tanda, in display
  * order) is updated as the track crosses into other tandas, so the UI can
@@ -18,13 +25,16 @@ import type { MilongaView } from "../ipc/bindings/MilongaView";
 export type DragId =
   | { kind: "track"; tanda: number; index: number }
   | { kind: "tracks"; tanda: number }
-  | { kind: "tanda"; index: number };
+  | { kind: "tanda"; index: number }
+  | { kind: "newTanda" };
 
 export const trackId = (tanda: number, index: number) => `track:${tanda}:${index}`;
 export const tracksId = (tanda: number) => `tracks:${tanda}`;
 export const tandaId = (index: number) => `tanda:${index}`;
+export const NEW_TANDA_ID = "newTanda";
 
-export function parseId(id: string | number): DragId | null {
+export function parseId(id: string | number | null): DragId | null {
+  if (id === NEW_TANDA_ID) return { kind: "newTanda" };
   const [kind, a, b] = String(id).split(":");
   const n = Number(a);
   const m = Number(b);
@@ -34,6 +44,21 @@ export function parseId(id: string | number): DragId | null {
   if (kind === "tanda" && Number.isInteger(n)) return { kind, index: n };
   return null;
 }
+
+/**
+ * Only consider drop zones of the kind being dragged: tandas land among
+ * tandas; tracks among tracks and track areas, or in the new-tanda zone when
+ * the pointer is in it (otherwise the nearest track would always win).
+ */
+export const collision: CollisionDetection = (args) => {
+  const dragging = parseId(args.active.id)?.kind;
+  const only = (...kinds: string[]) =>
+    args.droppableContainers.filter((c) => kinds.includes(parseId(c.id)?.kind ?? ""));
+  if (dragging === "tanda") return closestCenter({ ...args, droppableContainers: only("tanda") });
+  const inNewTanda = pointerWithin({ ...args, droppableContainers: only("newTanda") });
+  if (inNewTanda.length > 0) return inNewTanda;
+  return closestCorners({ ...args, droppableContainers: only("track", "tracks") });
+};
 
 /** Track ids per tanda, in display order. */
 export type Layout = string[][];
@@ -97,11 +122,37 @@ export function trackMoveEdit(layout: Layout, activeId: string): Edit | null {
   };
 }
 
+/**
+ * At the drop: the layout to show until Rust's new view arrives (so the list
+ * doesn't jump back meanwhile), and the edit for Rust, or null if the track
+ * didn't move.
+ */
+export function trackDrop(
+  layout: Layout,
+  activeId: string,
+  overId: string | null,
+): { layout: Layout; edit: Edit | null } {
+  const original = parseId(activeId);
+  if (original?.kind !== "track") return { layout, edit: null };
+  if (parseId(overId)?.kind === "newTanda") {
+    // The new tanda appears with Rust's view; until then the track is just gone.
+    return {
+      layout: layout.map((ids) => ids.filter((id) => id !== activeId)),
+      edit: {
+        kind: "moveTrackToNewTanda",
+        from: { tanda: original.tanda, index: original.index },
+      },
+    };
+  }
+  const final = finishMove(layout, activeId, overId);
+  return { layout: final, edit: trackMoveEdit(final, activeId) };
+}
+
 /** The edit for a tanda dropped over another tanda, or null. */
 export function tandaMoveEdit(activeId: string, overId: string | null): Edit | null {
   const from = parseId(activeId);
   const over = overId === null ? null : parseId(overId);
-  if (from?.kind !== "tanda" || over === null) return null;
+  if (from?.kind !== "tanda" || over === null || over.kind === "newTanda") return null;
   const to = over.kind === "tanda" ? over.index : over.tanda;
   return from.index === to ? null : { kind: "moveTanda", from: from.index, to };
 }

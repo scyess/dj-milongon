@@ -1,14 +1,12 @@
 import { Fragment, useMemo, useState } from "react";
 import {
-  closestCenter,
-  closestCorners,
   DndContext,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
+  useDroppable,
   useSensor,
   useSensors,
-  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -21,15 +19,17 @@ import {
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TrackView } from "../ipc/bindings/TrackView";
 import { CortinaSlot } from "./CortinaSlot";
+import type { Edit } from "../ipc/bindings/Edit";
 import {
-  finishMove,
+  collision,
   layoutOf,
   moveAcross,
+  NEW_TANDA_ID,
   parseId,
   tandaId,
   tandaMoveEdit,
+  trackDrop,
   trackId,
-  trackMoveEdit,
   type Layout,
 } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
@@ -37,20 +37,6 @@ import { useMilongaStore } from "./milongaStore";
 import { TandaBlock } from "./TandaBlock";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
-
-/**
- * Only consider drop zones of the kind being dragged: tandas land among
- * tandas, tracks among tracks and track areas.
- */
-const collision: CollisionDetection = (args) => {
-  const dragging = parseId(args.active.id)?.kind;
-  const droppableContainers = args.droppableContainers.filter((container) => {
-    const kind = parseId(container.id)?.kind;
-    return dragging === "tanda" ? kind === "tanda" : kind === "track" || kind === "tracks";
-  });
-  const detect = dragging === "tanda" ? closestCenter : closestCorners;
-  return detect({ ...args, droppableContainers });
-};
 
 type Props = {
   view: MilongaView;
@@ -68,6 +54,8 @@ export function MilongaList({ view, hover }: Props) {
   /** Track ids per tanda while a track is being dragged; null otherwise. */
   const [layout, setLayout] = useState<Layout | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** The last drop changed something: no drop animation (it would fly back to where the item was). */
+  const [moved, setMoved] = useState(false);
 
   const sensors = useSensors(
     // A small distance before dragging starts, so a click still selects.
@@ -92,6 +80,7 @@ export function MilongaList({ view, hover }: Props) {
   };
 
   const onDragStart = ({ active }: DragStartEvent) => {
+    setMoved(false);
     setActiveId(String(active.id));
     if (parseId(active.id)?.kind === "track") setLayout(layoutOf(view));
   };
@@ -105,16 +94,23 @@ export function MilongaList({ view, hover }: Props) {
   const onDragEnd = async ({ active, over }: DragEndEvent) => {
     const id = String(active.id);
     const overId = over ? String(over.id) : null;
-    const change =
-      parseId(id)?.kind === "track"
-        ? trackMoveEdit(finishMove(layout ?? layoutOf(view), id, overId), id)
-        : tandaMoveEdit(id, overId);
-    if (change) {
-      // Keep the preview until Rust's new view arrives, so nothing jumps back.
-      setActiveId(null);
-      await edit(change);
+    let change: Edit | null;
+    if (parseId(id)?.kind === "track") {
+      const drop = trackDrop(layout ?? layoutOf(view), id, overId);
+      change = drop.edit;
+      // Show the track where it landed until Rust's new view arrives.
+      if (change) setLayout(drop.layout);
+    } else {
+      change = tandaMoveEdit(id, overId);
     }
-    reset();
+    if (!change) return reset();
+    setMoved(true);
+    setActiveId(null);
+    try {
+      await edit(change);
+    } finally {
+      reset();
+    }
   };
 
   const active = activeId ? parseId(activeId) : null;
@@ -149,19 +145,33 @@ export function MilongaList({ view, hover }: Props) {
             </Fragment>
           ))}
         </SortableContext>
-        <div
-          className={`new-tanda-zone${hover === NEW_TANDA ? " drop-hover" : ""}`}
-          {...{ [DROP_TARGET_ATTRIBUTE]: NEW_TANDA }}
-        >
-          Drop here to start a new tanda
-        </div>
+        <NewTandaZone hovered={hover === NEW_TANDA} armed={active?.kind === "track"} />
       </div>
-      <DragOverlay>
+      <DragOverlay dropAnimation={moved ? null : undefined}>
         {active?.kind === "track" && activeId && (
           <div className="drag-preview">{lookup(activeId)?.track.title}</div>
         )}
         {active?.kind === "tanda" && <div className="drag-preview">Tanda {active.index + 1}</div>}
       </DragOverlay>
     </DndContext>
+  );
+}
+
+/**
+ * "Drop here to start a new tanda": a target for files from Finder and for
+ * tracks dragged within the milonga. It fills the space below the last tanda,
+ * and shows its outline (`armed`) while a track is being dragged.
+ */
+function NewTandaZone({ hovered, armed }: { hovered: boolean; armed: boolean }) {
+  const { setNodeRef, isOver } = useDroppable({ id: NEW_TANDA_ID });
+  const classes = ["new-tanda-zone", armed && "armed", (hovered || isOver) && "drop-hover"];
+  return (
+    <div
+      ref={setNodeRef}
+      className={classes.filter(Boolean).join(" ")}
+      {...{ [DROP_TARGET_ATTRIBUTE]: NEW_TANDA }}
+    >
+      Drop here to start a new tanda
+    </div>
   );
 }

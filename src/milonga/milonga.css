@@ -77,8 +77,8 @@
   flex: 1 0 56px;
 }
 
-/* Drop zones only stand out while files are being dragged. */
-.milonga-pane:not(.dragging) .new-tanda-zone {
+/* Drop zones only stand out while files or tracks are being dragged. */
+.milonga-pane:not(.dragging) .new-tanda-zone:not(.armed) {
   border-color: transparent;
 }
 

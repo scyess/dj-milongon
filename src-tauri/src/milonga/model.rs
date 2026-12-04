@@ -442,6 +442,18 @@ impl Milonga {
         Ok(())
     }
 
+    /// Moves a track into a new tanda at the end of the milonga (with a new
+    /// cortina slot before it, as for any new tanda). The tanda it left stays,
+    /// even if now empty.
+    pub fn move_track_to_new_tanda(
+        &mut self,
+        (tanda, index): (usize, usize),
+    ) -> Result<(), EditError> {
+        let track = self.remove_track(tanda, index)?;
+        self.push_tanda(Tanda::new(vec![track]));
+        Ok(())
+    }
+
     /// Moves a tanda to position `to` among the tandas. Cortina slots belong
     /// to the gaps, so they stay where they are (the owner's choice).
     pub fn move_tanda(&mut self, from: usize, to: usize) -> Result<(), EditError> {
@@ -705,6 +717,23 @@ mod tests {
         assert_eq!(describe(&milonga), " |c1| a+x", "the emptied tanda stays");
         milonga.move_track((1, 1), (0, 99)).unwrap();
         assert_eq!(describe(&milonga), "x |c1| a", "past the end means last");
+    }
+
+    #[test]
+    fn moving_a_track_to_a_new_tanda() {
+        let mut milonga = layout(&["a", "b"], &["c1"]);
+        milonga.move_track_to_new_tanda((0, 0)).unwrap();
+        assert_eq!(
+            describe(&milonga),
+            " |c1| b || a",
+            "the emptied tanda stays; the new one comes after a new empty slot"
+        );
+        let before = milonga.clone();
+        assert_eq!(
+            milonga.move_track_to_new_tanda((0, 0)),
+            Err(EditError::NoSuchTrack { tanda: 0, index: 0 })
+        );
+        assert_eq!(milonga, before);
     }
 
     #[test]

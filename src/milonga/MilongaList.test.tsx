@@ -13,6 +13,7 @@ import { initialMilongaState, useMilongaStore } from "./milongaStore";
  */
 const dnd = vi.hoisted(() => ({
   props: null as null | Record<string, ((event: unknown) => unknown) | undefined>,
+  overlay: null as null | Record<string, unknown>,
 }));
 vi.mock("@dnd-kit/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@dnd-kit/core")>();
@@ -21,6 +22,10 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
     DndContext: (props: ComponentProps<typeof real.DndContext>) => {
       dnd.props = props as unknown as typeof dnd.props;
       return <real.DndContext {...props} />;
+    },
+    DragOverlay: (props: ComponentProps<typeof real.DragOverlay>) => {
+      dnd.overlay = props as Record<string, unknown>;
+      return <real.DragOverlay {...props} />;
     },
   };
 });
@@ -88,6 +93,42 @@ describe("MilongaList drag and drop", () => {
     const first = titlesIn(1).join(" | ");
     expect(first).toContain("Recuerdo");
     expect(first).toContain("La yumba");
+  });
+
+  it("shows a moved track in its new place while Rust applies the move, with no fly-back", async () => {
+    let finish = () => {};
+    edit.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    await fire("onDragStart", drag("track:0:1"));
+    expect(dnd.overlay?.dropAnimation).toBeUndefined();
+    // Rust hasn't answered yet: fire the drop without waiting for it.
+    let dropped: unknown;
+    await act(async () => {
+      dropped = dnd.props!.onDragEnd!(drag("track:0:1", "track:0:0"));
+    });
+    expect(titlesIn(1).join(" | ")).toMatch(/La yumba.*Recuerdo/);
+    expect(dnd.overlay?.dropAnimation, "no drop animation back to the old place").toBeNull();
+    await act(async () => {
+      finish();
+      await dropped;
+    });
+
+    // A drop that changes nothing animates back, and says so.
+    await fire("onDragStart", drag("track:0:1"));
+    await fire("onDragEnd", drag("track:0:1", "track:0:1"));
+    expect(dnd.overlay?.dropAnimation).toBeUndefined();
+  });
+
+  it("starts a new tanda when a track is dropped below the last tanda", async () => {
+    await fire("onDragStart", drag("track:0:0"));
+    const zone = screen.getByText("Drop here to start a new tanda");
+    expect(zone.className).toContain("armed");
+    await fire("onDragOver", drag("track:0:0", "newTanda"));
+    await fire("onDragEnd", drag("track:0:0", "newTanda"));
+    expect(edit).toHaveBeenCalledWith({
+      kind: "moveTrackToNewTanda",
+      from: { tanda: 0, index: 0 },
+    });
+    expect(zone.className).not.toContain("armed");
   });
 
   it("puts the preview back when the drag is cancelled", async () => {

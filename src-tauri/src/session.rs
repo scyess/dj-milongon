@@ -61,6 +61,11 @@ pub enum Edit {
         from: TrackPos,
         to: TrackPos,
     },
+    /// Starts a new tanda at the end with the track, like dropping a file on
+    /// "Drop here to start a new tanda". The tanda it left stays, even if empty.
+    MoveTrackToNewTanda {
+        from: TrackPos,
+    },
     /// Cortina slots stay where they are.
     MoveTanda {
         from: u32,
@@ -279,6 +284,7 @@ impl Session {
         let milonga = &mut self.milonga;
         match edit {
             Edit::MoveTrack { from, to } => milonga.move_track(from.get(), to.get())?,
+            Edit::MoveTrackToNewTanda { from } => milonga.move_track_to_new_tanda(from.get())?,
             Edit::MoveTanda { from, to } => milonga.move_tanda(from as usize, to as usize)?,
             Edit::RemoveTrack { at } => {
                 let (tanda, index) = at.get();
@@ -646,6 +652,21 @@ mod tests {
         session.apply(Edit::RemoveTrack { at: pos(0, 0) }).unwrap();
         session.apply(Edit::RemoveTanda { index: 1 }).unwrap();
         assert_eq!(titles(&session.view()), [vec!["A"]]);
+    }
+
+    #[test]
+    fn a_track_moved_to_a_new_tanda_starts_one_at_the_end() {
+        let mut session = two_tandas();
+        session
+            .apply(Edit::MoveTrackToNewTanda { from: pos(1, 0) })
+            .unwrap();
+        assert_eq!(titles(&session.view()), [vec!["A", "B"], vec![], vec!["C"]]);
+        assert_eq!(
+            session.view().cortinas.len(),
+            2,
+            "a slot before the new tanda"
+        );
+        assert!(session.view().dirty);
     }
 
     #[test]
