@@ -39,6 +39,7 @@
 //!   files have none, which means no gap.
 //! - 5: optional `display` (how the display window looks; see `look.rs`).
 //!   Older files have none, which means the default look.
+//! - 6: optional `display.imageFade`. Older files have none: no fade.
 //!
 //! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
 //! the list above, and converting the old version in [`from_text`].
@@ -53,7 +54,7 @@ use thiserror::Error;
 use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -151,10 +152,11 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let mut milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Versions 2 to 4 are subsets of 5 (a missing `trackGap` means none,
-        // a missing `display` the default look), apart from version 2's track
-        // `style` overrides, which serde skips as unknown fields.
-        2..=5 => parse::<File<Milonga>>(text)?.milonga,
+        // Versions 2 to 5 are subsets of 6 (a missing `trackGap` means none,
+        // a missing `display` the default look, a missing `imageFade` no
+        // fade), apart from version 2's track `style` overrides, which serde
+        // skips as unknown fields.
+        2..=6 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -267,7 +269,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 5\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 6\n"),
             "{text}"
         );
 
@@ -458,12 +460,26 @@ items:
 
         milonga.set_display(DisplayLook {
             image: Some("/Pictures/salon.jpg".into()),
+            image_fade: 40,
             font: "Cinzel".into(),
             ..DisplayLook::default()
         });
         let text = to_text(&milonga).unwrap();
         assert!(text.contains("image: /Pictures/salon.jpg"), "{text}");
+        assert!(text.contains("imageFade: 40"), "{text}");
         assert_eq!(from_text(&text).unwrap(), milonga);
+    }
+
+    #[test]
+    fn version_5_looks_load_with_no_image_fade() {
+        let v5 = "schemaVersion: 5
+display:
+  font: Cinzel
+items: []
+";
+        let milonga = from_text(v5).unwrap();
+        assert_eq!(milonga.display().font, "Cinzel");
+        assert_eq!(milonga.display().image_fade, 0);
     }
 
     #[test]
@@ -475,6 +491,14 @@ display:
 items: []
 ";
         assert!(from_text(text).unwrap().display().is_default());
+
+        for fade in ["101", "300", "-5", "40%", "40.5"] {
+            let text = format!(
+                "schemaVersion: 6\ndisplay:\n  font: Cinzel\n  imageFade: {fade}\nitems: []\n"
+            );
+            let milonga = from_text(&text).unwrap_or_else(|err| panic!("{fade}: {err}"));
+            assert!(milonga.display().is_default(), "{fade}");
+        }
     }
 
     #[test]

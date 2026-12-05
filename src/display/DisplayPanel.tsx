@@ -132,12 +132,27 @@ export function DisplayPanel({ look, milonga, onChange }: Props) {
             <p className="display-image-name" title={shown.image ?? undefined}>
               {shown.image ? fileName(shown.image) : "None"}
             </p>
+            {shown.image && (
+              <div className="display-fade">
+                <label htmlFor="field-display-fade">Image Fade</label>
+                <input
+                  id="field-display-fade"
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={shown.imageFade}
+                  onChange={(e) => change({ imageFade: Number(e.target.value) })}
+                />
+                <output htmlFor="field-display-fade">{shown.imageFade}%</output>
+              </div>
+            )}
             <div className="panel-actions">
               <button type="button" onClick={() => void chooseImage()}>
                 Choose image…
               </button>
               {shown.image && (
-                <button type="button" onClick={() => change({ image: null })}>
+                <button type="button" onClick={() => change({ image: null, imageFade: 0 })}>
                   Remove image
                 </button>
               )}
@@ -194,21 +209,24 @@ export function DisplayPanel({ look, milonga, onChange }: Props) {
 
 /**
  * A small picture of the display's background: the image fitted on its
- * color. `image` is the one Rust has saved: Rust lets windows load an image
+ * color, faded as on the display. `image` is the one Rust has saved: Rust lets windows load an image
  * only then, and a refused load isn't retried for the same URL.
  */
 function Preview({ look, image }: { look: DisplayLook; image: string | null }) {
-  const style: CSSProperties = {
-    backgroundColor: look.backgroundColor,
-    backgroundImage: image && look.image === image ? `url("${imageUrl(image)}")` : undefined,
+  const shown = image && look.image === image;
+  const layer: CSSProperties = {
+    backgroundImage: shown ? `url("${imageUrl(image)}")` : undefined,
+    opacity: (100 - look.imageFade) / 100,
   };
   return (
     <div
       className="display-image-preview"
       role="img"
       aria-label={look.image ? `Background: ${fileName(look.image)}` : "No background image"}
-      style={style}
-    />
+      style={{ backgroundColor: look.backgroundColor }}
+    >
+      <div className="display-image-preview-layer" style={layer} />
+    </div>
   );
 }
 

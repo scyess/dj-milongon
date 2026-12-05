@@ -34,8 +34,8 @@ export function quieter(color: string, amount: number): string {
 /**
  * The display's look as CSS custom properties on its root element (the
  * stylesheet uses them): the font, the text color with two quieter shades
- * (details, then played tracks), the highlight, the background color and
- * the image.
+ * (details, then played tracks), the highlight, the background color, and
+ * the image with how much of it shows (its fade).
  */
 export function lookStyle(look: DisplayLook, imageUrl: string | null): CSSProperties {
   return {
@@ -46,5 +46,6 @@ export function lookStyle(look: DisplayLook, imageUrl: string | null): CSSProper
     "--display-accent": look.highlightColor,
     "--display-bg": look.backgroundColor,
     "--display-image": imageUrl ? `url("${imageUrl}")` : "none",
+    "--display-image-opacity": String((100 - look.imageFade) / 100),
   } as CSSProperties;
 }

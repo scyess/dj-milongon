@@ -142,6 +142,7 @@ describe("the display window", () => {
     await act(() =>
       emit("display-look", {
         image: "/pictures/floor.jpg",
+        imageFade: 25,
         backgroundColor: "#ffffff",
         font: "Cinzel",
         textColor: "#000000",
@@ -153,6 +154,7 @@ describe("the display window", () => {
       "--display-text": "#000000",
       "--display-accent": "#ff0000",
       "--display-bg": "#ffffff",
+      "--display-image-opacity": "0.75",
     });
     expect(main.style.getPropertyValue("--display-image")).toBe(
       'url("asset://localhost/%2Fpictures%2Ffloor.jpg")',

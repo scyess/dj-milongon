@@ -35,6 +35,7 @@ body {
   --display-accent: #e8b65c;
   --display-bg: #0b0b0f;
   --display-image: none;
+  --display-image-opacity: 1;
 
   position: relative;
   height: 100%;
@@ -48,9 +49,24 @@ body {
   font-family: var(--display-font);
   /* Don't fake bold or italic in fonts that have no such face (Lobster). */
   font-synthesis: none;
-  /* The whole image, as large as fits; the background color around it. */
-  background: var(--display-bg) var(--display-image) center / contain no-repeat;
+  background: var(--display-bg);
+  /* Its own stacking context, so the image layer sits under all its content. */
+  isolation: isolate;
   cursor: none;
+}
+
+/*
+ * The whole image, as large as fits, on its own layer so it can fade into
+ * the background color without fading the text.
+ */
+.display::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--display-image) center / contain no-repeat;
+  opacity: var(--display-image-opacity);
+  pointer-events: none;
+  z-index: -1;
 }
 
 /* Out of full screen the DJ is moving the window around: show the pointer. */

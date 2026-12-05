@@ -6,6 +6,7 @@
 //! ```yaml
 //! display:
 //!   image: /Pictures/salon.jpg
+//!   imageFade: 40
 //!   backgroundColor: '#000000'
 //!   font: Cinzel
 //!   textColor: '#ffffff'
@@ -14,7 +15,7 @@
 
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
 
@@ -30,6 +31,10 @@ pub struct DisplayLook {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub image: Option<String>,
+    /// How far the image fades into the background color, in percent
+    /// (0: as it is, 100: gone), so it doesn't wash out the text.
+    #[serde(deserialize_with = "any_fade")]
+    pub image_fade: u8,
     /// The screen's color, around the image (or everywhere, without one),
     /// as `#rrggbb`.
     pub background_color: String,
@@ -46,12 +51,29 @@ impl Default for DisplayLook {
     fn default() -> Self {
         Self {
             image: None,
+            image_fade: 0,
             background_color: "#0b0b0f".to_owned(),
             font: "Lobster".to_owned(),
             text_color: "#f4f1ea".to_owned(),
             highlight_color: "#e8b65c".to_owned(),
         }
     }
+}
+
+/// Reads a fade that isn't a whole number from 0 to 255 (`-5`, `40%`, `300`
+/// in a hand-edited file) as 255, which [`DisplayLook::check`] refuses, so
+/// the file loads with the default look instead of failing to load.
+fn any_fade<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Fade {
+        Percent(u8),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Fade::deserialize(deserializer)? {
+        Fade::Percent(percent) => percent,
+        Fade::Other(_) => u8::MAX,
+    })
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -64,6 +86,8 @@ pub enum LookError {
     Image(String),
     #[error("the image “{0}” isn't there")]
     ImageNotFound(String),
+    #[error("the image fade is a percentage, not {0}")]
+    Fade(u8),
 }
 
 impl DisplayLook {
@@ -93,6 +117,9 @@ impl DisplayLook {
         }
         if self.font.trim().is_empty() {
             return Err(LookError::NoFont);
+        }
+        if self.image_fade > 100 {
+            return Err(LookError::Fade(self.image_fade));
         }
         if let Some(path) = &self.image {
             let file = Path::new(path);
@@ -136,6 +163,13 @@ mod tests {
             ..look.clone()
         };
         assert_eq!(font.checked(), Err(LookError::NoFont));
+
+        let fade = |image_fade| DisplayLook {
+            image_fade,
+            ..look.clone()
+        };
+        assert!(fade(100).checked().is_ok());
+        assert_eq!(fade(101).checked(), Err(LookError::Fade(101)));
 
         let image = |path: &str| DisplayLook {
             image: Some(path.to_owned()),

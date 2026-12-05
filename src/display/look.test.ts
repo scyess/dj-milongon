@@ -31,9 +31,11 @@ describe("the display's look", () => {
       "--display-accent": "#e8b65c",
       "--display-bg": "#0b0b0f",
       "--display-image": "none",
+      "--display-image-opacity": "1",
     });
-    expect(lookStyle(LOOK, "asset://x.jpg")).toMatchObject({
+    expect(lookStyle({ ...LOOK, imageFade: 70 }, "asset://x.jpg")).toMatchObject({
       "--display-image": 'url("asset://x.jpg")',
+      "--display-image-opacity": "0.3",
     });
   });
 });

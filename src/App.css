@@ -109,14 +109,34 @@ body {
   gap: 8px;
 }
 
-/* A 16:9 picture of the display's background. */
+/* A 16:9 picture of the display's background: the color, the image on it. */
 .display-image-preview {
   aspect-ratio: 16 / 9;
   border: 1px solid var(--border);
   border-radius: 4px;
+  overflow: hidden;
+}
+
+.display-image-preview-layer {
+  height: 100%;
   background-position: center;
   background-size: contain;
   background-repeat: no-repeat;
+}
+
+.display-fade {
+  display: grid;
+  grid-template-columns: auto 1fr 3.5em;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.display-fade output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .display-image-name {

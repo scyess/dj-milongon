@@ -215,13 +215,28 @@ describe("the display's look", () => {
     mockConvertFileSrc("macos");
     await user.click(button("Choose image…"));
     expect(await screen.findByText("salon.jpg")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Background: salon.jpg" }).style.backgroundImage).toBe(
+    const layer = () =>
+      screen.getByRole("img", { name: "Background: salon.jpg" }).firstElementChild as HTMLElement;
+    expect(layer().style.backgroundImage).toBe(
       'url("asset://localhost/%2FUsers%2Fdj%2FPictures%2Fsalon.jpg")',
     );
+    expect(layer()).toHaveStyle({ opacity: "1" });
+
+    // The fade slider appears with an image, and fades the preview too.
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Image Fade"), { target: { value: "40" } });
+    });
+    expect(screen.getByText("40%")).toBeInTheDocument();
+    expect(layer()).toHaveStyle({ opacity: "0.6" });
 
     await user.click(button("Remove image"));
     expect(screen.getByText("None")).toBeInTheDocument();
-    expect(saved().map((look) => look.image)).toEqual(["/Users/dj/Pictures/salon.jpg", null]);
+    expect(screen.queryByLabelText("Image Fade")).not.toBeInTheDocument();
+    expect(saved().map(({ image, imageFade }) => [image, imageFade])).toEqual([
+      ["/Users/dj/Pictures/salon.jpg", 0],
+      ["/Users/dj/Pictures/salon.jpg", 40],
+      [null, 0],
+    ]);
   });
 
   it("changes nothing if the image dialog is cancelled, and says why it failed", async () => {

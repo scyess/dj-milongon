@@ -9,6 +9,11 @@ export type DisplayLook = {
  */
 image?: string | null, 
 /**
+ * How far the image fades into the background color, in percent
+ * (0: as it is, 100: gone), so it doesn't wash out the text.
+ */
+imageFade: number, 
+/**
  * The screen's color, around the image (or everywhere, without one),
  * as `#rrggbb`.
  */

@@ -45,7 +45,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. Rust coverage needs `rustup
   - During a tanda: the tanda header, the tracks numbered in two columns with the playing one highlighted (its number becomes ▶), and the previous and next tandas' headers. A track's orchestra appears under it only if it differs from the tanda's.
   - During a cortina: the cortina's title and artist, and the next tanda's header.
   - Every header field (orchestra, singer, years, style, genre, in that order) shows only when the tanda has it.
-  - Its look (background color, an image fitted inside it, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display). The fonts are bundled, so they work offline.
+  - Its look (background color, an image fitted inside it and how far it fades into that color, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display). The fonts are bundled, so they work offline.
 - **Preview:** a second audio output (headphones), independent of the main output.
 - **No library:** tracks are dragged from Finder (files or folders) straight onto the milonga. There is no separate track library or index.
 - **Track references:** absolute file paths. Missing files are flagged and can't be played. Re-linking paths across machines is deferred.

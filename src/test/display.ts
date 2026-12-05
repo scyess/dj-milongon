@@ -13,6 +13,7 @@ export const SETUP: DisplaySetup = {
 
 /** A milonga's look before the DJ changes it (Rust's defaults). */
 export const LOOK: DisplayLook = {
+  imageFade: 0,
   backgroundColor: "#0b0b0f",
   font: "Lobster",
   textColor: "#f4f1ea",
