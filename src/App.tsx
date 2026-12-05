@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DisplayControl } from "./display/DisplayControl";
 import { getAppVersion } from "./ipc/commands";
 import { onCloseRequested } from "./ipc/window";
 import { MilongaPane } from "./milonga/MilongaPane";
@@ -62,6 +63,7 @@ function App() {
       <header className="app-header">
         <h1>DJ Milongón</h1>
         {version && <span className="app-version">v{version}</span>}
+        <DisplayControl />
       </header>
       <main className="app-panes">
         <MilongaPane />

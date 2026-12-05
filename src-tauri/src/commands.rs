@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize, Serializer};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 use ts_rs::TS;
 
+use crate::display::{DisplayFeed, DisplaySetup, DisplayView, Screen, screen_choice, screen_names};
 use crate::playback::device::SystemDevices;
 use crate::playback::loader::FileLoader;
 use crate::playback::order::PlayPos;
@@ -29,11 +30,17 @@ use crate::tracks::tags::TagMapping;
 pub const PLAYBACK_EVENT: &str = "playback";
 /// The event carrying an `Option<PreviewView>` whenever the preview changes.
 pub const PREVIEW_EVENT: &str = "preview";
+/// The event carrying a [`DisplayView`] to the display window when what it shows changes.
+pub const DISPLAY_EVENT: &str = "display";
+/// The event telling the main window whether the display window is open.
+pub const DISPLAY_OPEN_EVENT: &str = "display-open";
+/// The display window's label (Tauri's name for a window).
+pub const DISPLAY_WINDOW: &str = "display";
 
 /// App-wide state, registered with Tauri in `lib.rs` and looked up by commands.
 ///
 /// Locks are always taken in this order, so two threads can never wait on
-/// each other: session, player, preview, outputs, settings.
+/// each other: session, player, preview, outputs, settings, display.
 pub struct AppState {
     /// Hard-coded defaults until the settings UI (milestone 7).
     tag_mapping: TagMapping,
@@ -44,6 +51,7 @@ pub struct AppState {
     preview: Mutex<Preview>,
     outputs: Mutex<Outputs>,
     settings: Mutex<SettingsStore>,
+    display: Mutex<DisplayFeed>,
 }
 
 impl AppState {
@@ -58,6 +66,7 @@ impl AppState {
             preview: Mutex::new(Preview::new(Box::new(FileLoader))),
             outputs: Mutex::new(outputs),
             settings: Mutex::new(SettingsStore::default()),
+            display: Mutex::new(DisplayFeed::default()),
         };
         (state, events)
     }
@@ -92,6 +101,10 @@ impl AppState {
     fn settings(&self) -> Result<MutexGuard<'_, SettingsStore>, CommandError> {
         self.settings.lock().map_err(|_| CommandError::Poisoned)
     }
+
+    fn display(&self) -> Result<MutexGuard<'_, DisplayFeed>, CommandError> {
+        self.display.lock().map_err(|_| CommandError::Poisoned)
+    }
 }
 
 #[derive(Debug, Error)]
@@ -104,6 +117,8 @@ pub enum CommandError {
     Output(#[from] OutputError),
     #[error(transparent)]
     Device(#[from] DeviceError),
+    #[error("display window: {0}")]
+    Window(String),
     #[error("internal error: a lock was poisoned by an earlier crash")]
     Poisoned,
     #[error("internal error: background task failed: {0}")]
@@ -244,7 +259,26 @@ fn milonga_changed(
 ) -> Result<(), CommandError> {
     let mut player = state.player()?;
     player.refresh(session.milonga());
-    emit(app, PLAYBACK_EVENT, &player.view(session.milonga()));
+    let view = player.view(session.milonga());
+    emit(app, PLAYBACK_EVENT, &view);
+    follow_display(app, state, session, &view, true)
+}
+
+/// Moves the display along with playback. Building the milonga view is
+/// skipped while the same item plays, unless the milonga itself changed.
+fn follow_display(
+    app: &AppHandle,
+    state: &AppState,
+    session: &Session,
+    playback: &PlaybackView,
+    milonga_changed: bool,
+) -> Result<(), CommandError> {
+    let mut feed = state.display()?;
+    if (milonga_changed || feed.moves(playback))
+        && let Some(view) = feed.update(&session.view(), playback)
+    {
+        let _ = app.emit_to(DISPLAY_WINDOW, DISPLAY_EVENT, view);
+    }
     Ok(())
 }
 
@@ -272,15 +306,16 @@ pub fn run_event_loops(app: &AppHandle, events: DeckEvents) {
     std::thread::spawn(move || {
         for event in events.main {
             let state = main_app.state::<AppState>();
-            let view = (|| -> Result<Option<PlaybackView>, CommandError> {
+            let _ = (|| -> Result<(), CommandError> {
                 let session = state.session()?;
                 let mut player = state.player()?;
-                let changed = player.on_event(session.milonga(), event);
-                Ok(changed.then(|| player.view(session.milonga())))
+                if player.on_event(session.milonga(), event) {
+                    let view = player.view(session.milonga());
+                    emit(&main_app, PLAYBACK_EVENT, &view);
+                    follow_display(&main_app, state.inner(), &session, &view, false)?;
+                }
+                Ok(())
             })();
-            if let Ok(Some(view)) = view {
-                emit(&main_app, PLAYBACK_EVENT, &view);
-            }
         }
     });
 
@@ -310,12 +345,15 @@ pub async fn playback_view(app: AppHandle) -> Result<PlaybackView, CommandError>
 /// Plays the milonga from a track or cortina, replacing whatever is playing.
 #[tauri::command]
 pub async fn playback_play_from(app: AppHandle, at: PlayPos) -> Result<PlaybackView, CommandError> {
+    let handle = app.clone();
     blocking(app, move |state| {
         let session = state.session()?;
         let mut player = state.player()?;
         state.outputs()?.ensure_main(&mut player)?;
         player.play_from(session.milonga(), at)?;
-        Ok(player.view(session.milonga()))
+        let view = player.view(session.milonga());
+        follow_display(&handle, state, &session, &view, false)?;
+        Ok(view)
     })
     .await
 }
@@ -348,6 +386,7 @@ pub async fn playback_transport(
     app: AppHandle,
     action: Transport,
 ) -> Result<PlaybackView, CommandError> {
+    let handle = app.clone();
     blocking(app, move |state| {
         let session = state.session()?;
         let mut player = state.player()?;
@@ -356,7 +395,9 @@ pub async fn playback_transport(
             Transport::Resume => player.resume(),
             Transport::FadeCortina => player.fade(session.milonga())?,
         }
-        Ok(player.view(session.milonga()))
+        let view = player.view(session.milonga());
+        follow_display(&handle, state, &session, &view, false)?;
+        Ok(view)
     })
     .await
 }
@@ -448,6 +489,130 @@ pub async fn audio_set_device(
         Ok(outputs.view())
     })
     .await
+}
+
+/// What the display window shows now (it asks once when it opens, then
+/// follows the `display` event).
+#[tauri::command]
+pub async fn display_view(app: AppHandle) -> Result<DisplayView, CommandError> {
+    blocking(app, |state| Ok(state.display()?.shown())).await
+}
+
+/// The connected monitors, which one to offer, and whether the display is open.
+#[tauri::command]
+pub async fn display_setup(app: AppHandle) -> Result<DisplaySetup, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| display_setup_of(&handle, state)).await
+}
+
+fn display_setup_of(app: &AppHandle, state: &AppState) -> Result<DisplaySetup, CommandError> {
+    let screens = screens(app)?;
+    let remembered = state.settings()?.get().display_screen.clone();
+    Ok(DisplaySetup {
+        choice: screen_choice(&screens, remembered.as_deref()),
+        screens,
+        open: app.get_webview_window(DISPLAY_WINDOW).is_some(),
+    })
+}
+
+fn window_error(err: tauri::Error) -> CommandError {
+    CommandError::Window(err.to_string())
+}
+
+/// The connected monitors, each with a name that picks it out alone.
+fn named_monitors(app: &AppHandle) -> Result<Vec<(String, tauri::Monitor)>, CommandError> {
+    let monitors = app.available_monitors().map_err(window_error)?;
+    let names: Vec<Option<String>> = monitors.iter().map(|m| m.name().cloned()).collect();
+    Ok(screen_names(&names).into_iter().zip(monitors).collect())
+}
+
+fn screens(app: &AppHandle) -> Result<Vec<Screen>, CommandError> {
+    // Monitors are told apart by position: names can be shared or missing.
+    let main = app
+        .get_webview_window("main")
+        .and_then(|window| window.current_monitor().ok().flatten())
+        .map(|monitor| *monitor.position());
+    Ok(named_monitors(app)?
+        .into_iter()
+        .map(|(name, monitor)| {
+            let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+            Screen {
+                main: main == Some(*monitor.position()),
+                name,
+                width: size.width.round() as u32,
+                height: size.height.round() as u32,
+            }
+        })
+        .collect())
+}
+
+/// Opens the display window: full screen on the monitor named `screen`, or
+/// in an ordinary window if `None`. It doesn't take the keyboard focus, so
+/// the DJ's shortcuts keep working. If it's already open, nothing changes.
+#[tauri::command]
+pub async fn display_open(
+    app: AppHandle,
+    screen: Option<String>,
+) -> Result<DisplaySetup, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        if handle.get_webview_window(DISPLAY_WINDOW).is_none() {
+            open_display_window(&handle, screen.as_deref())?;
+            let saved = state
+                .settings()?
+                .update(|settings| settings.display_screen = screen);
+            if let Err(err) = saved {
+                eprintln!("could not save the display monitor: {err}");
+            }
+            let _ = handle.emit(DISPLAY_OPEN_EVENT, true);
+        }
+        display_setup_of(&handle, state)
+    })
+    .await
+}
+
+fn open_display_window(app: &AppHandle, screen: Option<&str>) -> Result<(), CommandError> {
+    let monitor = screen
+        .map(|name| {
+            named_monitors(app)?
+                .into_iter()
+                .find(|(other, _)| other == name)
+                .map(|(_, monitor)| monitor)
+                .ok_or_else(|| CommandError::Window(format!("{name} is not connected")))
+        })
+        .transpose()?;
+    let mut builder =
+        WebviewWindowBuilder::new(app, DISPLAY_WINDOW, WebviewUrl::App("display.html".into()))
+            .title("DJ Milongón display")
+            .focused(false);
+    builder = match &monitor {
+        Some(monitor) => {
+            let scale = monitor.scale_factor();
+            let position = monitor.position().to_logical::<f64>(scale);
+            let size = monitor.size().to_logical::<f64>(scale);
+            builder
+                .position(position.x, position.y)
+                .inner_size(size.width, size.height)
+        }
+        None => builder.inner_size(960.0, 540.0),
+    };
+    let window = builder.build().map_err(window_error)?;
+    if monitor.is_some()
+        && let Err(err) = window.set_fullscreen(true)
+    {
+        // The window is open all the same: the DJ can still make it full screen.
+        eprintln!("could not make the display full screen: {err}");
+    }
+    Ok(())
+}
+
+/// Closes the display window, if it's open.
+#[tauri::command]
+pub async fn display_close(app: AppHandle) -> Result<(), CommandError> {
+    if let Some(window) = app.get_webview_window(DISPLAY_WINDOW) {
+        window.destroy().map_err(window_error)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

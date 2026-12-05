@@ -7,6 +7,7 @@ import type { PlaybackView } from "../ipc/bindings/PlaybackView";
 import type { PreviewView } from "../ipc/bindings/PreviewView";
 import { initialMilongaState, useMilongaStore } from "../milonga/milongaStore";
 import { fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
+import { displayHandlers } from "../test/display";
 import { DEVICES, makePlayback, nowPlaying, playerHandlers } from "../test/player";
 import { initialPlayerState, usePlayerStore } from "./playerStore";
 
@@ -33,6 +34,7 @@ async function setup(handlers: Handlers = {}) {
     app_version: () => "0.0.0",
     milonga_view: () => view,
     ...playerHandlers(),
+    ...displayHandlers(),
     ...handlers,
   });
   render(<App />);

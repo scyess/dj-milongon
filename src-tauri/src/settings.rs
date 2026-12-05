@@ -1,6 +1,6 @@
 //! App settings that persist between launches, in `settings.json` in the
-//! app's config folder. For now only the audio devices; milestone 7 adds the
-//! rest (cortina folder, default fade time, tag mapping).
+//! app's config folder. For now the audio devices and the display monitor;
+//! milestone 7 adds the rest (cortina folder, default fade time, tag mapping).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,10 @@ pub struct Settings {
     pub main_device: Option<String>,
     #[serde(default)]
     pub preview_device: Option<String>,
+    /// The monitor the display window last went full screen on, by name
+    /// (`None`: it was last opened in a window, or never).
+    #[serde(default)]
+    pub display_screen: Option<String>,
 }
 
 impl Settings {
@@ -86,9 +90,17 @@ mod tests {
         let settings = Settings {
             main_device: Some("coreaudio:speakers".into()),
             preview_device: None,
+            display_screen: Some("Projector".into()),
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
+
+        fs::write(&path, r#"{"mainDevice": "x"}"#).unwrap();
+        assert_eq!(
+            Settings::load(&path).display_screen,
+            None,
+            "a file from before the display window still loads"
+        );
 
         fs::write(&path, "not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default(), "unreadable");

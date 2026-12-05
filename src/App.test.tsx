@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { initialMilongaState, useMilongaStore } from "./milonga/milongaStore";
 import { fakeBackend, makeTanda, makeView } from "./test/milonga";
+import { displayHandlers } from "./test/display";
 import { playerHandlers } from "./test/player";
 
 // Native drag and drop and window events need a real Tauri window.
@@ -33,6 +34,7 @@ describe("App", () => {
   it("shows the milonga, ready for tracks", async () => {
     fakeBackend({
       ...playerHandlers(),
+      ...displayHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => makeView(),
     });
@@ -44,6 +46,7 @@ describe("App", () => {
   it("shows the version reported by the Rust core", async () => {
     fakeBackend({
       ...playerHandlers(),
+      ...displayHandlers(),
       app_version: () => "1.2.3",
       milonga_view: () => makeView(),
     });
@@ -55,6 +58,7 @@ describe("App", () => {
     const user = userEvent.setup();
     const calls = fakeBackend({
       ...playerHandlers(),
+      ...displayHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => ({ ...saturday, dirty: true }),
       milonga_save: () => saturday,
@@ -70,6 +74,7 @@ describe("App", () => {
   it("lets the window close freely when nothing is unsaved", async () => {
     fakeBackend({
       ...playerHandlers(),
+      ...displayHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => saturday,
     });
@@ -82,6 +87,7 @@ describe("App", () => {
   it("asks before closing with unsaved changes", async () => {
     const calls = fakeBackend({
       ...playerHandlers(),
+      ...displayHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => ({ ...saturday, dirty: true }),
       "plugin:dialog|message": () => "Cancel",

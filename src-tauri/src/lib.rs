@@ -1,8 +1,9 @@
 //! DJ Milongón core. Tauri commands (in `commands`) stay thin; domain logic
-//! lives in modules (tracks, milonga, metadata, playback, display) added per
-//! milestone.
+//! lives in the other modules (tracks, milonga, metadata, session, playback,
+//! display, settings).
 
 pub mod commands;
+pub mod display;
 pub mod metadata;
 pub mod milonga;
 pub mod playback;
@@ -11,7 +12,7 @@ pub mod settings;
 pub mod tracks;
 
 use commands::AppState;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tracks::tags::TagMapping;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -48,7 +49,22 @@ pub fn run() {
             commands::preview_control,
             commands::audio_devices,
             commands::audio_set_device,
+            commands::display_view,
+            commands::display_setup,
+            commands::display_open,
+            commands::display_close,
         ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                let app = window.app_handle();
+                if window.label() == commands::DISPLAY_WINDOW {
+                    let _ = app.emit_to("main", commands::DISPLAY_OPEN_EVENT, false);
+                } else if let Some(display) = app.get_webview_window(commands::DISPLAY_WINDOW) {
+                    // The main window closed: the display goes with it, so the app quits.
+                    let _ = display.destroy();
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

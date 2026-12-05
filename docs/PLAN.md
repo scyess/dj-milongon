@@ -130,7 +130,12 @@ Key design points:
    - Milonga settings (side panel with nothing selected): gap between tracks, and the cortina fade time (default 3 s until app settings exist). File schema 4 adds `trackGap`.
    - Minimum gap measures each file's silence once (first and last 10 s; RMS below −50 dBFS in 20 ms windows) and adds only what's missing. Surface noise louder than that counts as sound, so such tracks get the whole gap: a safe default to tune with real collections.
 6. **Display window:** pick a monitor, show live tanda info.
+   - What it shows (owner's call, 2026-12-04): during a tanda, its header, its tracks with the playing one highlighted (played ones dimmed; a track's orchestra only if it differs from the tanda's), and one line each for the previous and next tandas. During a cortina, its title and artist, and the next tanda's header. Each header field shows only when the tanda has it (years included). Empty tandas are skipped when looking for the previous or next one. Stopped: a blank screen.
+   - Between two items (a gap, the second of silence after a fade) it keeps showing what was playing; pausing keeps it too.
+   - Opening (default, open to change): a "Display on" list and an Open/Close display button in the main window's header. The list has the connected monitors (refreshed when it's opened) and "In a window". It offers the monitor used last if it's connected, else one the main window isn't on. The display doesn't take the keyboard focus. Closing the main window closes the display too.
+   - Built: `display.rs` (pure: `display_view` and `DisplayFeed`, which skips rebuilding the view on position ticks), commands `display_view`, `display_setup`, `display_open`, `display_close`, the `display` event (sent only to the display window) and `display-open`. The page is a second Vite entry (`display.html` → `src/display/`), always dark, with text sized from the window. Its capability (`capabilities/display.json`) allows only core permissions.
 7. **Settings and polish:** cortina folder, default fade time, tag mapping. Then the Windows build.
+   - Restrict app commands per window (an `AppManifest` in `build.rs`), so the display window can call only the display commands it needs.
    - On Windows, check that drop targets highlight under the cursor. Tauri passes the platform's drag position through unconverted: Windows reports physical pixels (divided by the scale factor), macOS points (see the decision log). See `toCssPixels` in `src/ipc/fileDrop.ts`.
 
 ## Claude Code agents (`<project>/.claude/agents/`)
@@ -197,4 +202,5 @@ Also set up:
   - **Less duplication:** both controllers own a `DeckDriver` (`playback/control.rs`) for their deck link, item numbers and file loading. Silence measuring is its own trait (`SilenceMeter`) with a cache, instead of a second method on `Loader`.
   - **Smaller files:** the side panel is split into one file per panel (`src/milonga/panel/`).
   - **Dependencies:** removed the unused opener plugin (Rust, npm and its permission). The duplicate crate versions all come from Tauri and symphonia; Cargo links them side by side, so they cost size, not conflicts. The pre-1.0 crates (rodio, lofty, serde-saphyr) are each used in only a few files, which limits the work an upgrade can cause.
+- **Display window (milestone 6, owner's call, 2026-12-04):** besides the current tanda, the display shows the previous and next tandas, and during a cortina its title and artist with the next tanda. Fields show only when the tanda has them. The display is computed in Rust (`display.rs`) and sent only when it changes, not with every position tick.
 - **Git:** work on `main` during the early phase. Ask the owner before introducing feature branches.

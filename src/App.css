@@ -59,6 +59,17 @@ body {
   color: var(--muted);
 }
 
+.display-control {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.display-control-error {
+  color: var(--error);
+}
+
 .app-panes {
   flex: 1;
   display: grid;

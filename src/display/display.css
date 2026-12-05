@@ -1,0 +1,129 @@
+/*
+ * The display window: read from across a dance floor, often on a projector.
+ * Always dark (a bright screen in a dim room dazzles), and sized from the
+ * window so it fills any screen.
+ */
+:root {
+  --display-bg: #0b0b0f;
+  --display-text: #f4f1ea;
+  --display-muted: #a29e96;
+  --display-dim: #6c6963;
+  --display-accent: #e8b65c;
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--display-bg);
+  color: var(--display-text);
+  cursor: none;
+  overflow: hidden;
+}
+
+.display {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4vmin;
+  padding: 5vmin 7vmin;
+  text-align: center;
+}
+
+.display-tanda {
+  justify-content: space-between;
+}
+
+.display-label {
+  color: var(--display-accent);
+  font-size: 2.6vmin;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.display-header h1,
+.display-header p,
+.display-now h1,
+.display-now p {
+  margin: 0;
+}
+
+.display-orchestra,
+.display-cortina-title {
+  font-size: 9vmin;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.display-singer {
+  font-size: 5.5vmin;
+  margin-top: 1vmin;
+}
+
+.display-details {
+  color: var(--display-muted);
+  font-size: 4vmin;
+  margin-top: 1.5vmin;
+}
+
+.display-tracks {
+  list-style: none;
+  margin: 5vmin 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.4vmin;
+  font-size: 4.2vmin;
+}
+
+.display-tracks li.played {
+  color: var(--display-dim);
+}
+
+.display-tracks li.current {
+  color: var(--display-accent);
+  font-weight: 700;
+}
+
+.display-tracks li.current::before {
+  content: "▶ ";
+}
+
+.display-track-orchestra {
+  color: var(--display-muted);
+  font-size: 0.75em;
+  font-weight: 400;
+  margin-left: 0.8em;
+}
+
+.display-around {
+  min-height: 3.5vmin;
+  color: var(--display-muted);
+  font-size: 3vmin;
+}
+
+.display-around .display-label {
+  font-size: 2.2vmin;
+  margin-right: 0.6em;
+}
+
+.display-coming {
+  border-top: 1px solid var(--display-dim);
+  padding-top: 4vmin;
+}
+
+.display-coming .display-label {
+  margin-bottom: 2vmin;
+}
