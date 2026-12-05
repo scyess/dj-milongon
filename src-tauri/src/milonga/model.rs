@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
 
+use super::look::DisplayLook;
+
 /// An edit that refers to something that isn't there. The UI only sends
 /// positions it got from the current view, so this means it's out of date.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -40,6 +42,9 @@ pub struct Milonga {
     /// Silence between the tracks of a tanda.
     #[serde(default, skip_serializing_if = "TrackGap::is_none")]
     track_gap: TrackGap,
+    /// How the display window looks for this milonga.
+    #[serde(default, skip_serializing_if = "DisplayLook::is_default")]
+    display: DisplayLook,
     #[serde(default)]
     items: Vec<Item>,
 }
@@ -335,6 +340,14 @@ impl Milonga {
 
     pub fn set_track_gap(&mut self, gap: TrackGap) {
         self.track_gap = gap;
+    }
+
+    pub fn display(&self) -> &DisplayLook {
+        &self.display
+    }
+
+    pub fn set_display(&mut self, look: DisplayLook) {
+        self.display = look;
     }
 
     /// Appends a tanda, with an empty cortina slot before it if it isn't the first.

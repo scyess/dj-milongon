@@ -1,0 +1,239 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { DisplayLook } from "../ipc/bindings/DisplayLook";
+import { LOOK, SETUP } from "../test/display";
+import { fakeBackend } from "../test/milonga";
+import { DisplayPanel } from "./DisplayPanel";
+
+type Handlers = Parameters<typeof fakeBackend>[0];
+
+/**
+ * Renders the section the way App does: `onChange` stands in for the
+ * milonga store's edit, which Rust answers with the new look.
+ */
+async function setup(handlers: Handlers = {}, look: DisplayLook | null = LOOK) {
+  const user = userEvent.setup();
+  const calls = fakeBackend({
+    display_setup: () => SETUP,
+    display_open: ({ screen }) => ({ ...SETUP, choice: screen, open: true }),
+    display_close: () => null,
+    ...handlers,
+  });
+  const onChange = vi.fn<(look: DisplayLook, milonga: number) => Promise<void>>(async (next) => {
+    view.rerender(<DisplayPanel look={next} milonga={1} onChange={onChange} />);
+  });
+  const view = render(<DisplayPanel look={look} milonga={1} onChange={onChange} />);
+  const select = await screen.findByLabelText("Display on");
+  await screen.findByRole("option", { name: "Projector (1920×1080)" });
+  const saved = () => onChange.mock.calls.map(([next]) => next);
+  return { user, calls, select, onChange, saved, rerender: view.rerender };
+}
+
+const button = (name: string) => screen.getByRole("button", { name });
+const sent = (calls: Awaited<ReturnType<typeof setup>>["calls"], cmd: string) =>
+  calls.filter((c) => c.cmd === cmd).map((c) => c.args);
+
+describe("opening the display", () => {
+  it("lists the monitors, offers the projector, and opens the display there", async () => {
+    const { user, calls, select } = await setup();
+    expect(
+      screen.getByRole("option", { name: "Built-in Retina Display (1512×982), this screen" }),
+    ).toBeInTheDocument();
+    expect(select).toHaveValue("Projector");
+
+    await user.click(button("Open display"));
+    expect(sent(calls, "display_open")).toEqual([{ screen: "Projector" }]);
+    expect(button("Close display")).toBeInTheDocument();
+    expect(select).toBeDisabled();
+
+    await user.click(button("Close display"));
+    expect(sent(calls, "display_close")).toHaveLength(1);
+    expect(button("Open display")).toBeInTheDocument();
+  });
+
+  it("can open the display in a window", async () => {
+    const { user, calls, select } = await setup();
+    await user.selectOptions(select, "In a window");
+    await user.click(button("Open display"));
+    expect(sent(calls, "display_open")).toEqual([{ screen: null }]);
+  });
+
+  it("follows the display window being closed directly", async () => {
+    await setup({ display_setup: () => ({ ...SETUP, open: true }) });
+    expect(button("Close display")).toBeInTheDocument();
+    await act(() => emit("display-open", false));
+    expect(button("Open display")).toBeInTheDocument();
+  });
+
+  it("refreshes the monitors when the list is opened, keeping the choice while it's there", async () => {
+    let screens = SETUP.screens;
+    const { user, select } = await setup({
+      display_setup: () => ({ ...SETUP, screens, choice: null }),
+    });
+    await user.selectOptions(select, "Built-in Retina Display");
+
+    select.blur();
+    screens = [...SETUP.screens, { name: "TV", width: 3840, height: 2160, main: false }];
+    await act(async () => select.focus());
+    expect(await screen.findByRole("option", { name: "TV (3840×2160)" })).toBeInTheDocument();
+    expect(select).toHaveValue("Built-in Retina Display");
+
+    // The chosen monitor is unplugged: back to what Rust offers.
+    select.blur();
+    screens = [SETUP.screens[1]];
+    await act(async () => select.focus());
+    expect(select).toHaveValue("");
+  });
+
+  it("shows why the display couldn't open", async () => {
+    const { user } = await setup({
+      display_open: () => {
+        throw new Error("Projector is not connected");
+      },
+    });
+    await user.click(button("Open display"));
+    expect(await screen.findByRole("status")).toHaveTextContent("Projector is not connected");
+  });
+
+  it("shows why the monitors couldn't be listed", async () => {
+    fakeBackend({
+      display_setup: () => {
+        throw new Error("no monitors");
+      },
+    });
+    render(<DisplayPanel look={null} milonga={1} onChange={async () => {}} />);
+    expect(await screen.findByRole("status")).toHaveTextContent("no monitors");
+    expect(button("Open display")).toBeDisabled();
+    expect(screen.queryByLabelText("Font")).not.toBeInTheDocument();
+  });
+});
+
+describe("the display's look", () => {
+  it("shows the milonga's look", async () => {
+    await setup();
+    expect(screen.getByRole("img", { name: "No background image" })).toHaveStyle({
+      backgroundColor: "#0b0b0f",
+    });
+    expect(screen.getByText("None")).toBeInTheDocument();
+    expect(screen.getByLabelText("Font")).toHaveValue("Lobster");
+    expect(screen.getByLabelText("Background Color")).toHaveValue("#0b0b0f");
+    expect(screen.getByLabelText("Main Text Color")).toHaveValue("#f4f1ea");
+    expect(screen.getByLabelText("Highlight Color")).toHaveValue("#e8b65c");
+    expect(screen.queryByRole("button", { name: "Remove image" })).not.toBeInTheDocument();
+  });
+
+  it("changes the font and colors", async () => {
+    const { user, saved } = await setup();
+    await user.selectOptions(screen.getByLabelText("Font"), "Cinzel");
+    const pick = async (label: string, value: string) =>
+      act(async () => {
+        fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      });
+    await pick("Main Text Color", "#ffffff");
+    await pick("Highlight Color", "#ff0000");
+    await pick("Background Color", "#000000");
+    expect(saved()).toEqual([
+      { ...LOOK, font: "Cinzel" },
+      { ...LOOK, font: "Cinzel", textColor: "#ffffff" },
+      { ...LOOK, font: "Cinzel", textColor: "#ffffff", highlightColor: "#ff0000" },
+      {
+        ...LOOK,
+        font: "Cinzel",
+        textColor: "#ffffff",
+        highlightColor: "#ff0000",
+        backgroundColor: "#000000",
+      },
+    ]);
+  });
+
+  it("sends one change at a time, then only the newest of those made meanwhile", async () => {
+    const { onChange, saved, rerender } = await setup();
+    let finish: () => void = () => {};
+    onChange.mockImplementationOnce(
+      (next) =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            rerender(<DisplayPanel look={next} milonga={1} onChange={onChange} />);
+            resolve();
+          };
+        }),
+    );
+    const text = screen.getByLabelText("Main Text Color");
+    fireEvent.change(text, { target: { value: "#111111" } });
+    fireEvent.change(text, { target: { value: "#222222" } });
+    fireEvent.change(screen.getByLabelText("Highlight Color"), { target: { value: "#ff0000" } });
+    expect(text).toHaveValue("#222222");
+    expect(saved()).toEqual([{ ...LOOK, textColor: "#111111" }]);
+
+    await act(async () => finish());
+    expect(saved()).toEqual([
+      { ...LOOK, textColor: "#111111" },
+      { ...LOOK, textColor: "#222222", highlightColor: "#ff0000" },
+    ]);
+    expect(text).toHaveValue("#222222");
+    expect(screen.getByLabelText("Highlight Color")).toHaveValue("#ff0000");
+  });
+
+  it("doesn't carry a change into the next milonga", async () => {
+    const { onChange, rerender } = await setup();
+    let finish: () => void = () => {};
+    onChange.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    const text = screen.getByLabelText("Main Text Color");
+    fireEvent.change(text, { target: { value: "#111111" } });
+    fireEvent.change(text, { target: { value: "#222222" } });
+
+    // Another milonga opens while the first change is on its way.
+    const other = { ...LOOK, font: "Cinzel" };
+    rerender(<DisplayPanel look={other} milonga={2} onChange={onChange} />);
+    // Like the store: a change for milonga 1 is dropped, so nothing re-renders.
+    onChange.mockImplementation(async () => {});
+    expect(screen.getByLabelText("Font")).toHaveValue("Cinzel");
+    expect(text).toHaveValue(LOOK.textColor);
+
+    await act(async () => finish());
+    // The waiting change still names the milonga it was made in, so the
+    // store drops it.
+    expect(onChange.mock.calls.map(([, milonga]) => milonga)).toEqual([1, 1]);
+    expect(text).toHaveValue(LOOK.textColor);
+  });
+
+  it("goes back to the milonga's look if Rust refuses a change", async () => {
+    const { user, onChange } = await setup();
+    // The store shows the error itself and keeps the milonga as it was.
+    onChange.mockImplementationOnce(async () => {});
+    await user.selectOptions(screen.getByLabelText("Font"), "Cinzel");
+    expect(screen.getByLabelText("Font")).toHaveValue("Lobster");
+  });
+
+  it("chooses a background image, shows it, and removes it", async () => {
+    const { user, saved } = await setup({
+      "plugin:dialog|open": () => "/Users/dj/Pictures/salon.jpg",
+    });
+    mockConvertFileSrc("macos");
+    await user.click(button("Choose image…"));
+    expect(await screen.findByText("salon.jpg")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Background: salon.jpg" }).style.backgroundImage).toBe(
+      'url("asset://localhost/%2FUsers%2Fdj%2FPictures%2Fsalon.jpg")',
+    );
+
+    await user.click(button("Remove image"));
+    expect(screen.getByText("None")).toBeInTheDocument();
+    expect(saved().map((look) => look.image)).toEqual(["/Users/dj/Pictures/salon.jpg", null]);
+  });
+
+  it("changes nothing if the image dialog is cancelled, and says why it failed", async () => {
+    let answer: () => string | null = () => null;
+    const { user, saved } = await setup({ "plugin:dialog|open": () => answer() });
+    await user.click(button("Choose image…"));
+    expect(saved()).toEqual([]);
+
+    answer = () => {
+      throw new Error("no dialog");
+    };
+    await user.click(button("Choose image…"));
+    expect(await screen.findByRole("status")).toHaveTextContent("no dialog");
+  });
+});

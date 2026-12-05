@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { DisplayControl } from "./display/DisplayControl";
-import { DisplayLookPanel } from "./display/DisplayLookPanel";
+import { DisplayPanel } from "./display/DisplayPanel";
 import { getAppVersion } from "./ipc/commands";
 import { onCloseRequested } from "./ipc/window";
 import { MilongaPane } from "./milonga/MilongaPane";
@@ -33,6 +32,7 @@ function App() {
   const [version, setVersion] = useState<string | null>(null);
   const view = useMilongaStore((s) => s.view);
   const selection = useMilongaStore((s) => s.selection);
+  const generation = useMilongaStore((s) => s.generation);
 
   useEffect(() => {
     getAppVersion()
@@ -64,10 +64,19 @@ function App() {
       <header className="app-header">
         <h1>DJ Milongón</h1>
         {version && <span className="app-version">v{version}</span>}
-        <DisplayControl />
       </header>
       <main className="app-panes">
-        <MilongaPane belowDetails={<DisplayLookPanel />} />
+        <MilongaPane
+          belowDetails={
+            <DisplayPanel
+              look={view?.display ?? null}
+              milonga={generation}
+              onChange={(look, milonga) =>
+                useMilongaStore.getState().edit({ kind: "setDisplayLook", look }, milonga)
+              }
+            />
+          }
+        />
       </main>
       <PlayerBar view={view} startAt={playStart(selection)} />
     </div>

@@ -43,6 +43,29 @@ describe("App", () => {
     expect(await screen.findByText(/Drag tracks or folders from Finder here/)).toBeInTheDocument();
   });
 
+  it("saves the display's look in the milonga", async () => {
+    const user = userEvent.setup();
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      app_version: () => "0.0.0",
+      milonga_view: () => saturday,
+      milonga_edit: ({ edit }) => ({
+        ...saturday,
+        dirty: true,
+        display: (edit as { look: typeof saturday.display }).look,
+      }),
+    });
+    render(<App />);
+    const font = await screen.findByLabelText("Font");
+    await user.selectOptions(font, "Cinzel");
+    expect(calls.filter((c) => c.cmd === "milonga_edit").map((c) => c.args.edit)).toEqual([
+      { kind: "setDisplayLook", look: { ...saturday.display, font: "Cinzel" } },
+    ]);
+    await waitFor(() => expect(useMilongaStore.getState().view?.display.font).toBe("Cinzel"));
+    expect(font).toHaveValue("Cinzel");
+  });
+
   it("shows the version reported by the Rust core", async () => {
     fakeBackend({
       ...playerHandlers(),

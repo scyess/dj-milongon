@@ -2,20 +2,19 @@ import { useEffect, useState } from "react";
 import type { DisplaySetup } from "../ipc/bindings/DisplaySetup";
 import { closeDisplay, getDisplaySetup, onDisplayOpen, openDisplay } from "../ipc/display";
 
-/** The select's value for "In a window" (monitors are listed by name). */
-const IN_A_WINDOW = "";
+/** The "Display on" value for "In a window" (monitors are listed by name). */
+export const IN_A_WINDOW = "";
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
 /**
- * In the main window's header: where the display window goes (a monitor,
- * full screen, or an ordinary window), and a button to open or close it.
- * The monitor list is refreshed whenever the DJ opens the list, so a
- * projector plugged in late shows up.
+ * Opening and closing the display window: the connected monitors, the one
+ * chosen (a monitor, full screen, or "In a window"), and whether it's open.
+ * `refresh` re-reads the monitors, so a projector plugged in late shows up.
  */
-export function DisplayControl() {
+export function useDisplayWindow() {
   const [setup, setSetup] = useState<DisplaySetup | null>(null);
   const [choice, setChoice] = useState(IN_A_WINDOW);
   const [error, setError] = useState<string | null>(null);
@@ -67,30 +66,15 @@ export function DisplayControl() {
     }
   };
 
-  return (
-    <div className="display-control">
-      <select
-        aria-label="Display on"
-        value={choice}
-        disabled={open}
-        onFocus={() => void refresh()}
-        onChange={(e) => setChoice(e.target.value)}
-      >
-        {setup?.screens.map((screen) => (
-          <option key={screen.name} value={screen.name}>
-            {screen.name} ({screen.width}×{screen.height}){screen.main ? ", this screen" : ""}
-          </option>
-        ))}
-        <option value={IN_A_WINDOW}>In a window</option>
-      </select>
-      <button type="button" onClick={() => void toggle()} disabled={!setup || busy}>
-        {open ? "Close display" : "Open display"}
-      </button>
-      {error && (
-        <span className="display-control-error" role="status">
-          {error}
-        </span>
-      )}
-    </div>
-  );
+  return {
+    screens: setup?.screens ?? [],
+    ready: setup !== null,
+    open,
+    busy,
+    choice,
+    setChoice,
+    refresh,
+    toggle,
+    error,
+  };
 }

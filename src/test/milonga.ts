@@ -7,6 +7,7 @@ import type { Track } from "../ipc/bindings/Track";
 import type { TrackOverrides } from "../ipc/bindings/TrackOverrides";
 import type { TrackView } from "../ipc/bindings/TrackView";
 import type { FileDropHandlers, Point } from "../ipc/fileDrop";
+import { LOOK } from "./display";
 
 /** A track with every field set; override what the test cares about. */
 export function makeTrack(overrides: Partial<Track> = {}): Track {
@@ -69,6 +70,7 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
     fadeMs: null,
     defaultFadeMs: 3000,
     trackGap: { mode: "none" },
+    display: LOOK,
     tandas,
     cortinas: tandas.slice(1).map(() => null),
     ...overrides,

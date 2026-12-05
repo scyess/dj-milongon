@@ -29,6 +29,7 @@ describe("the display's look", () => {
       "--display-muted": quieter("#f4f1ea", 0.35),
       "--display-dim": quieter("#f4f1ea", 0.55),
       "--display-accent": "#e8b65c",
+      "--display-bg": "#0b0b0f",
       "--display-image": "none",
     });
     expect(lookStyle(LOOK, "asset://x.jpg")).toMatchObject({

@@ -11,10 +11,8 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use thiserror::Error;
 use ts_rs::TS;
 
-use crate::display::{
-    DisplayFeed, DisplayLook, DisplaySetup, DisplayView, LookError, Screen, screen_choice,
-    screen_names,
-};
+use crate::display::{DisplayFeed, DisplaySetup, DisplayView, Screen, screen_choice, screen_names};
+use crate::milonga::look::DisplayLook;
 use crate::playback::device::SystemDevices;
 use crate::playback::loader::FileLoader;
 use crate::playback::order::PlayPos;
@@ -37,7 +35,7 @@ pub const PREVIEW_EVENT: &str = "preview";
 pub const DISPLAY_EVENT: &str = "display";
 /// The event telling the main window whether the display window is open.
 pub const DISPLAY_OPEN_EVENT: &str = "display-open";
-/// The event carrying a [`DisplayLook`] to the display window when the DJ changes it.
+/// The event carrying a [`DisplayLook`] to the display window when the milonga's look changes.
 pub const DISPLAY_LOOK_EVENT: &str = "display-look";
 /// The display window's label (Tauri's name for a window).
 pub const DISPLAY_WINDOW: &str = "display";
@@ -124,8 +122,6 @@ pub enum CommandError {
     Device(#[from] DeviceError),
     #[error("display window: {0}")]
     Window(String),
-    #[error(transparent)]
-    Look(#[from] LookError),
     #[error("internal error: a lock was poisoned by an earlier crash")]
     Poisoned,
     #[error("internal error: background task failed: {0}")]
@@ -285,6 +281,10 @@ fn follow_display(
         && let Some(view) = feed.update(&session.view(), playback)
     {
         let _ = app.emit_to(DISPLAY_WINDOW, DISPLAY_EVENT, view);
+    }
+    if milonga_changed && let Some(look) = feed.update_look(session.milonga().display()) {
+        allow_image(app, &look);
+        let _ = app.emit_to(DISPLAY_WINDOW, DISPLAY_LOOK_EVENT, look);
     }
     Ok(())
 }
@@ -659,58 +659,26 @@ pub async fn display_is_fullscreen(app: AppHandle) -> Result<bool, CommandError>
     .await
 }
 
-/// How the display looks. Its background image is let through the asset
-/// protocol (the only way the display window can load a file of the DJ's).
+/// How the display looks: the open milonga's look. (Asking for it also lets
+/// the display window read the image, through the asset protocol.)
 #[tauri::command]
 pub async fn display_look(app: AppHandle) -> Result<DisplayLook, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
-        // A hand-edited settings file could hold anything: use the defaults
-        // for a look that doesn't pass.
-        let look = state
-            .settings()?
-            .get()
-            .display_look
-            .clone()
-            .checked()
-            .unwrap_or_default();
-        allow_background(&handle, &look);
+        let session = state.session()?;
+        let mut feed = state.display()?;
+        feed.update_look(session.milonga().display());
+        let look = feed.look();
+        allow_image(&handle, &look);
         Ok(look)
     })
     .await
 }
 
-/// Changes how the display looks, saves it, and shows it on the display.
-#[tauri::command]
-pub async fn display_set_look(
-    app: AppHandle,
-    look: DisplayLook,
-) -> Result<DisplayLook, CommandError> {
-    let handle = app.clone();
-    blocking(app, move |state| {
-        let look = look.checked()?;
-        if let Some(path) = &look.background
-            && !Path::new(path).is_file()
-        {
-            return Err(LookError::Background(path.clone()).into());
-        }
-        // Saved and sent under the settings lock, so two changes reach the
-        // file and the display in the same order.
-        let mut settings = state.settings()?;
-        let saved = settings.update(|settings| settings.display_look = look.clone());
-        // The display changes all the same; it's just not remembered.
-        if let Err(err) = saved {
-            eprintln!("could not save the display look: {err}");
-        }
-        allow_background(&handle, &look);
-        let _ = handle.emit_to(DISPLAY_WINDOW, DISPLAY_LOOK_EVENT, &look);
-        Ok(look)
-    })
-    .await
-}
-
-fn allow_background(app: &AppHandle, look: &DisplayLook) {
-    if let Some(path) = &look.background
+/// Lets the display window (and the main window's preview) load the look's
+/// image through the asset protocol: that one file, not its folder.
+fn allow_image(app: &AppHandle, look: &DisplayLook) {
+    if let Some(path) = &look.image
         && let Err(err) = app.asset_protocol_scope().allow_file(path)
     {
         eprintln!("could not let the display read {path}: {err}");

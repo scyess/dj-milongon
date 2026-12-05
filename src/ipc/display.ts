@@ -49,23 +49,18 @@ export function makeDisplayFullscreen(): Promise<void> {
   return invoke<void>("display_fullscreen");
 }
 
-/** How the display looks (kept in the app settings). */
+/** How the display looks: the open milonga's look. */
 export function getDisplayLook(): Promise<DisplayLook> {
   return invoke<DisplayLook>("display_look");
 }
 
-/** Changes how the display looks; returns the look as saved. */
-export function setDisplayLook(look: DisplayLook): Promise<DisplayLook> {
-  return invoke<DisplayLook>("display_set_look", { look });
-}
-
-/** Rust sends the display window its new look when the DJ changes it. */
+/** Rust sends the display window its new look when the milonga's look changes. */
 export function onDisplayLook(handler: (look: DisplayLook) => void): Promise<UnlistenFn> {
   return listen<DisplayLook>("display-look", (event) => handler(event.payload));
 }
 
 /** Shows the Open dialog for a background image. Returns `null` if cancelled. */
-export function pickBackgroundImage(): Promise<string | null> {
+export function pickDisplayImage(): Promise<string | null> {
   return open({
     title: "Choose a background image",
     filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif", "heic"] }],
@@ -74,7 +69,7 @@ export function pickBackgroundImage(): Promise<string | null> {
   });
 }
 
-/** A URL the display window can load a local image file from. */
+/** A URL a window can load a local image file from (Rust allows each image the look uses). */
 export function imageUrl(path: string): string {
   return convertFileSrc(path);
 }

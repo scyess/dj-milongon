@@ -45,7 +45,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. Rust coverage needs `rustup
   - During a tanda: the tanda header, the tracks numbered in two columns with the playing one highlighted (its number becomes ▶), and the previous and next tandas' headers. A track's orchestra appears under it only if it differs from the tanda's.
   - During a cortina: the cortina's title and artist, and the next tanda's header.
   - Every header field (orchestra, singer, years, style, genre, in that order) shows only when the tanda has it.
-  - Its look (background image, font, main and highlight colors) is an app setting, set in the side panel's Display section. The fonts are bundled, so they work offline.
+  - Its look (background color, an image fitted inside it, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display). The fonts are bundled, so they work offline.
 - **Preview:** a second audio output (headphones), independent of the main output.
 - **No library:** tracks are dragged from Finder (files or folders) straight onto the milonga. There is no separate track library or index.
 - **Track references:** absolute file paths. Missing files are flagged and can't be played. Re-linking paths across machines is deferred.
@@ -57,7 +57,8 @@ src-tauri/src/
   lib.rs, commands.rs   Tauri setup; commands stay thin and call into modules below
   tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping),
                         write.rs ("Write changes back to original file": the ONLY code that modifies audio files)
-  milonga/              model.rs, file.rs (only place that reads/writes .milonga files). Plain data: depends on nothing else
+  milonga/              model.rs, look.rs (the display's look), file.rs (only place that reads/writes .milonga files).
+                        Plain data: depends on nothing else
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering
   session.rs            the open milonga + MilongaView (uses milonga, metadata, tracks)
   playback/             deck.rs (the rodio Source each output plays: gapless switching, gaps, fade; audio thread),
@@ -66,20 +67,20 @@ src-tauri/src/
                         order.rs (pure play-order rules), loader.rs, silence.rs,
                         outputs.rs (device choice, opening, switching; via the OutputOpener trait),
                         device.rs (the real devices: the only code that touches sound hardware)
-  settings.rs           app settings file (audio devices, display monitor and look)
-  display.rs            PURE: what the display window shows (DisplayFeed follows playback), its look, monitor names and choice
+  settings.rs           app settings file (audio devices, display monitor)
+  display.rs            PURE: what the display window shows (DisplayFeed follows playback and the look), monitor names and choice
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features
   milonga/ (panel/: one file per side-panel view) player/
-  display/              the display window's page (display.html → main.tsx), and in the main window the Display control
-                        (header) and the look panel (App passes it to the side panel)
+  display/              the display window's page (display.html → main.tsx), and the main window's Display section
+                        (opening the window, and the look; App passes it to the side panel)
 ```
 
 Rules:
 
 - Domain logic lives in pure Rust modules with unit tests. The UI renders and sends user actions to Rust; it doesn't reimplement derivation rules.
-- The playback engine owns audio state and **sends events** (`playback`, `preview`) to the main window. The display window gets only `display`, which Rust sends when what it shows changes, and `display-look`. It loads the background image through the asset protocol, which Rust opens for that one file.
+- The playback engine owns audio state and **sends events** (`playback`, `preview`) to the main window. The display window gets only `display`, which Rust sends when what it shows changes, and `display-look`. It loads the background image through the asset protocol, which Rust opens for that one file (the main window's preview uses it too).
 - The audio thread never waits on a lock: controllers talk to decks only through channels. Locks in `AppState` are taken in one order: session, player, preview, outputs, settings, display.
 - No dependency cycles between modules. Rust layers, bottom up: `tracks`, `milonga` → `metadata` → `playback`, `session` → `display` → `commands`. In the UI, `milonga/` may use `player/`, never the reverse; `App` wires them together.
 - Code that touches hardware or the OS sits behind a trait (`Loader`, `SilenceMeter`, `OutputOpener`) so the logic around it is tested with fakes.

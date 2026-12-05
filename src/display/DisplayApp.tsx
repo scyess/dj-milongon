@@ -53,11 +53,19 @@ function useFromRust<T>(
   return value;
 }
 
-/** Whether the window is full screen; re-checked whenever it resizes. */
+/** How long after the last resize to check again (macOS animates full screen). */
+export const SETTLE_MS = 1000;
+
+/**
+ * Whether the window is full screen; re-checked whenever it resizes, and
+ * again once resizing has settled. (Leaving full screen resizes the window
+ * during macOS's animation, before the window says it isn't full screen.)
+ */
 function useFullscreen(): boolean | null {
   const [fullscreen, setFullscreen] = useState<boolean | null>(null);
   useEffect(() => {
     let cancelled = false;
+    let settle: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
       isDisplayFullscreen()
         .then((now) => {
@@ -65,11 +73,17 @@ function useFullscreen(): boolean | null {
         })
         .catch(() => {});
     };
+    const onResize = () => {
+      check();
+      clearTimeout(settle);
+      settle = setTimeout(check, SETTLE_MS);
+    };
     check();
-    window.addEventListener("resize", check);
+    window.addEventListener("resize", onResize);
     return () => {
       cancelled = true;
-      window.removeEventListener("resize", check);
+      clearTimeout(settle);
+      window.removeEventListener("resize", onResize);
     };
   }, []);
   return fullscreen;
@@ -86,7 +100,7 @@ export function DisplayApp() {
   const look = useFromRust<DisplayLook | null>(null, getDisplayLook, onDisplayLook);
   const fullscreen = useFullscreen();
 
-  const style = look ? lookStyle(look, look.background && imageUrl(look.background)) : undefined;
+  const style = look ? lookStyle(look, look.image ? imageUrl(look.image) : null) : undefined;
   const windowed = fullscreen === false;
   return (
     <main className={`display display-${view.kind}${windowed ? " windowed" : ""}`} style={style}>

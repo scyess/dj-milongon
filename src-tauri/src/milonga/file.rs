@@ -37,6 +37,8 @@
 //!   their track `style` overrides are ignored.
 //! - 4: optional `trackGap` (silence between the tracks of a tanda). Older
 //!   files have none, which means no gap.
+//! - 5: optional `display` (how the display window looks; see `look.rs`).
+//!   Older files have none, which means the default look.
 //!
 //! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
 //! the list above, and converting the old version in [`from_text`].
@@ -48,9 +50,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -146,16 +149,21 @@ pub fn to_text(milonga: &Milonga) -> Result<String, FileError> {
 /// Parses any supported version of the file format, checking the milonga's rules.
 pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
-    let milonga = match header.schema_version {
+    let mut milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Versions 2 and 3 are subsets of 4 (a missing `trackGap` means none),
-        // apart from version 2's track `style` overrides, which serde skips
-        // as unknown fields.
-        2..=4 => parse::<File<Milonga>>(text)?.milonga,
+        // Versions 2 to 4 are subsets of 5 (a missing `trackGap` means none,
+        // a missing `display` the default look), apart from version 2's track
+        // `style` overrides, which serde skips as unknown fields.
+        2..=5 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
     milonga.check().map_err(FileError::Invalid)?;
+    // A look that fails its checks (a hand-edited file) is dropped for the
+    // default, rather than refusing the whole milonga.
+    if milonga.display().check().is_err() {
+        milonga.set_display(DisplayLook::default());
+    }
     Ok(milonga)
 }
 
@@ -259,7 +267,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 4\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 5\n"),
             "{text}"
         );
 
@@ -425,6 +433,48 @@ items:
   - path: /Music/a.mp3
 ";
         assert_eq!(from_text(v3).unwrap().track_gap(), TrackGap::None);
+    }
+
+    #[test]
+    fn version_4_files_load_with_the_default_look() {
+        let v4 = "schemaVersion: 4
+items:
+- type: tanda
+  tracks:
+  - path: /Music/a.mp3
+";
+        assert!(from_text(v4).unwrap().display().is_default());
+    }
+
+    #[test]
+    fn the_display_look_round_trips_and_is_left_out_when_default() {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new("/Music/a.mp3")]));
+        let text = to_text(&milonga).unwrap();
+        assert!(
+            !text.contains("display"),
+            "the default look isn't written: {text}"
+        );
+
+        milonga.set_display(DisplayLook {
+            image: Some("/Pictures/salon.jpg".into()),
+            font: "Cinzel".into(),
+            ..DisplayLook::default()
+        });
+        let text = to_text(&milonga).unwrap();
+        assert!(text.contains("image: /Pictures/salon.jpg"), "{text}");
+        assert_eq!(from_text(&text).unwrap(), milonga);
+    }
+
+    #[test]
+    fn a_look_that_fails_its_checks_loads_as_the_default() {
+        let text = "schemaVersion: 5
+display:
+  textColor: red
+  image: /Users/dj/notes.txt
+items: []
+";
+        assert!(from_text(text).unwrap().display().is_default());
     }
 
     #[test]

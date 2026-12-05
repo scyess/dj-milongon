@@ -56,7 +56,6 @@ pub fn run() {
             commands::display_fullscreen,
             commands::display_is_fullscreen,
             commands::display_look,
-            commands::display_set_look,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {

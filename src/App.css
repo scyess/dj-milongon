@@ -59,17 +59,6 @@ body {
   color: var(--muted);
 }
 
-.display-control {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.display-control-error {
-  color: var(--error);
-}
-
 .app-panes {
   flex: 1;
   display: grid;
@@ -103,8 +92,8 @@ body {
   white-space: nowrap;
 }
 
-/* The display's look, at the bottom of the side panel. */
-.display-look {
+/* The Display section, at the bottom of the side panel. */
+.display-panel {
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid var(--border);
@@ -113,13 +102,39 @@ body {
   gap: 8px;
 }
 
-.display-look-colors {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.display-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
 }
 
-.display-look input[type="color"] {
+/* A 16:9 picture of the display's background. */
+.display-image-preview {
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+
+.display-image-name {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.display-panel-colors {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.display-panel input[type="color"] {
   width: 100%;
   height: 26px;
   padding: 1px 2px;

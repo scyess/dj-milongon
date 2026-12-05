@@ -15,6 +15,7 @@ use crate::metadata::derive::{
     TandaInfo, apply_tanda_overrides, apply_track_overrides, derive_tanda,
 };
 use crate::milonga::file::{self, FileError};
+use crate::milonga::look::{DisplayLook, LookError};
 use crate::milonga::model::{
     DEFAULT_FADE_MS, EditError, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
 };
@@ -96,6 +97,10 @@ pub enum Edit {
     SetTrackGap {
         gap: TrackGap,
     },
+    /// How the display window looks for this milonga.
+    SetDisplayLook {
+        look: DisplayLook,
+    },
 }
 
 /// Everything the UI shows of the open milonga.
@@ -114,6 +119,8 @@ pub struct MilongaView {
     /// The fade time used when the milonga doesn't set one.
     pub default_fade_ms: u32,
     pub track_gap: TrackGap,
+    /// How the display window looks.
+    pub display: DisplayLook,
     pub tandas: Vec<TandaView>,
     /// `cortinas[i]` sits between `tandas[i]` and `tandas[i + 1]`.
     pub cortinas: Vec<Option<TrackView>>,
@@ -171,6 +178,8 @@ pub enum SessionError {
     Write(#[from] WriteError),
     #[error("the file is missing, so its tags can't be written")]
     MissingFile,
+    #[error(transparent)]
+    Look(#[from] LookError),
 }
 
 /// A file's tags, and whether it existed when last read.
@@ -307,6 +316,19 @@ impl Session {
             }
             Edit::SetFadeMs { ms } => milonga.set_fade_ms(ms),
             Edit::SetTrackGap { gap } => milonga.set_track_gap(gap),
+            Edit::SetDisplayLook { look } => {
+                let look = look.checked()?;
+                // A newly chosen image must be there. One that's missing
+                // already (a milonga from another machine) doesn't block
+                // changing the rest.
+                if let Some(path) = &look.image
+                    && look.image != milonga.display().image
+                    && !Path::new(path).is_file()
+                {
+                    return Err(LookError::ImageNotFound(path.clone()).into());
+                }
+                milonga.set_display(look);
+            }
         }
         if self.milonga != before {
             self.dirty = true;
@@ -385,6 +407,7 @@ impl Session {
             fade_ms: self.milonga.fade_ms(),
             default_fade_ms: DEFAULT_FADE_MS,
             track_gap: self.milonga.track_gap(),
+            display: self.milonga.display().clone(),
             tandas,
             cortinas,
         }
@@ -496,6 +519,7 @@ fn placeholder_track(path: &Path) -> Track {
 mod tests {
     use super::*;
     use crate::milonga::model::YearOverride;
+    use std::fs;
 
     fn track(title: &str, singer: Option<&str>) -> Track {
         Track {
@@ -706,6 +730,76 @@ mod tests {
         assert_eq!(view.fade_ms, Some(5000));
         assert_eq!(view.track_gap, TrackGap::Fixed { ms: 2000 });
         assert!(view.dirty);
+    }
+
+    #[test]
+    fn the_display_look_is_a_milonga_setting_and_is_checked() {
+        let mut session = two_tandas();
+        assert!(session.view().display.is_default());
+        let cinzel = DisplayLook {
+            font: "Cinzel".into(),
+            ..DisplayLook::default()
+        };
+        session
+            .apply(Edit::SetDisplayLook {
+                look: cinzel.clone(),
+            })
+            .unwrap();
+        assert_eq!(session.view().display, cinzel);
+        assert!(session.view().dirty);
+
+        let err = session
+            .apply(Edit::SetDisplayLook {
+                look: DisplayLook {
+                    text_color: "red".into(),
+                    ..cinzel.clone()
+                },
+            })
+            .unwrap_err();
+        assert!(matches!(err, SessionError::Look(LookError::Color(_))));
+        assert_eq!(session.view().display, cinzel);
+    }
+
+    #[test]
+    fn only_a_newly_chosen_image_has_to_be_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let salon = dir.path().join("salon.jpg");
+        fs::write(&salon, b"jpeg").unwrap();
+        let with_image = |path: &Path| DisplayLook {
+            image: Some(path.to_string_lossy().into_owned()),
+            ..DisplayLook::default()
+        };
+
+        let mut session = two_tandas();
+        let gone = dir.path().join("gone.jpg");
+        let err = session
+            .apply(Edit::SetDisplayLook {
+                look: with_image(&gone),
+            })
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            SessionError::Look(LookError::ImageNotFound(_))
+        ));
+
+        session
+            .apply(Edit::SetDisplayLook {
+                look: with_image(&salon),
+            })
+            .unwrap();
+        // The image disappears (or the milonga moved to another machine):
+        // the rest of the look can still change.
+        fs::remove_file(&salon).unwrap();
+        let cinzel = DisplayLook {
+            font: "Cinzel".into(),
+            ..with_image(&salon)
+        };
+        session
+            .apply(Edit::SetDisplayLook {
+                look: cinzel.clone(),
+            })
+            .unwrap();
+        assert_eq!(session.view().display, cinzel);
     }
 
     #[test]

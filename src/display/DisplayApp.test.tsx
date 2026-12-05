@@ -2,12 +2,12 @@ import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DisplayView } from "../ipc/bindings/DisplayView";
 import type { TandaInfo } from "../ipc/bindings/TandaInfo";
 import { LOOK } from "../test/display";
 import { fakeBackend } from "../test/milonga";
-import { DisplayApp } from "./DisplayApp";
+import { DisplayApp, SETTLE_MS } from "./DisplayApp";
 
 const info = (orchestra: string, more: Partial<TandaInfo> = {}): TandaInfo => ({
   orchestra,
@@ -141,14 +141,19 @@ describe("the display window", () => {
 
     await act(() =>
       emit("display-look", {
-        background: "/pictures/floor.jpg",
+        image: "/pictures/floor.jpg",
+        backgroundColor: "#ffffff",
         font: "Cinzel",
-        mainColor: "#000000",
+        textColor: "#000000",
         highlightColor: "#ff0000",
       }),
     );
     expect(main.style.getPropertyValue("--display-font")).toContain("Cinzel");
-    expect(main).toHaveStyle({ "--display-text": "#000000", "--display-accent": "#ff0000" });
+    expect(main).toHaveStyle({
+      "--display-text": "#000000",
+      "--display-accent": "#ff0000",
+      "--display-bg": "#ffffff",
+    });
     expect(main.style.getPropertyValue("--display-image")).toBe(
       'url("asset://localhost/%2Fpictures%2Ffloor.jpg")',
     );
@@ -173,6 +178,24 @@ describe("the display window", () => {
     await act(async () => fireEvent(window, new Event("resize")));
     expect(screen.queryByRole("button", { name: "Full screen" })).not.toBeInTheDocument();
     expect(screen.getByRole("main")).not.toHaveClass("windowed");
+  });
+
+  it("shows the button once leaving full screen has settled", async () => {
+    vi.useFakeTimers();
+    try {
+      // macOS still says "full screen" while its exit animation resizes the window.
+      let fullscreen = true;
+      setup(diSarli, { display_is_fullscreen: () => fullscreen });
+      await act(async () => {});
+      await act(async () => fireEvent(window, new Event("resize")));
+      fullscreen = false;
+      expect(screen.queryByRole("button", { name: "Full screen" })).not.toBeInTheDocument();
+
+      await act(async () => vi.advanceTimersByTime(SETTLE_MS));
+      expect(screen.getByRole("button", { name: "Full screen" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

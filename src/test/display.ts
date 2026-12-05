@@ -11,15 +11,15 @@ export const SETUP: DisplaySetup = {
   open: false,
 };
 
-/** The look Rust starts with (its defaults). */
+/** A milonga's look before the DJ changes it (Rust's defaults). */
 export const LOOK: DisplayLook = {
-  background: null,
+  backgroundColor: "#0b0b0f",
   font: "Lobster",
-  mainColor: "#f4f1ea",
+  textColor: "#f4f1ea",
   highlightColor: "#e8b65c",
 };
 
-/** Answers the commands the Display control and look panel send on start. */
+/** Answers the commands the Display section and the display window send on start. */
 export function displayHandlers() {
   return { display_setup: () => SETUP, display_look: () => LOOK };
 }

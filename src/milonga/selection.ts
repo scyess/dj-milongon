@@ -101,6 +101,7 @@ export function selectionAfter(edit: Edit, selection: Selection, slots = 0): Sel
     case "setTandaOverrides":
     case "setFadeMs":
     case "setTrackGap":
+    case "setDisplayLook":
       return selection;
   }
 }

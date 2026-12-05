@@ -1,9 +1,9 @@
 /*
  * The display window: read from across a dance floor, often on a projector.
  * Dark by default (a bright screen in a dim room dazzles), and sized from
- * the window so it fills any screen. The DJ's look (font, colors, background
- * image) arrives as the custom properties set in look.ts; these are the
- * defaults until it does.
+ * the window so it fills any screen. The milonga's look (font, colors,
+ * background) arrives as the custom properties set in look.ts; these are
+ * the defaults until it does.
  */
 @import "./fonts.css";
 
@@ -33,6 +33,7 @@ body {
   --display-muted: #a29e96;
   --display-dim: #6c6963;
   --display-accent: #e8b65c;
+  --display-bg: #0b0b0f;
   --display-image: none;
 
   position: relative;
@@ -47,7 +48,8 @@ body {
   font-family: var(--display-font);
   /* Don't fake bold or italic in fonts that have no such face (Lobster). */
   font-synthesis: none;
-  background: #0b0b0f var(--display-image) center / cover no-repeat;
+  /* The whole image, as large as fits; the background color around it. */
+  background: var(--display-bg) var(--display-image) center / contain no-repeat;
   cursor: none;
 }
 

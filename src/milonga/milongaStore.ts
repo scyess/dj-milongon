@@ -25,11 +25,20 @@ export type MilongaState = {
   error: string | null;
   /** The track or tanda shown in the side panel. */
   selection: Selection;
+  /**
+   * Counts the milongas loaded (on start, New, Open): it changes when
+   * another milonga replaces the open one, never with an edit.
+   */
+  generation: number;
 
   load: () => Promise<void>;
   select: (selection: Selection) => void;
-  /** Applies an edit in Rust; the selection follows the edited item. */
-  edit: (edit: Edit) => Promise<void>;
+  /**
+   * Applies an edit in Rust; the selection follows the edited item. With
+   * `generation`, the edit is dropped if another milonga has been loaded
+   * by the time its turn comes (it was made in the one before).
+   */
+  edit: (edit: Edit, generation?: number) => Promise<void>;
   /** Removes the selected track or tanda (asking first for a tanda with tracks), or empties the selected cortina slot. */
   removeSelected: () => Promise<void>;
   /** "Write changes back to original file" for a track, after asking. */
@@ -51,6 +60,7 @@ export const initialMilongaState = {
   notice: null,
   error: null,
   selection: null,
+  generation: 0,
 } satisfies Partial<MilongaState>;
 
 /** Tauri rejects `invoke` with the Rust error's message string. */
@@ -91,6 +101,11 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     return !view?.dirty || ipc.confirmDiscard(view.name);
   }
 
+  /** Another milonga replaces the open one. */
+  function replace(view: MilongaView) {
+    set({ view, notice: null, selection: null, generation: get().generation + 1 });
+  }
+
   async function applyEdit(edit: Edit) {
     const view = await ipc.editMilonga(edit);
     const slots = get().view?.cortinas.length ?? 0;
@@ -105,7 +120,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
   async function open(path?: string) {
     if (!(await confirmDiscard())) return;
     const chosen = path ?? (await ipc.pickMilongaToOpen());
-    if (chosen) set({ view: await ipc.openMilonga(chosen), notice: null, selection: null });
+    if (chosen) replace(await ipc.openMilonga(chosen));
   }
 
   return {
@@ -113,7 +128,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     load: () =>
       enqueue(async () => {
-        set({ view: await ipc.getMilonga() });
+        replace(await ipc.getMilonga());
       }),
 
     drop: (paths, target) => {
@@ -133,8 +148,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     newMilonga: () =>
       enqueue(async () => {
-        if (await confirmDiscard())
-          set({ view: await ipc.newMilonga(), notice: null, selection: null });
+        if (await confirmDiscard()) replace(await ipc.newMilonga());
       }),
 
     open: (path) => enqueue(() => open(path)),
@@ -149,7 +163,10 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     select: (selection) => set({ selection }),
 
-    edit: (edit) => enqueue(() => applyEdit(edit)),
+    edit: (edit, generation) =>
+      enqueue(async () => {
+        if (generation === undefined || generation === get().generation) await applyEdit(edit);
+      }),
 
     removeSelected: () =>
       enqueue(async () => {
