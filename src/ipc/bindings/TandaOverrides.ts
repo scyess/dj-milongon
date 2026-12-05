@@ -11,6 +11,7 @@ export type TandaOverrides = { orchestra?: string | null, singer?: string | null
 years?: string | null, genre?: string | null, 
 /**
  * The tanda's style. Not read from tags: `None` means the default,
- * Traditional (see `metadata::derive::DEFAULT_STYLE`).
+ * Traditional (see `metadata::derive::DEFAULT_STYLE`), and `Some("")`
+ * means no style at all.
  */
 style?: string | null, };

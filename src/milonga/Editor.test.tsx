@@ -217,6 +217,26 @@ describe("year and style", () => {
     );
   });
 
+  it("can have no style at all", async () => {
+    const { user, calls } = await setup(milonga());
+    await user.click(screen.getByRole("heading", { name: "Tanda 1" }));
+    await user.selectOptions(within(panel()).getByLabelText("Style"), "None");
+    await waitFor(() =>
+      expect(edits(calls)).toEqual([
+        { kind: "setTandaOverrides", index: 0, overrides: { style: "" } },
+      ]),
+    );
+  });
+
+  it("shows None for a tanda with no style", async () => {
+    const plain = milonga();
+    plain.tandas[0].info.style = null;
+    plain.tandas[0].overrides = { style: "" };
+    const { user } = await setup(plain);
+    await user.click(screen.getByRole("heading", { name: "Tanda 1" }));
+    expect(within(panel()).getByLabelText("Style")).toHaveDisplayValue("None");
+  });
+
   it("goes back to the default when Traditional is chosen again", async () => {
     const nuevo = milonga();
     nuevo.tandas[0].info.style = "Nuevo";

@@ -34,7 +34,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. Rust coverage needs `rustup
   - **Singer:** shown **only if all tracks have the same singer**.
   - **Years:** a range from the earliest to the latest track (`1939 – 1943`), or a single year if all the same.
   - **Genre:** Tango, Vals or Milonga (most common value).
-  - **Style:** Traditional, Nuevo or Alternative. Set on the tanda (default Traditional); **not** read from tags, and tracks have no style.
+  - **Style:** Traditional, Nuevo or Alternative. Set on the tanda (default Traditional, or None for no style at all); **not** read from tags, and tracks have no style.
 - **Cortina:** a short non-tango interlude between tandas. It is **not part of a tanda** and lives in the milonga's cortina slots.
   - Slots are **never auto-filled**. Empty slots appear as placeholders.
   - An optional cortina folder is set in app settings.

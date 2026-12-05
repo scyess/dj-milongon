@@ -73,15 +73,19 @@ export function SecondsField({
 /** The styles a tanda can have (the glossary's list). */
 const STYLES = ["Traditional", "Nuevo", "Alternative"];
 
-/** A tanda's style: a choice, not read from tags. The default is Traditional. */
+/**
+ * A tanda's style: a choice, not read from tags. The default is Traditional;
+ * "None" (an empty override) shows no style at all, here or on the display.
+ */
 export function StyleField({
   value,
   standard,
   onChange,
 }: {
   value: string;
-  /** The style when none is chosen (from Rust: Traditional). */
+  /** The style when the DJ hasn't chosen one (from Rust: Traditional). */
   standard: string;
+  /** `""` for None. */
   onChange: (style: string) => void;
 }) {
   // Keep an unusual value (e.g. from an older file) selectable rather than lose it.
@@ -95,6 +99,7 @@ export function StyleField({
             {style}
           </option>
         ))}
+        <option value="">None</option>
       </select>
     </div>
   );

@@ -247,7 +247,8 @@ pub struct TandaOverrides {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre: Option<String>,
     /// The tanda's style. Not read from tags: `None` means the default,
-    /// Traditional (see `metadata::derive::DEFAULT_STYLE`).
+    /// Traditional (see `metadata::derive::DEFAULT_STYLE`), and `Some("")`
+    /// means no style at all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
 }

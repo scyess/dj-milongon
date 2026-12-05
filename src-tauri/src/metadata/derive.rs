@@ -289,6 +289,15 @@ mod tests {
             style: Some("Nuevo".into()),
             ..TandaOverrides::default()
         };
+        let none = TandaOverrides {
+            style: Some(String::new()),
+            ..TandaOverrides::default()
+        };
+        assert_eq!(
+            apply_tanda_overrides(derived.clone(), &none).style,
+            None,
+            "an empty style means none"
+        );
         assert_eq!(
             apply_tanda_overrides(derived, &nuevo).style.as_deref(),
             Some("Nuevo")
