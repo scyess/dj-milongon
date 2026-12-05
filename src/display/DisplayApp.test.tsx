@@ -35,6 +35,7 @@ const cortina: DisplayView = {
   kind: "cortina",
   title: "Fly me to the moon",
   artist: "Frank Sinatra",
+  previous: info("Carlos Di Sarli", { singer: "Roberto Rufino" }),
   next: info("Juan D'Arienzo", { genre: "Milonga", years: "1937" }),
 };
 
@@ -79,18 +80,22 @@ describe("the display window", () => {
     );
   });
 
-  it("shows the cortina and the tanda that comes next", async () => {
+  it("shows the cortina and the tandas around it, as during a tanda", async () => {
     setup(diSarli);
     await screen.findByRole("region", { name: "Now playing" });
     await rustSends(cortina);
 
     const now = within(screen.getByRole("region", { name: "Cortina" }));
-    expect(now.getByRole("heading", { name: "Fly me to the moon" })).toBeInTheDocument();
-    expect(now.getByText("Frank Sinatra")).toBeInTheDocument();
-    const next = within(screen.getByRole("region", { name: "Next Tanda" }));
-    expect(next.getByRole("heading", { name: "Juan D'Arienzo" })).toBeInTheDocument();
-    expect(next.getByText("1937 · Traditional · Milonga")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Previous Tanda" })).not.toBeInTheDocument();
+    expect(now.getByRole("heading", { name: "Cortina" })).toBeInTheDocument();
+    // The title as tagged: the app adds nothing to it.
+    expect(now.getByText("Fly me to the moon")).toHaveClass("display-cortina-title");
+    expect(now.getByText("Frank Sinatra")).toHaveClass("display-cortina-artist");
+    expect(screen.getByRole("region", { name: "Previous Tanda" })).toHaveTextContent(
+      "Carlos Di Sarli · Roberto Rufino · Traditional · Tango",
+    );
+    expect(screen.getByRole("region", { name: "Next Tanda" })).toHaveTextContent(
+      "Juan D'Arienzo · 1937 · Traditional · Milonga",
+    );
   });
 
   it("leaves out what isn't there", async () => {
@@ -106,8 +111,17 @@ describe("the display window", () => {
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Next Tanda" })).not.toBeInTheDocument();
 
-    await rustSends({ kind: "cortina", title: "Silence", artist: null, next: null });
-    expect(screen.getByRole("heading", { name: "Silence" })).toBeInTheDocument();
+    await rustSends({
+      kind: "cortina",
+      title: "Silence",
+      artist: null,
+      previous: null,
+      next: null,
+    });
+    const now = screen.getByRole("region", { name: "Cortina" });
+    expect(now).toHaveTextContent(/^CortinaSilence$/);
+    expect(now.querySelector(".display-cortina-artist")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Previous Tanda" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Next Tanda" })).not.toBeInTheDocument();
   });
 

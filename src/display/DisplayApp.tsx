@@ -92,8 +92,8 @@ function useFullscreen(): boolean | null {
 /**
  * The display window, for the dancers: usually full screen on a second
  * monitor or a projector. It shows only what Rust sends it (see
- * `src-tauri/src/display.rs`): the playing tanda with the tandas around it,
- * or the cortina with the tanda that comes next, in the DJ's look.
+ * `src-tauri/src/display.rs`): the playing tanda or cortina, with the
+ * tandas around it, in the milonga's look.
  */
 export function DisplayApp() {
   const view = useFromRust<DisplayView>({ kind: "idle" }, getDisplay, onDisplay);
@@ -136,17 +136,13 @@ function content(view: DisplayView) {
     case "cortina":
       return (
         <>
+          <Around label="Previous Tanda" info={view.previous} className="display-previous" />
           <section className="display-now" aria-label="Cortina">
-            <p className="display-label">Cortina</p>
-            <h1 className="display-cortina-title">{view.title}</h1>
-            {view.artist && <p className="display-singer">{view.artist}</p>}
+            <h1 className="display-cortina-heading">Cortina</h1>
+            <p className="display-cortina-title">{view.title}</p>
+            {view.artist && <p className="display-cortina-artist">{view.artist}</p>}
           </section>
-          {view.next && (
-            <section className="display-coming" aria-label="Next Tanda">
-              <p className="display-label">Next Tanda</p>
-              <Header info={view.next} />
-            </section>
-          )}
+          <Around label="Next Tanda" info={view.next} className="display-next" />
         </>
       );
   }

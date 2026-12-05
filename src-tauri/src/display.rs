@@ -5,7 +5,8 @@
 //! - During a tanda: its header, its tracks with the playing one marked (a
 //!   track's orchestra only when it differs from the tanda's), and the
 //!   previous and next tandas' headers.
-//! - During a cortina: its title and artist, and the next tanda's header.
+//! - During a cortina: its title and artist, and the previous and next
+//!   tandas' headers.
 //! - Otherwise (stopped): nothing.
 //!
 //! Every header field shows only when the tanda has it. Empty tandas are
@@ -43,6 +44,7 @@ pub enum DisplayView {
     Cortina {
         title: String,
         artist: Option<String>,
+        previous: Option<Box<TandaInfo>>,
         next: Option<Box<TandaInfo>>,
     },
 }
@@ -83,6 +85,8 @@ pub fn display_view(milonga: &MilongaView, at: Option<PlayPos>) -> DisplayView {
                 title: cortina.track.title.clone(),
                 // The cortina's artist, read from the tag mapped to orchestra.
                 artist: cortina.track.orchestra.clone(),
+                // Slot `s` sits between tandas `s` and `s + 1`.
+                previous: header(milonga.tandas.iter().take(s + 1).rev()),
                 next: header(milonga.tandas.iter().skip(s + 1)),
             }
         }
@@ -370,15 +374,27 @@ mod tests {
     }
 
     #[test]
-    fn a_cortina_shows_its_title_and_artist_and_the_next_tanda() {
+    fn a_cortina_shows_its_title_and_artist_and_the_tandas_around_it() {
         assert_eq!(
             display_view(&milonga(), Some(PlayPos::Cortina { slot: 0 })),
             DisplayView::Cortina {
                 title: "Fly me to the moon".to_owned(),
                 artist: Some("Frank Sinatra".to_owned()),
+                previous: Some(Box::new(info("Carlos Di Sarli"))),
                 next: Some(Box::new(info("Osvaldo Pugliese"))),
             }
         );
+
+        // In slot 1 the tanda just before is empty: the one before that shows.
+        let mut milonga = milonga();
+        milonga.cortinas[1] = milonga.cortinas[0].clone();
+        let DisplayView::Cortina { previous, next, .. } =
+            display_view(&milonga, Some(PlayPos::Cortina { slot: 1 }))
+        else {
+            panic!("expected a cortina");
+        };
+        assert_eq!(previous.as_deref(), Some(&info("Carlos Di Sarli")));
+        assert_eq!(next.as_deref(), Some(&info("Osvaldo Pugliese")));
     }
 
     #[test]

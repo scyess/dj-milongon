@@ -43,7 +43,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. Rust coverage needs `rustup
 - **Track overrides:** metadata edits are saved in the milonga by default. They are written to the audio file's tags **only** through an explicit "Write changes back to original file" action. Never write tags as a side effect.
 - **Display window:** a second window, usually fullscreen on another monitor, for the dancers.
   - During a tanda: the tanda header, the tracks numbered in two columns with the playing one highlighted (its number becomes ▶), and the previous and next tandas' headers. A track's orchestra appears under it only if it differs from the tanda's.
-  - During a cortina: the cortina's title and artist, and the next tanda's header.
+  - During a cortina: a "Cortina" heading, the cortina's title (highlighted, exactly as tagged) and artist, and the previous and next tandas' headers, placed as during a tanda.
   - Every header field (orchestra, singer, years, style, genre, in that order) shows only when the tanda has it.
   - Its look (background color, an image fitted inside it and how far it fades into that color, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display). The fonts are bundled, so they work offline.
 - **Preview:** a second audio output (headphones), independent of the main output.

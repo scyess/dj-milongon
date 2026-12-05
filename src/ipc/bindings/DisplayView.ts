@@ -6,4 +6,4 @@ export type DisplayView = { "kind": "idle" } | { "kind": "tanda", info: TandaInf
 /**
  * The playing track's position in `tracks`.
  */
-current: number | null, previous: TandaInfo | null, next: TandaInfo | null, } | { "kind": "cortina", title: string, artist: string | null, next: TandaInfo | null, };
+current: number | null, previous: TandaInfo | null, next: TandaInfo | null, } | { "kind": "cortina", title: string, artist: string | null, previous: TandaInfo | null, next: TandaInfo | null, };

@@ -74,7 +74,9 @@ body {
   cursor: auto;
 }
 
-.display-tanda {
+/* The tandas before and after at the top and bottom, what's playing between. */
+.display-tanda,
+.display-cortina {
   justify-content: space-between;
 }
 
@@ -91,8 +93,7 @@ body {
   margin: 0;
 }
 
-.display-orchestra,
-.display-cortina-title {
+.display-orchestra {
   font-size: 9vmin;
   font-weight: 700;
   line-height: 1.15;
@@ -169,13 +170,26 @@ body {
   justify-content: flex-end;
 }
 
-.display-coming {
-  border-top: 1px solid var(--display-dim);
-  padding-top: 4vmin;
+/* "Cortina", then the cortina's title (highlighted) and artist (quieter). */
+.display-cortina-heading {
+  font-size: 7vmin;
+  font-weight: 700;
+  line-height: 1.15;
 }
 
-.display-coming .display-label {
-  margin-bottom: 2vmin;
+.display-now .display-cortina-title {
+  margin-top: 8vmin;
+  color: var(--display-accent);
+  font-size: 6.5vmin;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.display-now .display-cortina-artist {
+  margin-top: 1.5vmin;
+  color: var(--display-muted);
+  font-size: 4.5vmin;
+  font-weight: 700;
 }
 
 .display-fullscreen {
