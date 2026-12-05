@@ -10,8 +10,12 @@
 //!
 //! Every header field shows only when the tanda has it. Empty tandas are
 //! skipped when looking for the previous or next one, as playback skips them.
+//!
+//! How it looks (background image, font, colors) is a [`DisplayLook`], kept
+//! in the app settings.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use ts_rs::TS;
 
 use crate::metadata::derive::TandaInfo;
@@ -171,6 +175,77 @@ impl DisplayFeed {
     /// What the display shows now.
     pub fn shown(&self) -> DisplayView {
         self.shown.clone().unwrap_or(DisplayView::Idle)
+    }
+}
+
+/// How the display looks, the same for every milonga. Missing fields (a
+/// settings file from before they existed) take their defaults.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct DisplayLook {
+    /// An image file shown behind everything (`None`: plain dark).
+    pub background: Option<String>,
+    /// A font family name; the UI falls back to the default for one it
+    /// doesn't know.
+    pub font: String,
+    /// The text color, as `#rrggbb`. The UI derives the dimmer shades from it.
+    pub main_color: String,
+    /// The playing track and the labels, as `#rrggbb`.
+    pub highlight_color: String,
+}
+
+impl Default for DisplayLook {
+    fn default() -> Self {
+        Self {
+            background: None,
+            font: "Lobster".to_owned(),
+            main_color: "#f4f1ea".to_owned(),
+            highlight_color: "#e8b65c".to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum LookError {
+    #[error("“{0}” is not a color (expected #rrggbb)")]
+    Color(String),
+    #[error("choose a font")]
+    NoFont,
+    #[error("“{0}” is not an image file")]
+    Background(String),
+}
+
+/// The image types the display can show as its background (the file dialog
+/// offers the same).
+pub const IMAGE_EXTENSIONS: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "heic"];
+
+impl DisplayLook {
+    /// Checks a look before it's used: colors are `#rrggbb` (they go
+    /// straight into the display's styles), there is a font, and the
+    /// background is an absolute path to an image (the display window is
+    /// allowed to read that one file, so it mustn't be just any file).
+    pub fn checked(self) -> Result<Self, LookError> {
+        for color in [&self.main_color, &self.highlight_color] {
+            let hex = color.strip_prefix('#').unwrap_or("");
+            if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err(LookError::Color(color.clone()));
+            }
+        }
+        if self.font.trim().is_empty() {
+            return Err(LookError::NoFont);
+        }
+        if let Some(path) = &self.background {
+            let file = std::path::Path::new(path);
+            let image = file
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| IMAGE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()));
+            if !file.is_absolute() || !image {
+                return Err(LookError::Background(path.clone()));
+            }
+        }
+        Ok(self)
     }
 }
 
@@ -434,6 +509,47 @@ mod tests {
             height: 1080,
             main,
         }
+    }
+
+    #[test]
+    fn a_look_needs_real_colors_and_a_font() {
+        let look = DisplayLook::default();
+        assert_eq!(look.clone().checked(), Ok(look.clone()));
+        let with = |main: &str, font: &str| DisplayLook {
+            main_color: main.to_owned(),
+            font: font.to_owned(),
+            ..look.clone()
+        };
+        for bad in ["", "#fff", "f4f1ea", "#f4f1eg", "red;x"] {
+            assert_eq!(
+                with(bad, "Lobster").checked(),
+                Err(LookError::Color(bad.to_owned()))
+            );
+        }
+        assert_eq!(with("#000000", " ").checked(), Err(LookError::NoFont));
+
+        let background = |path: &str| DisplayLook {
+            background: Some(path.to_owned()),
+            ..look.clone()
+        };
+        assert!(background("/Users/dj/Pictures/Salon.JPG").checked().is_ok());
+        for bad in [
+            "/Users/dj/.ssh/id_rsa",
+            "Pictures/salon.jpg",
+            "/Users/dj/jpg",
+        ] {
+            assert_eq!(
+                background(bad).checked(),
+                Err(LookError::Background(bad.to_owned()))
+            );
+        }
+    }
+
+    #[test]
+    fn a_look_saved_before_a_field_existed_still_loads() {
+        let look: DisplayLook = serde_json::from_str(r#"{"font": "Cinzel"}"#).unwrap();
+        assert_eq!(look.font, "Cinzel");
+        assert_eq!(look.main_color, DisplayLook::default().main_color);
     }
 
     #[test]

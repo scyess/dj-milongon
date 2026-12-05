@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useMilongaStore } from "./milongaStore";
 import { CortinaPanel } from "./panel/CortinaPanel";
 import { MilongaSettings } from "./panel/MilongaSettings";
@@ -6,9 +7,10 @@ import { TrackPanel } from "./panel/TrackPanel";
 
 /**
  * The panel beside the milonga: shows the selected track, tanda or cortina
- * (each in its own file under `panel/`), or the milonga's settings.
+ * (each in its own file under `panel/`), or the milonga's settings. Then
+ * `children`, whatever the selection.
  */
-export function SidePanel() {
+export function SidePanel({ children }: { children?: ReactNode }) {
   const view = useMilongaStore((s) => s.view);
   const selection = useMilongaStore((s) => s.selection);
 
@@ -36,6 +38,7 @@ export function SidePanel() {
   return (
     <aside className="side-panel" aria-label="Details">
       {content}
+      {children}
     </aside>
   );
 }

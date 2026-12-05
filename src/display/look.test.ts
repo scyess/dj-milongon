@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { LOOK } from "../test/display";
+import { fontStack } from "./fonts";
+import { lookStyle, luminance, quieter } from "./look";
+
+describe("the display's look", () => {
+  it("knows light colors from dark ones", () => {
+    expect(luminance("#000000")).toBe(0);
+    expect(luminance("#ffffff")).toBeCloseTo(1);
+    expect(luminance("#f4f1ea")).toBeGreaterThan(0.8);
+  });
+
+  it("makes light text quieter by darkening it, and dark text by lightening it", () => {
+    expect(quieter("#ffffff", 0.5)).toBe("#808080");
+    expect(quieter("#000000", 0.5)).toBe("#808080");
+    expect(quieter("#202020", 0.25)).toBe("#585858");
+    expect(luminance(quieter("#f4f1ea", 0.35))).toBeLessThan(luminance("#f4f1ea"));
+  });
+
+  it("falls back to the default font for one it doesn't know", () => {
+    expect(fontStack("Cinzel")).toContain('"Cinzel"');
+    expect(fontStack("Comic Sans")).toBe(fontStack("Lobster"));
+  });
+
+  it("becomes custom properties for the stylesheet", () => {
+    expect(lookStyle(LOOK, null)).toEqual({
+      "--display-font": '"Lobster", cursive',
+      "--display-text": "#f4f1ea",
+      "--display-muted": quieter("#f4f1ea", 0.35),
+      "--display-dim": quieter("#f4f1ea", 0.55),
+      "--display-accent": "#e8b65c",
+      "--display-image": "none",
+    });
+    expect(lookStyle(LOOK, "asset://x.jpg")).toMatchObject({
+      "--display-image": 'url("asset://x.jpg")',
+    });
+  });
+});

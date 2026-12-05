@@ -1,11 +1,14 @@
 //! App settings that persist between launches, in `settings.json` in the
-//! app's config folder. For now the audio devices and the display monitor;
-//! milestone 7 adds the rest (cortina folder, default fade time, tag mapping).
+//! app's config folder. For now the audio devices and the display window (its
+//! monitor and look); milestone 7 adds the rest (cortina folder, default fade
+//! time, tag mapping).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::display::DisplayLook;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +22,9 @@ pub struct Settings {
     /// (`None`: it was last opened in a window, or never).
     #[serde(default)]
     pub display_screen: Option<String>,
+    /// How the display window looks.
+    #[serde(default)]
+    pub display_look: DisplayLook,
 }
 
 impl Settings {
@@ -91,6 +97,10 @@ mod tests {
             main_device: Some("coreaudio:speakers".into()),
             preview_device: None,
             display_screen: Some("Projector".into()),
+            display_look: DisplayLook {
+                background: Some("/pictures/floor.jpg".into()),
+                ..DisplayLook::default()
+            },
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
@@ -101,6 +111,7 @@ mod tests {
             None,
             "a file from before the display window still loads"
         );
+        assert_eq!(Settings::load(&path).display_look, DisplayLook::default());
 
         fs::write(&path, "not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default(), "unreadable");

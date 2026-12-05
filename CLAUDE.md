@@ -42,9 +42,10 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. Rust coverage needs `rustup
   - The fade time has an app-wide default, which each milonga can override.
 - **Track overrides:** metadata edits are saved in the milonga by default. They are written to the audio file's tags **only** through an explicit "Write changes back to original file" action. Never write tags as a side effect.
 - **Display window:** a second window, usually fullscreen on another monitor, for the dancers.
-  - During a tanda: the tanda header, the ordered track list with the current track highlighted, and the previous and next tandas' headers. A track's orchestra appears next to it only if it differs from the tanda's.
+  - During a tanda: the tanda header, the tracks numbered in two columns with the playing one highlighted (its number becomes ▶), and the previous and next tandas' headers. A track's orchestra appears under it only if it differs from the tanda's.
   - During a cortina: the cortina's title and artist, and the next tanda's header.
-  - Every header field (orchestra, singer, years, genre, style) shows only when the tanda has it.
+  - Every header field (orchestra, singer, years, style, genre, in that order) shows only when the tanda has it.
+  - Its look (background image, font, main and highlight colors) is an app setting, set in the side panel's Display section. The fonts are bundled, so they work offline.
 - **Preview:** a second audio output (headphones), independent of the main output.
 - **No library:** tracks are dragged from Finder (files or folders) straight onto the milonga. There is no separate track library or index.
 - **Track references:** absolute file paths. Missing files are flagged and can't be played. Re-linking paths across machines is deferred.
@@ -65,19 +66,20 @@ src-tauri/src/
                         order.rs (pure play-order rules), loader.rs, silence.rs,
                         outputs.rs (device choice, opening, switching; via the OutputOpener trait),
                         device.rs (the real devices: the only code that touches sound hardware)
-  settings.rs           app settings file (audio devices, display monitor)
-  display.rs            PURE: what the display window shows (DisplayFeed follows playback), monitor choice
+  settings.rs           app settings file (audio devices, display monitor and look)
+  display.rs            PURE: what the display window shows (DisplayFeed follows playback), its look, monitor names and choice
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features
   milonga/ (panel/: one file per side-panel view) player/
-  display/              the display window's page (display.html → main.tsx) and the main window's Display control
+  display/              the display window's page (display.html → main.tsx), and in the main window the Display control
+                        (header) and the look panel (App passes it to the side panel)
 ```
 
 Rules:
 
 - Domain logic lives in pure Rust modules with unit tests. The UI renders and sends user actions to Rust; it doesn't reimplement derivation rules.
-- The playback engine owns audio state and **sends events** (`playback`, `preview`) to the main window. The display window gets only `display`, which Rust sends when what it shows changes.
+- The playback engine owns audio state and **sends events** (`playback`, `preview`) to the main window. The display window gets only `display`, which Rust sends when what it shows changes, and `display-look`. It loads the background image through the asset protocol, which Rust opens for that one file.
 - The audio thread never waits on a lock: controllers talk to decks only through channels. Locks in `AppState` are taken in one order: session, player, preview, outputs, settings, display.
 - No dependency cycles between modules. Rust layers, bottom up: `tracks`, `milonga` → `metadata` → `playback`, `session` → `display` → `commands`. In the UI, `milonga/` may use `player/`, never the reverse; `App` wires them together.
 - Code that touches hardware or the OS sits behind a trait (`Loader`, `SilenceMeter`, `OutputOpener`) so the logic around it is tested with fakes.

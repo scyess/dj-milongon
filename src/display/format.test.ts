@@ -11,9 +11,9 @@ const full = {
 
 describe("tanda headers", () => {
   it("show every field the tanda has", () => {
-    expect(details(full)).toBe("1940 – 1941 · Tango · Traditional");
+    expect(details(full)).toBe("1940 – 1941 · Traditional · Tango");
     expect(oneLine(full)).toBe(
-      "Carlos Di Sarli · Roberto Rufino · 1940 – 1941 · Tango · Traditional",
+      "Carlos Di Sarli · Roberto Rufino · 1940 – 1941 · Traditional · Tango",
     );
   });
 

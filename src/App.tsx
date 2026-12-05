@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { DisplayControl } from "./display/DisplayControl";
+import { DisplayLookPanel } from "./display/DisplayLookPanel";
 import { getAppVersion } from "./ipc/commands";
 import { onCloseRequested } from "./ipc/window";
 import { MilongaPane } from "./milonga/MilongaPane";
@@ -66,7 +67,7 @@ function App() {
         <DisplayControl />
       </header>
       <main className="app-panes">
-        <MilongaPane />
+        <MilongaPane belowDetails={<DisplayLookPanel />} />
       </main>
       <PlayerBar view={view} startAt={playStart(selection)} />
     </div>

@@ -1,44 +1,107 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import type { DisplayLook } from "../ipc/bindings/DisplayLook";
+import type { DisplayTrack } from "../ipc/bindings/DisplayTrack";
 import type { DisplayView } from "../ipc/bindings/DisplayView";
 import type { TandaInfo } from "../ipc/bindings/TandaInfo";
-import { getDisplay, onDisplay } from "../ipc/display";
+import {
+  getDisplay,
+  getDisplayLook,
+  imageUrl,
+  isDisplayFullscreen,
+  makeDisplayFullscreen,
+  onDisplay,
+  onDisplayLook,
+} from "../ipc/display";
 import { details, oneLine } from "./format";
+import { lookStyle } from "./look";
 import "./display.css";
 
 /**
- * The display window, for the dancers: usually full screen on a second
- * monitor or a projector. It shows only what Rust sends it (see
- * `src-tauri/src/display.rs`): the playing tanda with the tandas around it,
- * or the cortina with the tanda that comes next.
+ * Follows what Rust sends on `subscribe`, after asking once with `ask`.
+ * Listens first, so nothing sent while asking is lost; an event that
+ * arrives before the answer is newer, so the answer is then ignored.
  */
-export function DisplayApp() {
-  const [view, setView] = useState<DisplayView>({ kind: "idle" });
-
+function useFromRust<T>(
+  initial: T,
+  ask: () => Promise<T>,
+  subscribe: (handler: (value: T) => void) => Promise<() => void>,
+): T {
+  const [value, setValue] = useState(initial);
   useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
-    // Listen first, so nothing sent while asking is lost; an event that
-    // arrives before the answer is newer, so the answer is then ignored.
     let heard = false;
-    onDisplay((next) => {
+    subscribe((next) => {
       heard = true;
-      setView(next);
+      setValue(next);
     }).then((fn) => {
       if (cancelled) fn();
       else unlisten = fn;
     });
-    getDisplay()
+    ask()
       .then((current) => {
-        if (!heard && !cancelled) setView(current);
+        if (!heard && !cancelled) setValue(current);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
       unlisten?.();
     };
+    // `ask` and `subscribe` are module functions: they never change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  return value;
+}
 
-  return <main className={`display display-${view.kind}`}>{content(view)}</main>;
+/** Whether the window is full screen; re-checked whenever it resizes. */
+function useFullscreen(): boolean | null {
+  const [fullscreen, setFullscreen] = useState<boolean | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const check = () => {
+      isDisplayFullscreen()
+        .then((now) => {
+          if (!cancelled) setFullscreen(now);
+        })
+        .catch(() => {});
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("resize", check);
+    };
+  }, []);
+  return fullscreen;
+}
+
+/**
+ * The display window, for the dancers: usually full screen on a second
+ * monitor or a projector. It shows only what Rust sends it (see
+ * `src-tauri/src/display.rs`): the playing tanda with the tandas around it,
+ * or the cortina with the tanda that comes next, in the DJ's look.
+ */
+export function DisplayApp() {
+  const view = useFromRust<DisplayView>({ kind: "idle" }, getDisplay, onDisplay);
+  const look = useFromRust<DisplayLook | null>(null, getDisplayLook, onDisplayLook);
+  const fullscreen = useFullscreen();
+
+  const style = look ? lookStyle(look, look.background && imageUrl(look.background)) : undefined;
+  const windowed = fullscreen === false;
+  return (
+    <main className={`display display-${view.kind}${windowed ? " windowed" : ""}`} style={style}>
+      {content(view)}
+      {windowed && (
+        <button
+          type="button"
+          className="display-fullscreen"
+          onClick={() => void makeDisplayFullscreen().catch(() => {})}
+        >
+          Full screen
+        </button>
+      )}
+    </main>
+  );
 }
 
 function content(view: DisplayView) {
@@ -48,25 +111,12 @@ function content(view: DisplayView) {
     case "tanda":
       return (
         <>
-          <Around label="Previous tanda" info={view.previous} />
+          <Around label="Previous Tanda" info={view.previous} className="display-previous" />
           <section className="display-now" aria-label="Now playing">
             <Header info={view.info} />
-            <ol className="display-tracks">
-              {view.tracks.map((track, i) => (
-                <li
-                  key={i}
-                  className={trackClass(i, view.current)}
-                  aria-current={i === view.current || undefined}
-                >
-                  {track.title}
-                  {track.orchestra && (
-                    <span className="display-track-orchestra">{track.orchestra}</span>
-                  )}
-                </li>
-              ))}
-            </ol>
+            <Tracks tracks={view.tracks} current={view.current} />
           </section>
-          <Around label="Next tanda" info={view.next} />
+          <Around label="Next Tanda" info={view.next} className="display-next" />
         </>
       );
     case "cortina":
@@ -78,14 +128,36 @@ function content(view: DisplayView) {
             {view.artist && <p className="display-singer">{view.artist}</p>}
           </section>
           {view.next && (
-            <section className="display-coming" aria-label="Next tanda">
-              <p className="display-label">Next tanda</p>
+            <section className="display-coming" aria-label="Next Tanda">
+              <p className="display-label">Next Tanda</p>
               <Header info={view.next} />
             </section>
           )}
         </>
       );
   }
+}
+
+/**
+ * The tanda's tracks, numbered, in two columns read top to bottom (1 and 2
+ * on the left, 3 and 4 on the right). The playing track's number becomes ▶,
+ * so its title stays in line with the others.
+ */
+function Tracks({ tracks, current }: { tracks: DisplayTrack[]; current: number | null }) {
+  const rows = Math.ceil(tracks.length / 2);
+  return (
+    <ol className="display-tracks" style={{ "--rows": rows } as CSSProperties}>
+      {tracks.map((track, i) => (
+        <li key={i} className={trackClass(i, current)} aria-current={i === current || undefined}>
+          <span className="display-track-number" aria-hidden="true">
+            {i === current ? "▶" : `${i + 1}.`}
+          </span>
+          <span className="display-track-title">{track.title}</span>
+          {track.orchestra && <span className="display-track-orchestra">{track.orchestra}</span>}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 /** Played tracks are dimmed; the playing one stands out. */
@@ -108,12 +180,21 @@ function Header({ info }: { info: TandaInfo }) {
 }
 
 /** The previous or next tanda, on one line; nothing if there's none. */
-function Around({ label, info }: { label: string; info: TandaInfo | null }) {
+function Around({
+  label,
+  info,
+  className,
+}: {
+  label: string;
+  info: TandaInfo | null;
+  className: string;
+}) {
   const line = info ? oneLine(info) : "";
-  if (!line) return <div className="display-around" />;
+  if (!line) return <div className={`display-around ${className}`} />;
   return (
-    <section className="display-around" aria-label={label}>
-      <span className="display-label">{label}</span> {line}
+    <section className={`display-around ${className}`} aria-label={label}>
+      <span className="display-label">{label}</span>
+      <span className="display-around-line">{line}</span>
     </section>
   );
 }

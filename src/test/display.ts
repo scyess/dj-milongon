@@ -1,3 +1,4 @@
+import type { DisplayLook } from "../ipc/bindings/DisplayLook";
 import type { DisplaySetup } from "../ipc/bindings/DisplaySetup";
 
 /** A laptop running the app, with a projector plugged in. */
@@ -10,7 +11,15 @@ export const SETUP: DisplaySetup = {
   open: false,
 };
 
-/** Answers the command the Display control sends on start. */
+/** The look Rust starts with (its defaults). */
+export const LOOK: DisplayLook = {
+  background: null,
+  font: "Lobster",
+  mainColor: "#f4f1ea",
+  highlightColor: "#e8b65c",
+};
+
+/** Answers the commands the Display control and look panel send on start. */
 export function displayHandlers() {
-  return { display_setup: () => SETUP };
+  return { display_setup: () => SETUP, display_look: () => LOOK };
 }

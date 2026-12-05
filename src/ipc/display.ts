@@ -1,5 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import type { DisplayLook } from "./bindings/DisplayLook";
 import type { DisplaySetup } from "./bindings/DisplaySetup";
 import type { DisplayView } from "./bindings/DisplayView";
 
@@ -35,4 +37,44 @@ export function closeDisplay(): Promise<void> {
 /** Rust says whether the display window is open (it can also be closed directly). */
 export function onDisplayOpen(handler: (open: boolean) => void): Promise<UnlistenFn> {
   return listen<boolean>("display-open", (event) => handler(event.payload));
+}
+
+/** Whether the display window is full screen. */
+export function isDisplayFullscreen(): Promise<boolean> {
+  return invoke<boolean>("display_is_fullscreen");
+}
+
+/** Makes the display window full screen on the monitor it's on, and remembers that monitor. */
+export function makeDisplayFullscreen(): Promise<void> {
+  return invoke<void>("display_fullscreen");
+}
+
+/** How the display looks (kept in the app settings). */
+export function getDisplayLook(): Promise<DisplayLook> {
+  return invoke<DisplayLook>("display_look");
+}
+
+/** Changes how the display looks; returns the look as saved. */
+export function setDisplayLook(look: DisplayLook): Promise<DisplayLook> {
+  return invoke<DisplayLook>("display_set_look", { look });
+}
+
+/** Rust sends the display window its new look when the DJ changes it. */
+export function onDisplayLook(handler: (look: DisplayLook) => void): Promise<UnlistenFn> {
+  return listen<DisplayLook>("display-look", (event) => handler(event.payload));
+}
+
+/** Shows the Open dialog for a background image. Returns `null` if cancelled. */
+export function pickBackgroundImage(): Promise<string | null> {
+  return open({
+    title: "Choose a background image",
+    filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "gif", "heic"] }],
+    multiple: false,
+    directory: false,
+  });
+}
+
+/** A URL the display window can load a local image file from. */
+export function imageUrl(path: string): string {
+  return convertFileSrc(path);
 }

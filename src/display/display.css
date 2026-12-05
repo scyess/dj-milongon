@@ -1,16 +1,14 @@
 /*
  * The display window: read from across a dance floor, often on a projector.
- * Always dark (a bright screen in a dim room dazzles), and sized from the
- * window so it fills any screen.
+ * Dark by default (a bright screen in a dim room dazzles), and sized from
+ * the window so it fills any screen. The DJ's look (font, colors, background
+ * image) arrives as the custom properties set in look.ts; these are the
+ * defaults until it does.
  */
+@import "./fonts.css";
+
 :root {
-  --display-bg: #0b0b0f;
-  --display-text: #f4f1ea;
-  --display-muted: #a29e96;
-  --display-dim: #6c6963;
-  --display-accent: #e8b65c;
   color-scheme: dark;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
 }
 
 * {
@@ -25,20 +23,37 @@ body,
 }
 
 body {
-  background: var(--display-bg);
-  color: var(--display-text);
-  cursor: none;
+  background: #0b0b0f;
   overflow: hidden;
 }
 
 .display {
+  --display-font: "Lobster", cursive;
+  --display-text: #f4f1ea;
+  --display-muted: #a29e96;
+  --display-dim: #6c6963;
+  --display-accent: #e8b65c;
+  --display-image: none;
+
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 4vmin;
-  padding: 5vmin 7vmin;
+  padding: 4vmin 5vmin;
   text-align: center;
+  color: var(--display-text);
+  font-family: var(--display-font);
+  /* Don't fake bold or italic in fonts that have no such face (Lobster). */
+  font-synthesis: none;
+  background: #0b0b0f var(--display-image) center / cover no-repeat;
+  cursor: none;
+}
+
+/* Out of full screen the DJ is moving the window around: show the pointer. */
+.display.windowed {
+  cursor: auto;
 }
 
 .display-tanda {
@@ -47,9 +62,7 @@ body {
 
 .display-label {
   color: var(--display-accent);
-  font-size: 2.6vmin;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
+  font-size: 3vmin;
   margin: 0;
 }
 
@@ -64,7 +77,7 @@ body {
 .display-cortina-title {
   font-size: 9vmin;
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.15;
 }
 
 .display-singer {
@@ -75,17 +88,42 @@ body {
 .display-details {
   color: var(--display-muted);
   font-size: 4vmin;
-  margin-top: 1.5vmin;
+  margin-top: 1vmin;
 }
 
+/* Two columns read top to bottom; --rows is set from the track count. */
 .display-tracks {
   list-style: none;
   margin: 5vmin 0 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1.4vmin;
-  font-size: 4.2vmin;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--rows, 2), auto);
+  grid-auto-columns: fit-content(42vw);
+  justify-content: center;
+  column-gap: 8vmin;
+  row-gap: 2.5vmin;
+  font-size: 4.6vmin;
+  text-align: left;
+}
+
+/* Number, then title; anything more about the track goes under the title. */
+.display-tracks li {
+  display: grid;
+  grid-template-columns: 1.8em auto;
+  align-items: baseline;
+  font-weight: 700;
+}
+
+.display-track-number {
+  grid-row: 1 / span 2;
+}
+
+.display-track-orchestra {
+  grid-column: 2;
+  color: var(--display-muted);
+  font-size: 0.6em;
+  font-weight: 400;
 }
 
 .display-tracks li.played {
@@ -94,29 +132,23 @@ body {
 
 .display-tracks li.current {
   color: var(--display-accent);
-  font-weight: 700;
-}
-
-.display-tracks li.current::before {
-  content: "▶ ";
-}
-
-.display-track-orchestra {
-  color: var(--display-muted);
-  font-size: 0.75em;
-  font-weight: 400;
-  margin-left: 0.8em;
 }
 
 .display-around {
-  min-height: 3.5vmin;
+  min-height: 4vmin;
+  display: flex;
+  align-items: baseline;
+  gap: 3vmin;
   color: var(--display-muted);
   font-size: 3vmin;
 }
 
-.display-around .display-label {
-  font-size: 2.2vmin;
-  margin-right: 0.6em;
+.display-previous {
+  justify-content: flex-start;
+}
+
+.display-next {
+  justify-content: flex-end;
 }
 
 .display-coming {
@@ -126,4 +158,27 @@ body {
 
 .display-coming .display-label {
   margin-bottom: 2vmin;
+}
+
+.display-fullscreen {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 6px 12px;
+  border: 1px solid rgb(255 255 255 / 40%);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font:
+    14px -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  cursor: pointer;
+}
+
+.display-fullscreen:hover,
+.display-fullscreen:focus-visible {
+  background: rgb(0 0 0 / 85%);
+  border-color: #fff;
 }

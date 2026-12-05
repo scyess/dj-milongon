@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { onFileDrop, type Point } from "../ipc/fileDrop";
 import { DROP_TARGET_ATTRIBUTE, dropTargetAt, encodeTarget } from "./dropTarget";
 import { useMilongaStore } from "./milongaStore";
@@ -11,9 +11,10 @@ const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 /**
  * The milonga: the whole main window. Tracks arrive by dragging files or
  * folders from Finder onto a tanda (adds to it), a cortina slot (fills it),
- * or the space below the last tanda (starts a new tanda).
+ * or the space below the last tanda (starts a new tanda). `belowDetails`
+ * goes at the bottom of the side panel (App puts the display's look there).
  */
-export function MilongaPane() {
+export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
   const view = useMilongaStore((s) => s.view);
   const busy = useMilongaStore((s) => s.busy);
   const notice = useMilongaStore((s) => s.notice);
@@ -131,7 +132,7 @@ export function MilongaPane() {
             Drag tracks or folders from Finder here to start a tanda.
           </p>
         )}
-        <SidePanel />
+        <SidePanel>{belowDetails}</SidePanel>
       </div>
     </section>
   );

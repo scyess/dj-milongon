@@ -1,8 +1,11 @@
 import { emit } from "@tauri-apps/api/event";
-import { act, render, screen, within } from "@testing-library/react";
+import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { DisplayView } from "../ipc/bindings/DisplayView";
 import type { TandaInfo } from "../ipc/bindings/TandaInfo";
+import { LOOK } from "../test/display";
 import { fakeBackend } from "../test/milonga";
 import { DisplayApp } from "./DisplayApp";
 
@@ -35,9 +38,17 @@ const cortina: DisplayView = {
   next: info("Juan D'Arienzo", { genre: "Milonga", years: "1937" }),
 };
 
-function setup(initial: DisplayView) {
-  fakeBackend({ display_view: () => initial });
+type Handlers = Parameters<typeof fakeBackend>[0];
+
+function setup(initial: DisplayView, handlers: Handlers = {}) {
+  const calls = fakeBackend({
+    display_view: () => initial,
+    display_look: () => LOOK,
+    display_is_fullscreen: () => true,
+    ...handlers,
+  });
   render(<DisplayApp />);
+  return calls;
 }
 
 /** Rust says the display changed. */
@@ -49,19 +60,22 @@ describe("the display window", () => {
     const now = within(await screen.findByRole("region", { name: "Now playing" }));
     expect(now.getByRole("heading", { name: "Carlos Di Sarli" })).toBeInTheDocument();
     expect(now.getByText("Roberto Rufino")).toBeInTheDocument();
-    expect(now.getByText("1940 – 1941 · Tango · Traditional")).toBeInTheDocument();
+    expect(now.getByText("1940 – 1941 · Traditional · Tango")).toBeInTheDocument();
 
     const tracks = now.getAllByRole("listitem");
     expect(tracks.map((t) => t.className)).toEqual(["played", "current", ""]);
     expect(tracks[1]).toHaveAttribute("aria-current", "true");
-    expect(tracks[1]).toHaveTextContent("Champagne tango" + "Juan D'Arienzo");
-    expect(tracks[0]).toHaveTextContent(/^Bahía Blanca$/);
+    // The playing track's number becomes ▶; its own orchestra goes under it.
+    expect(tracks[1]).toHaveTextContent("▶" + "Champagne tango" + "Juan D'Arienzo");
+    expect(tracks[0]).toHaveTextContent(/^1\.Bahía Blanca$/);
+    expect(tracks[2]).toHaveTextContent(/^3\.Corazón$/);
+    expect(now.getByRole("list")).toHaveStyle({ "--rows": "2" });
 
-    expect(screen.getByRole("region", { name: "Previous tanda" })).toHaveTextContent(
-      "Osvaldo Pugliese · Vals · Traditional",
+    expect(screen.getByRole("region", { name: "Previous Tanda" })).toHaveTextContent(
+      "Osvaldo Pugliese · Traditional · Vals",
     );
-    expect(screen.getByRole("region", { name: "Next tanda" })).toHaveTextContent(
-      "Juan D'Arienzo · Milonga · Traditional",
+    expect(screen.getByRole("region", { name: "Next Tanda" })).toHaveTextContent(
+      "Juan D'Arienzo · Traditional · Milonga",
     );
   });
 
@@ -73,10 +87,10 @@ describe("the display window", () => {
     const now = within(screen.getByRole("region", { name: "Cortina" }));
     expect(now.getByRole("heading", { name: "Fly me to the moon" })).toBeInTheDocument();
     expect(now.getByText("Frank Sinatra")).toBeInTheDocument();
-    const next = within(screen.getByRole("region", { name: "Next tanda" }));
+    const next = within(screen.getByRole("region", { name: "Next Tanda" }));
     expect(next.getByRole("heading", { name: "Juan D'Arienzo" })).toBeInTheDocument();
-    expect(next.getByText("1937 · Milonga · Traditional")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Previous tanda" })).not.toBeInTheDocument();
+    expect(next.getByText("1937 · Traditional · Milonga")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Previous Tanda" })).not.toBeInTheDocument();
   });
 
   it("leaves out what isn't there", async () => {
@@ -90,11 +104,11 @@ describe("the display window", () => {
     });
     expect(await screen.findByText("Untagged")).not.toHaveClass("current");
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Next tanda" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Next Tanda" })).not.toBeInTheDocument();
 
     await rustSends({ kind: "cortina", title: "Silence", artist: null, next: null });
     expect(screen.getByRole("heading", { name: "Silence" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Next tanda" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Next Tanda" })).not.toBeInTheDocument();
   });
 
   it("is blank when nothing is playing", async () => {
@@ -106,10 +120,65 @@ describe("the display window", () => {
 
   it("keeps what Rust sent if it arrives before the answer to its question", async () => {
     let answer: (view: DisplayView) => void = () => {};
-    fakeBackend({ display_view: () => new Promise<DisplayView>((resolve) => (answer = resolve)) });
-    render(<DisplayApp />);
+    setup(diSarli, {
+      display_view: () => new Promise<DisplayView>((resolve) => (answer = resolve)),
+    });
     await rustSends(cortina);
     await act(async () => answer({ kind: "idle" }));
     expect(screen.getByRole("region", { name: "Cortina" })).toBeInTheDocument();
   });
+
+  it("uses the DJ's look, and follows changes to it", async () => {
+    mockConvertFileSrc("macos");
+    setup(diSarli);
+    const main = screen.getByRole("main");
+    await waitForStyle(main, "--display-font", '"Lobster", cursive');
+    expect(main).toHaveStyle({
+      "--display-text": "#f4f1ea",
+      "--display-accent": "#e8b65c",
+      "--display-image": "none",
+    });
+
+    await act(() =>
+      emit("display-look", {
+        background: "/pictures/floor.jpg",
+        font: "Cinzel",
+        mainColor: "#000000",
+        highlightColor: "#ff0000",
+      }),
+    );
+    expect(main.style.getPropertyValue("--display-font")).toContain("Cinzel");
+    expect(main).toHaveStyle({ "--display-text": "#000000", "--display-accent": "#ff0000" });
+    expect(main.style.getPropertyValue("--display-image")).toBe(
+      'url("asset://localhost/%2Fpictures%2Ffloor.jpg")',
+    );
+  });
+
+  it("offers a Full screen button only when it isn't full screen", async () => {
+    const user = userEvent.setup();
+    let fullscreen = false;
+    const calls = setup(diSarli, {
+      display_is_fullscreen: () => fullscreen,
+      display_fullscreen: () => {
+        fullscreen = true;
+        return null;
+      },
+    });
+    const button = await screen.findByRole("button", { name: "Full screen" });
+    expect(screen.getByRole("main")).toHaveClass("windowed");
+
+    await user.click(button);
+    expect(calls.some((c) => c.cmd === "display_fullscreen")).toBe(true);
+    // Going full screen resizes the window, which checks again.
+    await act(async () => fireEvent(window, new Event("resize")));
+    expect(screen.queryByRole("button", { name: "Full screen" })).not.toBeInTheDocument();
+    expect(screen.getByRole("main")).not.toHaveClass("windowed");
+  });
 });
+
+/** Waits until Rust's answer has set a custom property on `element`. */
+async function waitForStyle(element: HTMLElement, property: string, value: string) {
+  await screen.findByRole("region", { name: "Now playing" });
+  await act(async () => {});
+  expect(element.style.getPropertyValue(property)).toBe(value);
+}
