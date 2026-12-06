@@ -2,6 +2,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { vi } from "vitest";
 import type { DropResult } from "../ipc/bindings/DropResult";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
+import type { Replaced } from "../ipc/bindings/Replaced";
 import type { TandaView } from "../ipc/bindings/TandaView";
 import type { Track } from "../ipc/bindings/Track";
 import type { TrackOverrides } from "../ipc/bindings/TrackOverrides";
@@ -75,6 +76,11 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
     cortinas: tandas.slice(1).map(() => null),
     ...overrides,
   };
+}
+
+/** Rust's answer to New or Open once the milonga has been replaced. */
+export function done(view: MilongaView): Replaced {
+  return { kind: "done", view };
 }
 
 export function makeDropResult(view: MilongaView, overrides: Partial<DropResult> = {}): DropResult {

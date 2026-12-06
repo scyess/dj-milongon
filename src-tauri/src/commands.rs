@@ -160,31 +160,45 @@ pub async fn milonga_view(app: AppHandle) -> Result<MilongaView, CommandError> {
     blocking(app, |state| Ok(state.session()?.view())).await
 }
 
-/// Replaces the open milonga with an empty one. The UI asks about unsaved changes first.
+/// What New or Open did.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum Replaced {
+    /// The other milonga is open. (Boxed: a `MilongaView` is large, and an
+    /// enum is as big as its largest variant.)
+    Done { view: Box<MilongaView> },
+    /// Nothing changed: the milonga is playing and the DJ hasn't agreed to
+    /// stop it. The UI asks, then calls again with `stop`.
+    Playing,
+}
+
+/// Replaces the open milonga with an empty one. The UI asks about unsaved
+/// changes first, and whether to stop the music (`stop`: see [`replace_milonga`]).
 #[tauri::command]
-pub async fn milonga_new(app: AppHandle) -> Result<MilongaView, CommandError> {
+pub async fn milonga_new(app: AppHandle, stop: bool) -> Result<Replaced, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
-        let mut session = state.session()?;
-        *session = Session::new();
-        milonga_replaced(&handle, state, &session)?;
-        Ok(session.view())
+        replace_milonga(&handle, state, Session::new(), stop)
     })
     .await
 }
 
-/// Opens a milonga file. The UI asks about unsaved changes first.
+/// Opens a milonga file. The UI asks about unsaved changes first, and
+/// whether to stop the music (`stop`: see [`replace_milonga`]).
 #[tauri::command]
-pub async fn milonga_open(app: AppHandle, path: String) -> Result<MilongaView, CommandError> {
+pub async fn milonga_open(
+    app: AppHandle,
+    path: String,
+    stop: bool,
+) -> Result<Replaced, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         // Read the file and its tracks' tags before locking, so the UI stays
-        // responsive and a failed open leaves the current milonga untouched.
+        // responsive and a failed open leaves the current milonga (and the
+        // music) untouched.
         let opened = Session::open(Path::new(&path), &state.tag_mapping)?;
-        let mut session = state.session()?;
-        *session = opened;
-        milonga_replaced(&handle, state, &session)?;
-        Ok(session.view())
+        replace_milonga(&handle, state, opened, stop)
     })
     .await
 }
@@ -289,15 +303,41 @@ fn follow_display(
     Ok(())
 }
 
-/// A different milonga replaced the open one: the playing item finishes,
-/// then playback stops.
-fn milonga_replaced(
+/// Puts `milonga` in place of the open one, unless the music plays and the
+/// DJ hasn't agreed to stop it (`stop`): Rust decides, since the UI's idea
+/// of "playing" can be a moment behind. Anything else that plays (or is
+/// paused) stops; with `stop`, the display window closes too.
+fn replace_milonga(
     app: &AppHandle,
     state: &AppState,
-    session: &Session,
-) -> Result<(), CommandError> {
-    state.player()?.detach();
-    milonga_changed(app, state, session)
+    milonga: Session,
+    stop: bool,
+) -> Result<Replaced, CommandError> {
+    let view = {
+        let mut session = state.session()?;
+        if !state.player()?.replaced(stop) {
+            return Ok(Replaced::Playing);
+        }
+        *session = milonga;
+        milonga_changed(app, state, &session)?;
+        session.view()
+    };
+    if stop {
+        close_display(app);
+    }
+    Ok(Replaced::Done {
+        view: Box::new(view),
+    })
+}
+
+/// Closes the display window if it's open. Best effort: the milonga has
+/// already changed, so a failure here mustn't fail the command.
+fn close_display(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(DISPLAY_WINDOW)
+        && let Err(err) = window.destroy()
+    {
+        eprintln!("could not close the display: {err}");
+    }
 }
 
 fn emit<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: &T) {

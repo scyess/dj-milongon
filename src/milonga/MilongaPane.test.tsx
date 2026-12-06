@@ -5,6 +5,7 @@ import type { MilongaView } from "../ipc/bindings/MilongaView";
 import {
   aimAt,
   createFakeDrop,
+  done,
   fakeBackend,
   makeDropResult,
   makeTanda,
@@ -212,12 +213,15 @@ describe("MilongaPane", () => {
         path: "/m/Saturday.milonga",
         tandas: [makeTanda(["A"])],
       });
-      const calls = await renderPane(makeView(), { milonga_open: () => saturday });
+      const calls = await renderPane(makeView(), { milonga_open: () => done(saturday) });
 
       act(() => fakeDrop.current!.drop(["/m/Saturday.milonga"]));
 
       expect(await screen.findByRole("heading", { name: "Saturday" })).toBeInTheDocument();
-      expect(called(calls, "milonga_open")[0].args).toEqual({ path: "/m/Saturday.milonga" });
+      expect(called(calls, "milonga_open")[0].args).toEqual({
+        path: "/m/Saturday.milonga",
+        stop: false,
+      });
       expect(called(calls, "milonga_drop")).toHaveLength(0);
     });
 
@@ -278,7 +282,7 @@ describe("MilongaPane", () => {
       const user = userEvent.setup();
       const calls = await renderPane(twoTandas, {
         "plugin:dialog|message": () => "Cancel",
-        milonga_new: () => makeView(),
+        milonga_new: () => done(makeView()),
       });
 
       await user.click(screen.getByRole("button", { name: "New" }));
@@ -292,7 +296,7 @@ describe("MilongaPane", () => {
       const user = userEvent.setup();
       await renderPane(twoTandas, {
         "plugin:dialog|message": () => "Discard",
-        milonga_new: () => makeView(),
+        milonga_new: () => done(makeView()),
       });
 
       await user.click(screen.getByRole("button", { name: "New" }));
@@ -309,7 +313,7 @@ describe("MilongaPane", () => {
       });
       const calls = await renderPane(makeView(), {
         "plugin:dialog|open": () => "/m/Saturday.milonga",
-        milonga_open: () => saturday,
+        milonga_open: () => done(saturday),
       });
 
       await user.click(screen.getByRole("button", { name: "Open…" }));

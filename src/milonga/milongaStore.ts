@@ -2,8 +2,10 @@ import { create } from "zustand";
 import type { DropTarget } from "../ipc/bindings/DropTarget";
 import type { Edit } from "../ipc/bindings/Edit";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
+import type { Replaced } from "../ipc/bindings/Replaced";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
 import * as ipc from "../ipc/milonga";
+import { usePlayerStore } from "../player/playerStore";
 import { describeDrop } from "./format";
 import { countOverrides } from "./overrides";
 import { selectionAfter, type Selection } from "./selection";
@@ -45,9 +47,14 @@ export type MilongaState = {
   writeTags: (at: TrackPos) => Promise<void>;
   /** `target` is null when the drop missed every drop target. */
   drop: (paths: string[], target: DropTarget | null) => Promise<void>;
+  /**
+   * Starts a new milonga. While one plays (not paused), asks first whether
+   * to stop it; Yes stops playback and closes the display window.
+   */
   newMilonga: () => Promise<void>;
-  /** Opens `path`, or asks for a file if none is given. */
+  /** Opens `path`, or asks for a file if none is given; asks first while one plays, as New does. */
   open: (path?: string) => Promise<void>;
+  /** Save and Save As never touch playback or the display. */
   save: () => Promise<void>;
   saveAs: () => Promise<void>;
   /** Asks about unsaved changes if there are any. True if it's fine to proceed. */
@@ -101,6 +108,38 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     return !view?.dirty || ipc.confirmDiscard(view.name);
   }
 
+  /**
+   * Before another milonga replaces the open one: asks whether to stop the
+   * one playing, then about unsaved changes. Null if the DJ cancelled;
+   * otherwise whether to stop playback. Paused doesn't count as playing:
+   * Pause is how the DJ stops (there is no Stop button). Rust clears a
+   * paused track anyway, without closing the display.
+   */
+  async function readyToReplace(then: "new" | "open"): Promise<{ stop: boolean } | null> {
+    const playing = usePlayerStore.getState().playback?.state === "playing";
+    if (playing && !(await ipc.confirmStopPlaying(then))) return null;
+    if (!(await confirmDiscard())) return null;
+    return { stop: playing };
+  }
+
+  /**
+   * Runs New or Open in Rust. Rust has the last word on whether the music
+   * plays (the player bar can be a moment behind, e.g. just after Resume):
+   * if it refuses, asks now, and on Yes runs it again, stopping.
+   */
+  async function replaceWith(
+    then: "new" | "open",
+    stop: boolean,
+    run: (stop: boolean) => Promise<Replaced>,
+  ) {
+    let result = await run(stop);
+    if (result.kind === "playing") {
+      if (!(await ipc.confirmStopPlaying(then))) return;
+      result = await run(true);
+    }
+    if (result.kind === "done") replace(result.view);
+  }
+
   /** Another milonga replaces the open one. */
   function replace(view: MilongaView) {
     set({ view, notice: null, selection: null, generation: get().generation + 1 });
@@ -118,9 +157,12 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
   }
 
   async function open(path?: string) {
-    if (!(await confirmDiscard())) return;
+    const ready = await readyToReplace("open");
+    if (!ready) return;
+    // Cancelling the file dialog still stops nothing: Rust stops playback
+    // only once the chosen file has opened.
     const chosen = path ?? (await ipc.pickMilongaToOpen());
-    if (chosen) replace(await ipc.openMilonga(chosen));
+    if (chosen) await replaceWith("open", ready.stop, (stop) => ipc.openMilonga(chosen, stop));
   }
 
   return {
@@ -148,7 +190,8 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     newMilonga: () =>
       enqueue(async () => {
-        if (await confirmDiscard()) replace(await ipc.newMilonga());
+        const ready = await readyToReplace("new");
+        if (ready) await replaceWith("new", ready.stop, ipc.newMilonga);
       }),
 
     open: (path) => enqueue(() => open(path)),

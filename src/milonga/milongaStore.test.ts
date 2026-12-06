@@ -1,15 +1,27 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import type { PlayState } from "../ipc/bindings/PlayState";
+import { initialPlayerState, usePlayerStore } from "../player/playerStore";
 import { LOOK } from "../test/display";
-import { fakeBackend, makeView } from "../test/milonga";
+import { done, fakeBackend, makeView } from "../test/milonga";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
+/** What Rust last said about the main output. */
+function playerIs(state: PlayState) {
+  usePlayerStore.setState({
+    playback: { state, fading: false, fadeMs: 3000, current: null, next: null, notice: null },
+  });
+}
+
 describe("the milonga store", () => {
-  beforeEach(() => useMilongaStore.setState(initialMilongaState));
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    usePlayerStore.setState(initialPlayerState);
+  });
 
   it("drops an edit made in a milonga that has since been replaced", async () => {
     const calls = fakeBackend({
       milonga_view: () => makeView(),
-      milonga_open: () => makeView({ name: "Saturday", path: "/m/Saturday.milonga" }),
+      milonga_open: () => done(makeView({ name: "Saturday", path: "/m/Saturday.milonga" })),
       milonga_edit: () => makeView({ name: "Saturday", dirty: true }),
     });
     const store = useMilongaStore.getState();
@@ -38,7 +50,7 @@ describe("the milonga store", () => {
       },
       milonga_new: () => {
         order.push("new");
-        return makeView();
+        return done(makeView());
       },
     });
     const store = useMilongaStore.getState();
@@ -55,5 +67,178 @@ describe("the milonga store", () => {
     expect(after.generation).toBe(first + 1);
     expect(after.selection).toBeNull();
     expect(after.notice).toBeNull();
+  });
+});
+
+describe("New and Open while a milonga plays", () => {
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    usePlayerStore.setState(initialPlayerState);
+  });
+
+  const saturday = makeView({ name: "Saturday", path: "/m/Saturday.milonga" });
+
+  /** A backend whose dialogs answer from `answers`, in order. */
+  function backend(answers: string[], view = makeView()) {
+    const calls = fakeBackend({
+      milonga_view: () => view,
+      milonga_new: () => done(makeView()),
+      milonga_open: () => done(saturday),
+      "plugin:dialog|open": () => "/m/Saturday.milonga",
+      "plugin:dialog|message": () => answers.shift() ?? "unexpected question",
+    });
+    const questions = () =>
+      calls
+        .filter((c) => c.cmd === "plugin:dialog|message")
+        .map((c) => (c.args as { message: string }).message);
+    const sent = (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.args);
+    return { questions, sent };
+  }
+
+  it("asks before New, and stops playback on Yes", async () => {
+    const { questions, sent } = backend(["Yes"]);
+    await useMilongaStore.getState().load();
+    playerIs("playing");
+    await useMilongaStore.getState().newMilonga();
+    expect(questions()).toEqual(["The current milonga is playing. Stop and create a new one?"]);
+    expect(sent("milonga_new")).toEqual([{ stop: true }]);
+  });
+
+  it("asks before Open, and changes nothing on Cancel", async () => {
+    const { questions, sent } = backend(["Cancel"]);
+    await useMilongaStore.getState().load();
+    playerIs("playing");
+    await useMilongaStore.getState().open();
+    expect(questions()).toEqual(["The current milonga is playing. Stop and open another one?"]);
+    expect(sent("plugin:dialog|open")).toEqual([]);
+    expect(sent("milonga_open")).toEqual([]);
+  });
+
+  it("asks before Open, and opens the picked file on Yes", async () => {
+    const { questions, sent } = backend(["Yes"]);
+    await useMilongaStore.getState().load();
+    playerIs("playing");
+    await useMilongaStore.getState().open();
+    expect(questions()).toHaveLength(1);
+    expect(sent("milonga_open")).toEqual([{ path: "/m/Saturday.milonga", stop: true }]);
+    expect(useMilongaStore.getState().view?.name).toBe("Saturday");
+  });
+
+  it("asks for a dropped milonga file too", async () => {
+    const { questions, sent } = backend(["Yes"]);
+    await useMilongaStore.getState().load();
+    playerIs("playing");
+    await useMilongaStore.getState().drop(["/m/Saturday.milonga"], null);
+    expect(questions()).toHaveLength(1);
+    expect(sent("milonga_open")).toEqual([{ path: "/m/Saturday.milonga", stop: true }]);
+  });
+
+  it("then asks about unsaved changes, and Cancel there stops nothing", async () => {
+    const { questions, sent } = backend(["Yes", "Cancel"], makeView({ dirty: true }));
+    await useMilongaStore.getState().load();
+    playerIs("playing");
+    await useMilongaStore.getState().newMilonga();
+    expect(questions()).toEqual([
+      "The current milonga is playing. Stop and create a new one?",
+      "Your changes to “Untitled milonga” haven't been saved and will be lost.",
+    ]);
+    expect(sent("milonga_new")).toEqual([]);
+  });
+
+  it("stops nothing if the Open dialog is cancelled", async () => {
+    const calls = fakeBackend({
+      milonga_view: () => makeView(),
+      "plugin:dialog|message": () => "Yes",
+      "plugin:dialog|open": () => null,
+    });
+    await useMilongaStore.getState().load();
+    playerIs("playing");
+    await useMilongaStore.getState().open();
+    expect(calls.map((c) => c.cmd)).toEqual([
+      "milonga_view",
+      "plugin:dialog|message",
+      "plugin:dialog|open",
+    ]);
+  });
+
+  it.each<PlayState>(["stopped", "paused"])("doesn't ask when %s", async (state) => {
+    const { questions, sent } = backend([]);
+    await useMilongaStore.getState().load();
+    playerIs(state);
+    await useMilongaStore.getState().newMilonga();
+    await useMilongaStore.getState().open("/m/Saturday.milonga");
+    expect(questions()).toEqual([]);
+    expect(sent("milonga_new")).toEqual([{ stop: false }]);
+    expect(sent("milonga_open")).toEqual([{ path: "/m/Saturday.milonga", stop: false }]);
+  });
+
+  it("never asks before Save or Save As", async () => {
+    const calls = fakeBackend({
+      milonga_view: () => saturday,
+      milonga_save: () => saturday,
+      "plugin:dialog|save": () => "/m/Sunday.milonga",
+    });
+    await useMilongaStore.getState().load();
+    playerIs("playing");
+    await useMilongaStore.getState().save();
+    await useMilongaStore.getState().saveAs();
+    expect(calls.map((c) => c.cmd)).toEqual([
+      "milonga_view",
+      "milonga_save",
+      "plugin:dialog|save",
+      "milonga_save",
+    ]);
+  });
+
+  describe("when the player bar is a moment behind Rust", () => {
+    /** Rust plays, though the player store still says paused (e.g. just after Resume). */
+    function racing(answers: string[]) {
+      const calls = fakeBackend({
+        milonga_view: () => makeView(),
+        milonga_new: ({ stop }) => (stop ? done(saturday) : { kind: "playing" }),
+        "plugin:dialog|message": () => answers.shift() ?? "unexpected question",
+      });
+      const sent = () => calls.filter((c) => c.cmd === "milonga_new").map((c) => c.args);
+      const asked = () => calls.filter((c) => c.cmd === "plugin:dialog|message").length;
+      return { sent, asked };
+    }
+
+    it("asks once Rust says the music plays, and stops it on Yes", async () => {
+      const { sent, asked } = racing(["Yes"]);
+      await useMilongaStore.getState().load();
+      playerIs("paused");
+      await useMilongaStore.getState().newMilonga();
+      expect(asked()).toBe(1);
+      expect(sent()).toEqual([{ stop: false }, { stop: true }]);
+      expect(useMilongaStore.getState().view?.name).toBe("Saturday");
+    });
+
+    it("keeps the milonga on Cancel", async () => {
+      const { sent, asked } = racing(["Cancel"]);
+      await useMilongaStore.getState().load();
+      const before = useMilongaStore.getState().generation;
+      playerIs("paused");
+      await useMilongaStore.getState().newMilonga();
+      expect(asked()).toBe(1);
+      expect(sent()).toEqual([{ stop: false }]);
+      expect(useMilongaStore.getState().generation).toBe(before);
+      expect(useMilongaStore.getState().view?.name).toBe("Untitled milonga");
+    });
+  });
+
+  it("keeps the milonga, and says why, if the other one fails to open after Yes", async () => {
+    fakeBackend({
+      milonga_view: () => makeView(),
+      milonga_open: () => Promise.reject("not a valid milonga file"),
+      "plugin:dialog|message": () => "Yes",
+    });
+    await useMilongaStore.getState().load();
+    const before = useMilongaStore.getState().generation;
+    playerIs("playing");
+    await useMilongaStore.getState().open("/m/Broken.milonga");
+    const after = useMilongaStore.getState();
+    expect(after.error).toBe("not a valid milonga file");
+    expect(after.generation).toBe(before);
+    expect(after.view?.name).toBe("Untitled milonga");
   });
 });

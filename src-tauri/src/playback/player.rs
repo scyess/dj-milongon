@@ -88,8 +88,6 @@ pub struct Player {
     /// The entry the cursor points at, as it was when it started.
     last: Option<Entry>,
     fading: bool,
-    /// The milonga was replaced (New, Open): finish the current item, then stop.
-    detached: bool,
     notice: Option<String>,
     /// Each file's silence (for "Minimum gap").
     silences: SilenceCache,
@@ -106,7 +104,6 @@ impl Player {
             cursor: None,
             last: None,
             fading: false,
-            detached: false,
             notice: None,
             silences: SilenceCache::new(silence),
         }
@@ -163,7 +160,6 @@ impl Player {
         self.last = Some(entry);
         self.state = PlayState::Playing;
         self.fading = false;
-        self.detached = false;
         self.notice = None;
         self.queue_next(milonga);
         Ok(())
@@ -248,7 +244,6 @@ impl Player {
         self.cursor = None;
         self.last = None;
         self.fading = false;
-        self.detached = false;
     }
 
     /// "Fade cortina": fades the playing cortina over the milonga's fade
@@ -273,14 +268,22 @@ impl Player {
         self.queue_next(milonga);
     }
 
-    /// A different milonga was opened (or a new one started): let the
-    /// current item finish, then stop.
-    pub fn detach(&mut self) {
-        if self.state == PlayState::Stopped {
-            return;
+    /// Another milonga is about to replace the one this plays from (New,
+    /// Open). `stop` says the DJ agreed to stop the music. While it plays
+    /// without that, refuses and changes nothing: returns false, and the UI
+    /// asks the DJ. Otherwise stops, so nothing of the old milonga stays in
+    /// the player; a paused item is stopped without asking (Pause is how the
+    /// DJ stops).
+    #[must_use]
+    pub fn replaced(&mut self, stop: bool) -> bool {
+        match self.state {
+            PlayState::Playing if !stop => false,
+            PlayState::Stopped => true,
+            PlayState::Playing | PlayState::Paused => {
+                self.stop();
+                true
+            }
         }
-        self.detached = true;
-        self.unqueue();
     }
 
     /// Handles an event from the deck. Returns whether the view changed.
@@ -321,8 +324,7 @@ impl Player {
                 self.current = None;
                 self.fading = false;
                 if self.queued.is_none() {
-                    // The end of the milonga (or of the last item before it
-                    // was replaced).
+                    // The end of the milonga.
                     self.stop();
                 }
                 true
@@ -332,7 +334,7 @@ impl Player {
 
     /// Makes sure the deck has the right next item queued.
     fn queue_next(&mut self, milonga: &Milonga) {
-        if self.state == PlayState::Stopped || self.detached {
+        if self.state == PlayState::Stopped {
             return;
         }
         if !self.driver.has_deck() {
@@ -686,20 +688,37 @@ mod tests {
     }
 
     #[test]
-    fn a_replaced_milonga_lets_the_current_item_finish_then_stops() {
+    fn a_playing_milonga_is_replaced_only_once_the_dj_agrees_to_stop_it() {
         let (mut player, deck) = player();
         let old = milonga(&[&["a1", "a2"]], &[]);
         player.play_from(&old, track(0, 0)).unwrap();
         sent(&deck);
 
-        let new = milonga(&[&["x1", "x2"]], &[]);
-        player.detach();
-        player.refresh(&new);
-        assert_eq!(sent(&deck), ["queue none"]);
-        assert_eq!(player.view(&new).current.unwrap().at, None);
+        assert!(!player.replaced(false), "refused: the UI asks first");
+        assert!(sent(&deck).is_empty());
+        assert_eq!(player.state(), PlayState::Playing);
 
-        player.on_event(&new, DeckEvent::Finished { token: 1 });
+        assert!(player.replaced(true));
+        assert_eq!(sent(&deck), ["stop"]);
+        let view = player.view(&milonga(&[&["x1"]], &[]));
+        assert_eq!(view.state, PlayState::Stopped);
+        assert!(view.current.is_none() && view.next.is_none());
+    }
+
+    #[test]
+    fn a_replaced_milonga_stops_a_paused_item_without_asking() {
+        let (mut player, deck) = player();
+        let old = milonga(&[&["a1", "a2"]], &[]);
+        player.play_from(&old, track(0, 0)).unwrap();
+        player.pause();
+        sent(&deck);
+
+        assert!(player.replaced(false));
+        assert_eq!(sent(&deck), ["stop"]);
         assert_eq!(player.state(), PlayState::Stopped);
+
+        assert!(player.replaced(false));
+        assert!(sent(&deck).is_empty(), "nothing more to stop");
     }
 
     #[test]

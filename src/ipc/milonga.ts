@@ -4,6 +4,7 @@ import type { DropResult } from "./bindings/DropResult";
 import type { DropTarget } from "./bindings/DropTarget";
 import type { Edit } from "./bindings/Edit";
 import type { MilongaView } from "./bindings/MilongaView";
+import type { Replaced } from "./bindings/Replaced";
 import type { TrackPos } from "./bindings/TrackPos";
 
 /**
@@ -18,12 +19,18 @@ export function getMilonga(): Promise<MilongaView> {
   return invoke<MilongaView>("milonga_view");
 }
 
-export function newMilonga(): Promise<MilongaView> {
-  return invoke<MilongaView>("milonga_new");
+/**
+ * Starts a new milonga. `stop`: the DJ agreed to stop the music, so Rust
+ * stops playback and closes the display window. Without it, Rust refuses
+ * (`{ kind: "playing" }`) while the music plays.
+ */
+export function newMilonga(stop: boolean): Promise<Replaced> {
+  return invoke<Replaced>("milonga_new", { stop });
 }
 
-export function openMilonga(path: string): Promise<MilongaView> {
-  return invoke<MilongaView>("milonga_open", { path });
+/** Opens a milonga file; `stop` as for {@link newMilonga}. */
+export function openMilonga(path: string, stop: boolean): Promise<Replaced> {
+  return invoke<Replaced>("milonga_open", { path, stop });
 }
 
 /** Saves to `path` (Save As), or with `null` to where it was last saved. */
@@ -81,6 +88,17 @@ export function pickSavePath(suggestedName: string): Promise<string | null> {
     title: "Save milonga",
     defaultPath: `${suggestedName}.milonga`,
     filters: [FILE_FILTER],
+  });
+}
+
+/** Asks whether to stop the milonga that's playing, before New (`"new"`) or Open (`"open"`). */
+export function confirmStopPlaying(then: "new" | "open"): Promise<boolean> {
+  const action = then === "new" ? "create a new one" : "open another one";
+  return ask(`The current milonga is playing. Stop and ${action}?`, {
+    title: "Stop the milonga?",
+    kind: "warning",
+    okLabel: "Yes",
+    cancelLabel: "Cancel",
   });
 }
 
