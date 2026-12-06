@@ -151,8 +151,8 @@ Key design points:
      - Save and Save As never affect playback or the display.
    - Running times (owner's request, 2026-12-05), each with no heading:
      - Each tanda's header shows the tanda's total time at the far right, lined up with the tracks' Time column: its tracks plus the gaps between them (the milonga's "Between tracks of a tanda" setting).
-     - The top bar, in line with the milonga's name and buttons, shows the milonga's total time: all its tracks, plus the gaps between the tracks of each tanda.
-     - To settle when building: whether the milonga's total includes the cortinas (at full length, since a fade is decided live), and how to count a "Minimum gap" (it depends on the silence measured in each file).
+     - The milonga's total time goes in the summary with the counts of tandas and tracks (owner's call, 2026-12-05), e.g. "14 tandas, 132 tracks, 1:23:13 (without cortinas)": all the tanda tracks plus the gaps between the tracks of each tanda, never the cortinas.
+     - Gaps count as the gap setting's time between each pair of tracks in a tanda. "Minimum gap" counts the same as "Fixed gap" (owner's call), ignoring the silence already in the files.
    - On Windows, check that drop targets highlight under the cursor. Tauri passes the platform's drag position through unconverted: Windows reports physical pixels (divided by the scale factor), macOS points (see the decision log). See `toCssPixels` in `src/ipc/fileDrop.ts`.
 
 ## Claude Code agents (`<project>/.claude/agents/`)
