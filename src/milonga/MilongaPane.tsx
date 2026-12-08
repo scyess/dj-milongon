@@ -4,6 +4,7 @@ import { DROP_TARGET_ATTRIBUTE, dropTargetAt, encodeTarget } from "./dropTarget"
 import { describeTime } from "./format";
 import { useMilongaStore } from "./milongaStore";
 import { MilongaList } from "./MilongaList";
+import { MilongaTitle } from "./MilongaTitle";
 import { SidePanel } from "./SidePanel";
 import "./milonga.css";
 
@@ -99,17 +100,7 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
   return (
     <section className={`pane milonga-pane${dragging ? " dragging" : ""}`} aria-label="Milonga">
       <div className="milonga-toolbar">
-        <h2>
-          {view?.name ?? "Milonga"}
-          {view?.dirty && (
-            <>
-              <span className="dirty-marker" title="Unsaved changes" aria-hidden="true">
-                •
-              </span>
-              <span className="visually-hidden">, unsaved changes</span>
-            </>
-          )}
-        </h2>
+        <MilongaTitle view={view} />
         <button type="button" onClick={newMilonga} disabled={busy}>
           New
         </button>

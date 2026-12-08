@@ -102,6 +102,11 @@ pub enum Edit {
     SetDisplayLook {
         look: DisplayLook,
     },
+    /// Renames the milonga (the file keeps its name). Blank or `None` names
+    /// it after its file again.
+    SetTitle {
+        title: Option<String>,
+    },
 }
 
 /// Everything the UI shows of the open milonga.
@@ -109,7 +114,8 @@ pub enum Edit {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct MilongaView {
-    /// The file name without extension, or "Untitled milonga".
+    /// The DJ's title for it, else the file name without extension, else
+    /// "Untitled milonga".
     pub name: String,
     /// Where it's saved, or `None` if it never was.
     pub path: Option<String>,
@@ -321,6 +327,7 @@ impl Session {
             }
             Edit::SetFadeMs { ms } => milonga.set_fade_ms(ms),
             Edit::SetTrackGap { gap } => milonga.set_track_gap(gap),
+            Edit::SetTitle { title } => milonga.set_title(title.as_deref()),
             Edit::SetDisplayLook { look } => {
                 let look = look.checked()?;
                 // A newly chosen image must be there. One that's missing
@@ -371,6 +378,18 @@ impl Session {
         &self.milonga
     }
 
+    /// The DJ's title, else the file's name without extension, else
+    /// "Untitled milonga".
+    fn name(&self) -> String {
+        if let Some(title) = self.milonga.title() {
+            return title.to_owned();
+        }
+        self.path.as_deref().and_then(Path::file_stem).map_or_else(
+            || "Untitled milonga".to_owned(),
+            |s| s.to_string_lossy().into_owned(),
+        )
+    }
+
     pub fn view(&self) -> MilongaView {
         let tandas: Vec<TandaView> = self
             .milonga
@@ -410,10 +429,7 @@ impl Session {
             .collect();
 
         MilongaView {
-            name: self.path.as_deref().and_then(Path::file_stem).map_or_else(
-                || "Untitled milonga".to_owned(),
-                |s| s.to_string_lossy().into_owned(),
-            ),
+            name: self.name(),
             path: self.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
             dirty: self.dirty,
             fade_ms: self.milonga.fade_ms(),
@@ -784,6 +800,38 @@ mod tests {
             },
             "no cortina, no gap between tandas"
         );
+    }
+
+    #[test]
+    fn renaming_names_the_milonga_until_the_title_is_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = two_tandas();
+        session.save(Some(&dir.path().join("Saturday"))).unwrap();
+        assert_eq!(session.view().name, "Saturday");
+
+        let rename = |title: Option<&str>| Edit::SetTitle {
+            title: title.map(Into::into),
+        };
+        session
+            .apply(rename(Some("  Milonga del Sábado ")))
+            .unwrap();
+        let view = session.view();
+        assert_eq!(view.name, "Milonga del Sábado");
+        assert!(view.dirty);
+        assert!(
+            view.path.unwrap().ends_with("Saturday.milonga"),
+            "the file keeps its name"
+        );
+
+        session.apply(rename(Some("   "))).unwrap();
+        assert_eq!(session.view().name, "Saturday", "back to the file's name");
+        session.apply(rename(Some("Domingo"))).unwrap();
+        session.apply(rename(None)).unwrap();
+        assert_eq!(session.view().name, "Saturday");
+
+        let mut untitled = Session::new();
+        untitled.apply(rename(Some("Domingo"))).unwrap();
+        assert_eq!(untitled.view().name, "Domingo");
     }
 
     #[test]

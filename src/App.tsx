@@ -20,6 +20,10 @@ function handleShortcut(event: KeyboardEvent) {
   const action = actions[event.key.toLowerCase()];
   if (action) {
     event.preventDefault();
+    // A field being typed in (the milonga's name, a side-panel field) keeps
+    // its text on blur, so blur it first: its edit then queues ahead of the
+    // save, and New or Open sees the milonga as changed.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     void action();
   }
 }

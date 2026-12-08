@@ -40,6 +40,8 @@
 //! - 5: optional `display` (how the display window looks; see `look.rs`).
 //!   Older files have none, which means the default look.
 //! - 6: optional `display.imageFade`. Older files have none: no fade.
+//! - 7: optional `title` (the DJ's name for the milonga). Older files have
+//!   none: the milonga is named after its file.
 //!
 //! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
 //! the list above, and converting the old version in [`from_text`].
@@ -54,7 +56,7 @@ use thiserror::Error;
 use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -152,11 +154,11 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let mut milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Versions 2 to 5 are subsets of 6 (a missing `trackGap` means none,
+        // Versions 2 to 6 are subsets of 7 (a missing `trackGap` means none,
         // a missing `display` the default look, a missing `imageFade` no
-        // fade), apart from version 2's track `style` overrides, which serde
-        // skips as unknown fields.
-        2..=6 => parse::<File<Milonga>>(text)?.milonga,
+        // fade, a missing `title` the file's name), apart from version 2's
+        // track `style` overrides, which serde skips as unknown fields.
+        2..=7 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -269,7 +271,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 6\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 7\n"),
             "{text}"
         );
 
@@ -435,6 +437,37 @@ items:
   - path: /Music/a.mp3
 ";
         assert_eq!(from_text(v3).unwrap().track_gap(), TrackGap::None);
+    }
+
+    #[test]
+    fn the_title_round_trips_and_older_files_have_none() {
+        let mut milonga = Milonga::default();
+        let text = to_text(&milonga).unwrap();
+        assert!(!text.contains("title"), "no title, none written: {text}");
+
+        milonga.set_title(Some("Milonga del Sábado"));
+        let text = to_text(&milonga).unwrap();
+        assert!(text.contains("title: Milonga del Sábado"), "{text}");
+        assert_eq!(from_text(&text).unwrap(), milonga);
+
+        let v6 = "schemaVersion: 6\nitems: []\n";
+        assert_eq!(from_text(v6).unwrap().title(), None);
+        // YAML's tricky strings stay strings.
+        milonga.set_title(Some("no"));
+        let reloaded = from_text(&to_text(&milonga).unwrap()).unwrap();
+        assert_eq!(reloaded.title(), Some("no"));
+    }
+
+    #[test]
+    fn a_hand_edited_title_is_tidied_and_a_blank_one_means_none() {
+        let text = "schemaVersion: 7\ntitle: '   '\nitems: []\n";
+        assert_eq!(from_text(text).unwrap().title(), None);
+        let text = "schemaVersion: 7\ntitle: '  Sábado  '\nitems: []\n";
+        let milonga = from_text(text).unwrap();
+        assert_eq!(milonga.title(), Some("Sábado"));
+        let mut tidy = Milonga::default();
+        tidy.set_title(Some("Sábado"));
+        assert_eq!(milonga, tidy, "equal to one named in the app");
     }
 
     #[test]

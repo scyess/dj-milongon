@@ -10,7 +10,8 @@ import type { TrackView } from "./TrackView";
  */
 export type MilongaView = { 
 /**
- * The file name without extension, or "Untitled milonga".
+ * The DJ's title for it, else the file name without extension, else
+ * "Untitled milonga".
  */
 name: string, 
 /**

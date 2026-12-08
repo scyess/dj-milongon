@@ -8,7 +8,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
 
@@ -36,6 +36,14 @@ pub enum EditError {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Milonga {
+    /// The name the DJ gave it; without one, it's named after its file.
+    /// Always tidy (see [`tidy_title`]), even when read from a hand-edited file.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_title"
+    )]
+    title: Option<String>,
     /// Fade time for "Fade cortina", overriding the app-wide default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fade_ms: Option<u32>,
@@ -47,6 +55,22 @@ pub struct Milonga {
     display: DisplayLook,
     #[serde(default)]
     items: Vec<Item>,
+}
+
+/// A title as kept: trimmed, and `None` if blank.
+fn tidy_title(title: Option<&str>) -> Option<String> {
+    title
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(str::to_owned)
+}
+
+/// Reads `title` from a file through [`tidy_title`], so a hand-edited one
+/// keeps the same rule as one typed in the app. (Like doing the check in a
+/// Java constructor rather than in every getter.)
+fn deserialize_title<'de, D: Deserializer<'de>>(reader: D) -> Result<Option<String>, D::Error> {
+    let title = Option::<String>::deserialize(reader)?;
+    Ok(tidy_title(title.as_deref()))
 }
 
 /// What plays between two tracks of the same tanda. (Cortinas get no extra
@@ -319,6 +343,18 @@ impl Milonga {
             Item::Cortina(slot) => Some(slot),
             Item::Tanda(_) => None,
         })
+    }
+
+    /// The DJ's name for the milonga, if any: never blank, and without
+    /// surrounding spaces.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// Names the milonga; a blank title (or `None`) goes back to naming it
+    /// after its file. Surrounding spaces are dropped.
+    pub fn set_title(&mut self, title: Option<&str>) {
+        self.title = tidy_title(title);
     }
 
     /// The milonga's own fade time, if it overrides the default.

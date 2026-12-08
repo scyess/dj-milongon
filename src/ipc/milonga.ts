@@ -82,11 +82,23 @@ export function pickMilongaToOpen(): Promise<string | null> {
   return open({ title: "Open milonga", filters: [FILE_FILTER], multiple: false, directory: false });
 }
 
-/** Shows the Save dialog. Returns `null` if cancelled. */
+/**
+ * A milonga's name as a file name: the characters macOS or Windows refuse
+ * in file names become "-", and Windows also refuses trailing dots and spaces.
+ */
+export function fileNameFor(name: string): string {
+  const safe = name.replace(/[\\/:*?"<>|]/g, "-").replace(/[. ]+$/, "");
+  return safe === "" ? "Untitled milonga" : safe;
+}
+
+/**
+ * Shows the Save dialog, suggesting the milonga's name as the file name.
+ * Returns `null` if cancelled.
+ */
 export function pickSavePath(suggestedName: string): Promise<string | null> {
   return save({
     title: "Save milonga",
-    defaultPath: `${suggestedName}.milonga`,
+    defaultPath: `${fileNameFor(suggestedName)}.milonga`,
     filters: [FILE_FILTER],
   });
 }

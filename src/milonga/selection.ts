@@ -102,6 +102,7 @@ export function selectionAfter(edit: Edit, selection: Selection, slots = 0): Sel
     case "setFadeMs":
     case "setTrackGap":
     case "setDisplayLook":
+    case "setTitle":
       return selection;
   }
 }

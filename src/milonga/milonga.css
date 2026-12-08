@@ -21,6 +21,42 @@
   color: var(--text);
 }
 
+/* The name looks like a heading, and shows it can be clicked to rename. */
+.milonga-title button {
+  margin: 0;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: text;
+}
+
+.milonga-title button:hover,
+.milonga-title button:focus-visible {
+  border-color: var(--border);
+}
+
+/* A pencil on hover or keyboard focus, so renaming can be found. */
+.rename-hint {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  opacity: 0;
+}
+
+.milonga-title button:hover .rename-hint,
+.milonga-title button:focus-visible .rename-hint {
+  opacity: 1;
+}
+
+.milonga-title input {
+  width: 24ch;
+  padding: 2px 4px;
+  font: inherit;
+}
+
 .dirty-marker {
   margin-left: 4px;
   color: var(--accent);

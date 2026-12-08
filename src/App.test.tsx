@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -92,6 +92,38 @@ describe("App", () => {
     await user.keyboard("{Meta>}s{/Meta}");
 
     await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_save")).toBe(true));
+  });
+
+  it("keeps a name being typed when ⌘S saves, and asks about it on ⌘N", async () => {
+    const user = userEvent.setup();
+    const renamed = { ...saturday, name: "Domingo", dirty: true };
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      app_version: () => "0.0.0",
+      milonga_view: () => saturday,
+      milonga_edit: () => renamed,
+      milonga_save: () => ({ ...renamed, dirty: false }),
+      "plugin:dialog|message": () => "Cancel",
+    });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Saturday" }));
+    await user.clear(screen.getByRole("textbox", { name: "Milonga name" }));
+    await user.type(screen.getByRole("textbox", { name: "Milonga name" }), "Domingo");
+
+    await user.keyboard("{Meta>}s{/Meta}");
+    await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_save")).toBe(true));
+    const order = calls.map((c) => c.cmd).filter((cmd) => cmd.startsWith("milonga_"));
+    expect(order).toEqual(["milonga_view", "milonga_edit", "milonga_save"]);
+
+    // Typed but not yet kept when ⌘N comes: it counts as unsaved.
+    act(() => useMilongaStore.setState({ view: saturday }));
+    await user.click(screen.getByRole("button", { name: "Saturday" }));
+    await user.type(screen.getByRole("textbox", { name: "Milonga name" }), "x");
+    await user.keyboard("{Meta>}n{/Meta}");
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "plugin:dialog|message")).toHaveLength(1),
+    );
   });
 
   it("lets the window close freely when nothing is unsaved", async () => {

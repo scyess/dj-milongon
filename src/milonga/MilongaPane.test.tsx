@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
+import { fileNameFor } from "../ipc/milonga";
 import {
   aimAt,
   createFakeDrop,
@@ -270,6 +271,93 @@ describe("MilongaPane", () => {
       aimAt(screen.getByRole("region", { name: "Tanda 1" }));
       act(() => fakeDrop.current!.drop(["/a.mp3"]));
       expect(await screen.findByRole("alert")).toHaveTextContent("there is no tanda 5");
+    });
+  });
+
+  describe("renaming", () => {
+    const saturday = makeView({ name: "Saturday", path: "/m/Saturday.milonga" });
+    const nameField = () => screen.getByRole("textbox", { name: "Milonga name" });
+
+    it("renames the milonga in place", async () => {
+      const user = userEvent.setup();
+      const calls = await renderPane(saturday, {
+        milonga_edit: () => ({ ...saturday, name: "Milonga del Sábado", dirty: true }),
+      });
+
+      await user.click(screen.getByRole("button", { name: "Saturday" }));
+      expect(nameField()).toHaveValue("Saturday");
+      expect(nameField()).toHaveFocus();
+      await user.clear(nameField());
+      await user.type(nameField(), "  Milonga del Sábado {Enter}");
+
+      expect(
+        await screen.findByRole("heading", { name: "Milonga del Sábado, unsaved changes" }),
+      ).toBeInTheDocument();
+      expect(called(calls, "milonga_edit").map((c) => c.args)).toEqual([
+        { edit: { kind: "setTitle", title: "Milonga del Sábado" } },
+      ]);
+    });
+
+    it("goes back to the file's name when the name is emptied, also on clicking away", async () => {
+      const user = userEvent.setup();
+      const calls = await renderPane(saturday, { milonga_edit: () => saturday });
+      await user.click(screen.getByRole("button", { name: "Saturday" }));
+      await user.clear(nameField());
+      await user.click(document.body);
+      await waitFor(() => expect(called(calls, "milonga_edit")).toHaveLength(1));
+      expect(called(calls, "milonga_edit")[0].args).toEqual({
+        edit: { kind: "setTitle", title: null },
+      });
+      expect(screen.queryByRole("textbox", { name: "Milonga name" })).not.toBeInTheDocument();
+    });
+
+    it("changes nothing on Escape, or when the name stays the same", async () => {
+      const user = userEvent.setup();
+      const calls = await renderPane(saturday);
+      await user.click(screen.getByRole("button", { name: "Saturday" }));
+      await user.type(nameField(), "Domingo{Escape}");
+      // The keyboard's focus goes back to the name.
+      expect(screen.getByRole("button", { name: "Saturday" })).toHaveFocus();
+
+      await user.click(screen.getByRole("button", { name: "Saturday" }));
+      expect(nameField()).toHaveValue("Saturday");
+      await user.type(nameField(), "{Enter}");
+      expect(screen.getByRole("button", { name: "Saturday" })).toHaveFocus();
+      expect(called(calls, "milonga_edit")).toHaveLength(0);
+    });
+
+    it("never renames a milonga opened while the name was being typed", async () => {
+      const user = userEvent.setup();
+      const sunday = makeView({ name: "Sunday", path: "/m/Sunday.milonga" });
+      const calls = await renderPane(saturday, { milonga_open: () => done(sunday) });
+      await user.click(screen.getByRole("button", { name: "Saturday" }));
+      await user.type(nameField(), " night");
+
+      // A .milonga file dropped from Finder opens without taking the focus.
+      act(() => fakeDrop.current!.drop(["/m/Sunday.milonga"]));
+      expect(await screen.findByRole("button", { name: "Sunday" })).toBeInTheDocument();
+      expect(screen.queryByRole("textbox", { name: "Milonga name" })).not.toBeInTheDocument();
+      await user.click(document.body);
+      expect(called(calls, "milonga_edit")).toHaveLength(0);
+    });
+
+    it("suggests the name as the file name when saving, without slashes", async () => {
+      const user = userEvent.setup();
+      const calls = await renderPane(makeView({ name: "Sábado 12/6: práctica" }), {
+        "plugin:dialog|save": () => null,
+      });
+      await user.click(screen.getByRole("button", { name: "Save As…" }));
+      await waitFor(() => expect(called(calls, "plugin:dialog|save")).toHaveLength(1));
+      const { options } = called(calls, "plugin:dialog|save")[0].args as {
+        options: { defaultPath: string };
+      };
+      expect(options.defaultPath).toBe("Sábado 12-6- práctica.milonga");
+    });
+
+    it("turns a name into a file name any system takes", () => {
+      expect(fileNameFor("¿Qué? <Tango|Vals>")).toBe("¿Qué- -Tango-Vals-");
+      expect(fileNameFor('Milonga "del" *Sábado*...  ')).toBe("Milonga -del- -Sábado-");
+      expect(fileNameFor("...")).toBe("Untitled milonga");
     });
   });
 
