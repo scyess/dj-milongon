@@ -8,6 +8,13 @@ describe("formatDuration", () => {
     expect(formatDuration(0)).toBe("0:00");
   });
 
+  it("adds hours from an hour on", () => {
+    expect(formatDuration(4_993_000)).toBe("1:23:13");
+    expect(formatDuration(3_600_000)).toBe("1:00:00");
+    expect(formatDuration(3_599_600)).toBe("1:00:00");
+    expect(formatDuration(36_061_000)).toBe("10:01:01");
+  });
+
   it("is empty when unknown", () => {
     expect(formatDuration(null)).toBe("");
   });

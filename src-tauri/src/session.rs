@@ -12,7 +12,8 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use crate::metadata::derive::{
-    TandaInfo, apply_tanda_overrides, apply_track_overrides, derive_tanda,
+    RunningTime, TandaInfo, TrackTime, apply_tanda_overrides, apply_track_overrides, derive_tanda,
+    milonga_time, tanda_time,
 };
 use crate::milonga::file::{self, FileError};
 use crate::milonga::look::{DisplayLook, LookError};
@@ -124,6 +125,8 @@ pub struct MilongaView {
     pub tandas: Vec<TandaView>,
     /// `cortinas[i]` sits between `tandas[i]` and `tandas[i + 1]`.
     pub cortinas: Vec<Option<TrackView>>,
+    /// How long the tandas take, without the cortinas.
+    pub time: RunningTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -136,6 +139,8 @@ pub struct TandaView {
     pub derived: TandaInfo,
     pub overrides: TandaOverrides,
     pub tracks: Vec<TrackView>,
+    /// How long the tanda takes, with the gaps between its tracks.
+    pub time: RunningTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -367,7 +372,7 @@ impl Session {
     }
 
     pub fn view(&self) -> MilongaView {
-        let tandas = self
+        let tandas: Vec<TandaView> = self
             .milonga
             .tandas()
             .map(|tanda| {
@@ -382,6 +387,13 @@ impl Session {
                     info: apply_tanda_overrides(derived.clone(), &tanda.overrides),
                     derived,
                     overrides: tanda.overrides.clone(),
+                    time: tanda_time(
+                        tracks.iter().map(|t| TrackTime {
+                            ms: t.track.duration_ms,
+                            missing: t.missing,
+                        }),
+                        self.milonga.track_gap(),
+                    ),
                     tracks,
                 }
             })
@@ -408,6 +420,7 @@ impl Session {
             default_fade_ms: DEFAULT_FADE_MS,
             track_gap: self.milonga.track_gap(),
             display: self.milonga.display().clone(),
+            time: milonga_time(tandas.iter().map(|t| t.time)),
             tandas,
             cortinas,
         }
@@ -730,6 +743,47 @@ mod tests {
         assert_eq!(view.fade_ms, Some(5000));
         assert_eq!(view.track_gap, TrackGap::Fixed { ms: 2000 });
         assert!(view.dirty);
+    }
+
+    #[test]
+    fn the_view_times_each_tanda_with_its_gaps_and_the_milonga_without_cortinas() {
+        let timed = |title, ms| Track {
+            duration_ms: Some(ms),
+            ..track(title, None)
+        };
+        let mut session = Session::new();
+        session
+            .add_tracks(
+                vec![timed("A", 180_000), timed("B", 170_000)],
+                DropTarget::NewTanda,
+            )
+            .unwrap();
+        session
+            .add_tracks(vec![timed("C", 200_000)], DropTarget::NewTanda)
+            .unwrap();
+        session
+            .add_tracks(
+                vec![timed("Cortina", 60_000)],
+                DropTarget::Cortina { slot: 0 },
+            )
+            .unwrap();
+        session
+            .apply(Edit::SetTrackGap {
+                gap: TrackGap::Fixed { ms: 2000 },
+            })
+            .unwrap();
+
+        let view = session.view();
+        let times: Vec<u32> = view.tandas.iter().map(|t| t.time.ms).collect();
+        assert_eq!(times, [180_000 + 2000 + 170_000, 200_000]);
+        assert_eq!(
+            view.time,
+            RunningTime {
+                ms: 552_000,
+                unknown: 0
+            },
+            "no cortina, no gap between tandas"
+        );
     }
 
     #[test]

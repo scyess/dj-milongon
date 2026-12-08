@@ -5,6 +5,7 @@ import type { TandaView } from "../ipc/bindings/TandaView";
 import type { TrackView } from "../ipc/bindings/TrackView";
 import { parseId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
+import { describeTime } from "./format";
 import { formatDuration } from "../shared/duration";
 import { useMilongaStore } from "./milongaStore";
 import { samePos } from "../player/nowPlaying";
@@ -36,6 +37,7 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered }: Props) {
   const { info } = tanda;
   const header = [info.orchestra, info.singer, info.years, info.genre, info.style].filter(Boolean);
   const label = `Tanda ${index + 1}`;
+  const time = describeTime(tanda.time);
   const tandaSelected = selection?.kind === "tanda" && selection.index === index;
   const classes = [
     "tanda",
@@ -68,6 +70,20 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered }: Props) {
         </button>
         <h3>{label}</h3>
         <span className="tanda-info">{header.join(" · ")}</span>
+        {tanda.tracks.length > 0 && (
+          <span className="tanda-time" title={time.note ?? undefined}>
+            {time.text}
+            {time.note && (
+              <>
+                {/* Hangs past the time, so the digits stay over the Time column's. */}
+                <span className="time-plus" aria-hidden="true">
+                  +
+                </span>
+                <span className="visually-hidden"> ({time.note})</span>
+              </>
+            )}
+          </span>
+        )}
       </header>
       <table className="track-list" aria-label={`${label} tracks`}>
         <thead>

@@ -118,6 +118,15 @@ fn files_deleted_since_saving_are_flagged_missing() {
     let missing: Vec<bool> = tracks.iter().map(|t| t.missing).collect();
     assert_eq!(missing, [false, true, false]);
     assert_eq!(tracks[1].track.title, "2 Recuerdo", "named after the file");
+
+    // The tanda's time leaves the missing track out (its gap too) and says so.
+    let present: u32 = [&tracks[0], &tracks[2]]
+        .iter()
+        .map(|t| t.track.duration_ms.unwrap())
+        .sum();
+    let time = view.tandas[0].time;
+    assert_eq!((time.ms, time.unknown), (present, 1));
+    assert_eq!(view.time, time);
 }
 
 #[test]

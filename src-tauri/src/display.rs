@@ -262,6 +262,7 @@ pub fn screen_choice(screens: &[Screen], remembered: Option<&str>) -> Option<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::metadata::derive::RunningTime;
     use crate::milonga::model::{TandaOverrides, TrackGap, TrackOverrides};
     use crate::playback::player::NowPlaying;
     use crate::session::TrackView;
@@ -301,6 +302,7 @@ mod tests {
             derived: info(orchestra),
             overrides: TandaOverrides::default(),
             tracks,
+            time: RunningTime::default(),
         }
     }
 
@@ -314,6 +316,7 @@ mod tests {
             default_fade_ms: 3000,
             track_gap: TrackGap::None,
             display: DisplayLook::default(),
+            time: RunningTime::default(),
             tandas: vec![
                 tanda(
                     "Carlos Di Sarli",

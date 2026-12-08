@@ -6,11 +6,16 @@
 //! 2. the track's overrides in the milonga ([`apply_track_overrides`]),
 //! 3. the tanda header derived from those tracks ([`derive_tanda`]),
 //! 4. the tanda's overrides ([`apply_tanda_overrides`]).
+//!
+//! Also the running times of tandas and the milonga ([`tanda_time`], [`milonga_time`]).
+
+use std::iter::Sum;
+use std::ops::Add;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::milonga::model::{TandaOverrides, TrackOverrides};
+use crate::milonga::model::{TandaOverrides, TrackGap, TrackOverrides};
 use crate::tracks::Track;
 
 /// A tanda's header, as shown in the editor and on the display window.
@@ -89,6 +94,88 @@ pub fn apply_tanda_overrides(derived: TandaInfo, overrides: &TandaOverrides) -> 
     }
 }
 
+/// How long some tracks take to play: their known lengths plus the gaps
+/// between them. `unknown` counts the tracks whose length isn't known (a
+/// missing or unreadable file); `ms` then falls short of the real time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RunningTime {
+    pub ms: u32,
+    pub unknown: u32,
+}
+
+impl RunningTime {
+    fn known(ms: u32) -> Self {
+        Self { ms, unknown: 0 }
+    }
+
+    const UNKNOWN: Self = Self { ms: 0, unknown: 1 };
+}
+
+/// Adding saturates: a sum too large for `u32` stops at its maximum (about
+/// 49 days) instead of wrapping around like a Java `int` would.
+impl Add for RunningTime {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            ms: self.ms.saturating_add(other.ms),
+            unknown: self.unknown.saturating_add(other.unknown),
+        }
+    }
+}
+
+/// Lets an iterator of times `.sum()`, like a ready-made Java `Collector`.
+impl Sum for RunningTime {
+    fn sum<I: Iterator<Item = Self>>(times: I) -> Self {
+        times.fold(Self::default(), Add::add)
+    }
+}
+
+/// What a tanda's running time needs to know of one of its tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrackTime {
+    /// The track's length, if known.
+    pub ms: Option<u32>,
+    /// The file isn't there: playback skips it.
+    pub missing: bool,
+}
+
+/// A tanda's running time: its tracks, plus the gap setting's time between
+/// each pair of tracks that play (a missing file is skipped, gap and all).
+/// "Minimum gap" counts like "Fixed gap" of the same length (the owner's
+/// call), ignoring the silence already in the files. A missing track still
+/// counts as unknown: its length will count once the file is found.
+pub fn tanda_time(tracks: impl IntoIterator<Item = TrackTime>, gap: TrackGap) -> RunningTime {
+    let gap_ms = match gap {
+        TrackGap::None => 0,
+        TrackGap::Fixed { ms } | TrackGap::Minimum { ms } => ms,
+    };
+    let mut time = RunningTime::default();
+    let mut playing: u32 = 0;
+    for track in tracks {
+        time = time
+            + match track {
+                TrackTime {
+                    ms: Some(ms),
+                    missing: false,
+                } => RunningTime::known(ms),
+                _ => RunningTime::UNKNOWN,
+            };
+        if !track.missing {
+            playing = playing.saturating_add(1);
+        }
+    }
+    time + RunningTime::known(gap_ms.saturating_mul(playing.saturating_sub(1)))
+}
+
+/// The milonga's running time: its tandas', back to back. Cortinas never
+/// count (the owner's call): their length depends on when the DJ fades them.
+pub fn milonga_time(tandas: impl IntoIterator<Item = RunningTime>) -> RunningTime {
+    tandas.into_iter().sum()
+}
+
 /// Tags differ in letter case ("tango" vs "Tango") more often than in content,
 /// so values are compared ignoring case and surrounding spaces.
 fn same(a: &str, b: &str) -> bool {
@@ -157,6 +244,117 @@ mod tests {
             duration_ms: Some(180_000),
             tag_error: None,
         }
+    }
+
+    // --- running times ---
+
+    fn lasting(ms: Option<u32>) -> TrackTime {
+        TrackTime { ms, missing: false }
+    }
+
+    const MISSING: TrackTime = TrackTime {
+        ms: None,
+        missing: true,
+    };
+
+    #[test]
+    fn a_tanda_lasts_its_tracks_back_to_back_without_a_gap() {
+        let tracks = [lasting(Some(180_000)), lasting(Some(150_500))];
+        assert_eq!(
+            tanda_time(tracks, TrackGap::None),
+            RunningTime {
+                ms: 330_500,
+                unknown: 0
+            }
+        );
+    }
+
+    #[test]
+    fn a_tanda_adds_a_gap_between_each_pair_of_tracks() {
+        let tracks = [lasting(Some(1_000)); 3];
+        let fixed = tanda_time(tracks, TrackGap::Fixed { ms: 2_000 });
+        assert_eq!(fixed.ms, 3_000 + 2 * 2_000);
+        // The owner's call: a minimum gap counts as a fixed one.
+        assert_eq!(tanda_time(tracks, TrackGap::Minimum { ms: 2_000 }), fixed);
+    }
+
+    #[test]
+    fn a_tanda_of_one_track_or_none_has_no_gap() {
+        let gap = TrackGap::Fixed { ms: 2_000 };
+        assert_eq!(tanda_time([lasting(Some(1_000))], gap).ms, 1_000);
+        assert_eq!(tanda_time([], gap), RunningTime::default());
+    }
+
+    #[test]
+    fn a_track_of_unknown_length_is_counted_apart_but_keeps_its_gaps() {
+        // An unreadable file may still play, so the gaps around it stay.
+        let tracks = [lasting(Some(1_000)), lasting(None), lasting(None)];
+        assert_eq!(
+            tanda_time(tracks, TrackGap::Fixed { ms: 500 }),
+            RunningTime {
+                ms: 1_000 + 2 * 500,
+                unknown: 2
+            }
+        );
+    }
+
+    #[test]
+    fn a_missing_track_is_counted_apart_and_skipped_with_its_gap() {
+        let tracks = [lasting(Some(1_000)), MISSING, lasting(Some(1_000))];
+        assert_eq!(
+            tanda_time(tracks, TrackGap::Fixed { ms: 500 }),
+            RunningTime {
+                ms: 2_000 + 500,
+                unknown: 1
+            }
+        );
+        // Even with a length known from before, a missing file doesn't play.
+        let gone = TrackTime {
+            ms: Some(9_000),
+            missing: true,
+        };
+        assert_eq!(
+            tanda_time([gone, gone], TrackGap::Fixed { ms: 500 }),
+            RunningTime { ms: 0, unknown: 2 }
+        );
+    }
+
+    #[test]
+    fn the_milonga_lasts_its_tandas_back_to_back() {
+        let tandas = [
+            RunningTime {
+                ms: 600_000,
+                unknown: 0,
+            },
+            RunningTime {
+                ms: 700_000,
+                unknown: 1,
+            },
+        ];
+        assert_eq!(
+            milonga_time(tandas),
+            RunningTime {
+                ms: 1_300_000,
+                unknown: 1
+            }
+        );
+        assert_eq!(milonga_time([]), RunningTime::default());
+    }
+
+    #[test]
+    fn a_huge_total_saturates_instead_of_overflowing() {
+        let max = Some(u32::MAX);
+        assert_eq!(
+            tanda_time([lasting(max), lasting(Some(1))], TrackGap::None).ms,
+            u32::MAX
+        );
+        let huge_gap = TrackGap::Fixed { ms: u32::MAX };
+        assert_eq!(tanda_time([lasting(Some(1)); 3], huge_gap).ms, u32::MAX);
+        let full = RunningTime {
+            ms: u32::MAX,
+            unknown: u32::MAX,
+        };
+        assert_eq!(milonga_time([full, full]), full);
     }
 
     const PUGLIESE: &str = "Osvaldo Pugliese";

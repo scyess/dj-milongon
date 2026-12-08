@@ -61,7 +61,7 @@ describe("MilongaPane", () => {
       await renderPane(makeView());
       expect(screen.getByRole("heading", { name: "Untitled milonga" })).toBeInTheDocument();
       expect(screen.getByText(/Drag tracks or folders from Finder here/)).toBeInTheDocument();
-      expect(milongaStatus()).toHaveTextContent("0 tandas, 0 tracks");
+      expect(milongaStatus()).toHaveTextContent(/^0 tandas, 0 tracks$/);
     });
 
     it("shows each tanda's derived header and its tracks in order", async () => {
@@ -76,6 +76,44 @@ describe("MilongaPane", () => {
         "La yumba",
       ]);
       expect(milongaStatus()).toHaveTextContent("2 tandas, 3 tracks");
+    });
+
+    it("shows how long each tanda and the whole milonga last", async () => {
+      // Rust adds the gaps; here each track lasts 3:01, with no gap.
+      await renderPane(twoTandas);
+      const header = (name: string) =>
+        screen.getByRole("region", { name }).querySelector(".tanda-header")!;
+      expect(header("Tanda 1")).toHaveTextContent(/6:02$/);
+      expect(header("Tanda 2")).toHaveTextContent(/3:01$/);
+      expect(milongaStatus()).toHaveTextContent("2 tandas, 3 tracks, 9:03 (without cortinas)");
+    });
+
+    it("marks times that leave out tracks of unknown length", async () => {
+      const tanda = { ...makeTanda(["Recuerdo", "Gone"]), time: { ms: 181_000, unknown: 1 } };
+      await renderPane(makeView({ tandas: [tanda] }));
+      const note = "Not counting 1 track of unknown length";
+      const time = screen.getByRole("region", { name: "Tanda 1" }).querySelector(".tanda-time")!;
+      // "+" for the eye (with the note on hover), the note itself for screen readers.
+      expect(time).toHaveTextContent(`3:01+ (${note})`);
+      expect(time).toHaveAttribute("title", note);
+      expect(milongaStatus()).toHaveTextContent(
+        `1 tanda, 2 tracks, 3:01+ (without cortinas) (${note})`,
+      );
+      expect(milongaStatus()).toHaveAttribute("title", note);
+    });
+
+    it("shows no time for empty tandas, nor a note when every length is known", async () => {
+      await renderPane(makeView({ tandas: [makeTanda([])] }));
+      expect(
+        screen.getByRole("region", { name: "Tanda 1" }).querySelector(".tanda-time"),
+      ).toBeNull();
+      expect(milongaStatus()).toHaveTextContent(/^1 tanda, 0 tracks$/);
+
+      await act(() => useMilongaStore.setState({ view: twoTandas }));
+      expect(milongaStatus()).not.toHaveAttribute("title");
+      expect(
+        screen.getByRole("region", { name: "Tanda 1" }).querySelector(".tanda-time"),
+      ).toHaveTextContent(/^6:02$/);
     });
 
     it("leaves out header fields that are empty", async () => {

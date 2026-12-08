@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { onFileDrop, type Point } from "../ipc/fileDrop";
 import { DROP_TARGET_ATTRIBUTE, dropTargetAt, encodeTarget } from "./dropTarget";
+import { describeTime } from "./format";
 import { useMilongaStore } from "./milongaStore";
 import { MilongaList } from "./MilongaList";
 import { SidePanel } from "./SidePanel";
@@ -82,7 +83,18 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
 
   const tandas = view?.tandas ?? [];
   const trackCount = tandas.reduce((sum, t) => sum + t.tracks.length, 0);
-  const summary = `${tandas.length} ${tandas.length === 1 ? "tanda" : "tandas"}, ${trackCount} ${trackCount === 1 ? "track" : "tracks"}`;
+  const counts = `${tandas.length} ${tandas.length === 1 ? "tanda" : "tandas"}, ${trackCount} ${trackCount === 1 ? "track" : "tracks"}`;
+  // Cortinas never count: their length depends on when the DJ fades them.
+  const time = view && trackCount > 0 ? describeTime(view.time) : null;
+  const summary = time ? (
+    <>
+      {counts}, {time.text}
+      {time.note && "+"} (without cortinas)
+      {time.note && <span className="visually-hidden"> ({time.note})</span>}
+    </>
+  ) : (
+    counts
+  );
 
   return (
     <section className={`pane milonga-pane${dragging ? " dragging" : ""}`} aria-label="Milonga">
@@ -110,7 +122,12 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
         <button type="button" onClick={saveAs} disabled={busy || !view}>
           Save As…
         </button>
-        <span className="milonga-status" role="status" aria-label="Milonga status">
+        <span
+          className="milonga-status"
+          role="status"
+          aria-label="Milonga status"
+          title={(!busy && time?.note) || undefined}
+        >
           {busy ? "Working…" : summary}
         </span>
       </div>

@@ -53,12 +53,15 @@ export function makeTanda(titles: string[], info: Partial<TandaView["info"]> = {
     style: "Traditional",
     ...info,
   };
+  const tracks = titles.map((title) => makeTrackView({ title }));
   return {
     info: header,
     // A copy: tests change `info` to simulate overrides, and `derived` must not follow.
     derived: { ...header },
     overrides: {},
-    tracks: titles.map((title) => makeTrackView({ title })),
+    tracks,
+    // As Rust would time them with no gap.
+    time: { ms: tracks.reduce((sum, t) => sum + (t.track.durationMs ?? 0), 0), unknown: 0 },
   };
 }
 
@@ -74,6 +77,10 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
     display: LOOK,
     tandas,
     cortinas: tandas.slice(1).map(() => null),
+    time: {
+      ms: tandas.reduce((sum, t) => sum + t.time.ms, 0),
+      unknown: tandas.reduce((sum, t) => sum + t.time.unknown, 0),
+    },
     ...overrides,
   };
 }

@@ -101,6 +101,12 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   flex-shrink: 0;
+  /*
+   * As wide as the track list at its narrowest (720px, plus the border), so
+   * in a narrow pane the header scrolls with the table: the tanda's time
+   * stays over the Time column.
+   */
+  min-width: 722px;
 }
 
 .tanda-header {
@@ -120,6 +126,27 @@
 
 .tanda-info {
   font-weight: 600;
+}
+
+/*
+ * The tanda's running time, at the far right: its right edge lines up with
+ * the Time column's. That's the Preview column's 32px (border-box, see
+ * App.css, so its padding is inside) plus the Time cell's 6px padding,
+ * minus the header's own 8px.
+ */
+.tanda-time {
+  position: relative;
+  margin-left: auto;
+  margin-right: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* "At least": hangs into the margin, so the digits stay aligned. */
+.time-plus {
+  position: absolute;
+  left: 100%;
 }
 
 .track-list {
