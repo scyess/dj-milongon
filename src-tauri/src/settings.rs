@@ -12,14 +12,18 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::playback::control::FULL_VOLUME;
+
 /// How the DJ likes the app to behave, set in the Settings window.
+///
+/// A field missing from the file takes its value from
+/// `Preferences::default()` (`#[serde(default)]` on the struct).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 #[ts(export)]
 pub struct Preferences {
     /// Double-clicking a track plays the milonga from it, like its "Play
     /// from here" button. On unless the DJ turns it off.
-    #[serde(default = "on")]
     pub double_click_to_play: bool,
 }
 
@@ -32,8 +36,26 @@ impl Default for Preferences {
     }
 }
 
-fn on() -> bool {
-    true
+/// Each output's volume, 0 to 100 (%), set with the sliders in the player
+/// bar and remembered between launches. Full unless the DJ turns it down.
+///
+/// A field missing from the file takes its value from `Volumes::default()`
+/// (`#[serde(default)]` on the struct).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct Volumes {
+    pub main: u8,
+    pub preview: u8,
+}
+
+impl Default for Volumes {
+    fn default() -> Self {
+        Self {
+            main: FULL_VOLUME,
+            preview: FULL_VOLUME,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +72,8 @@ pub struct Settings {
     pub display_screen: Option<String>,
     #[serde(default)]
     pub preferences: Preferences,
+    #[serde(default)]
+    pub volumes: Volumes,
 }
 
 impl Settings {
@@ -62,12 +86,17 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    /// Saves atomically: to a temporary file next to it, then renamed over
+    /// it. If the app dies mid-save (a volume drag saves often), the old file
+    /// is still whole, so no other setting is lost.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        fs::write(path, text)
+        let temp = path.with_extension("json.tmp");
+        fs::write(&temp, text)?;
+        fs::rename(&temp, path)
     }
 }
 
@@ -125,6 +154,10 @@ mod tests {
             preferences: Preferences {
                 double_click_to_play: false,
             },
+            volumes: Volumes {
+                main: 80,
+                preview: 35,
+            },
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
@@ -141,11 +174,30 @@ mod tests {
             old.preferences.double_click_to_play,
             "a file from before the preferences has them on"
         );
-        fs::write(&path, r#"{"preferences": {}}"#).unwrap();
-        assert!(Settings::load(&path).preferences.double_click_to_play);
+        assert_eq!(old.volumes, Volumes::default(), "and the volumes full");
+        fs::write(&path, r#"{"preferences": {}, "volumes": {"main": 40}}"#).unwrap();
+        let partial = Settings::load(&path);
+        assert!(partial.preferences.double_click_to_play);
+        assert_eq!((partial.volumes.main, partial.volumes.preview), (40, 100));
 
         fs::write(&path, "not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default(), "unreadable");
+    }
+
+    #[test]
+    fn saving_leaves_no_temporary_file_and_replaces_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = settings_path(dir.path());
+        let mut settings = Settings::default();
+        settings.save(&path).unwrap();
+        settings.volumes.main = 10;
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).volumes.main, 10);
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["settings.json"]);
     }
 
     #[test]

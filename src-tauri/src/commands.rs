@@ -23,7 +23,7 @@ use crate::playback::player::{PlaybackError, PlaybackView, Player};
 use crate::playback::preview::{Preview, PreviewView};
 use crate::playback::silence::FileSilence;
 use crate::session::{DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos};
-use crate::settings::{Preferences, SettingsStore};
+use crate::settings::{Preferences, SettingsStore, Volumes};
 use crate::tracks::read_dropped;
 use crate::tracks::tags::TagMapping;
 
@@ -82,11 +82,16 @@ impl AppState {
 
     /// Reads the saved settings, and keeps them at `path` from now on.
     pub fn use_settings(&self, path: PathBuf) -> Result<(), CommandError> {
+        // In the lock order: player, preview, outputs, settings.
+        let mut player = self.player()?;
+        let mut preview = self.preview()?;
         let mut outputs = self.outputs()?;
         let mut settings = self.settings()?;
         *settings = SettingsStore::open(path);
         let saved = settings.get();
         outputs.choose(saved.main_device.clone(), saved.preview_device.clone());
+        player.set_volume(saved.volumes.main);
+        preview.set_volume(saved.volumes.preview);
         Ok(())
     }
 
@@ -407,6 +412,50 @@ pub async fn playback_play_from(app: AppHandle, at: PlayPos) -> Result<PlaybackV
         let view = player.view(session.milonga());
         follow_display(&handle, state, &session, &view, false)?;
         Ok(view)
+    })
+    .await
+}
+
+/// Each output's volume (0 to 100).
+#[tauri::command]
+pub async fn audio_volumes(app: AppHandle) -> Result<Volumes, CommandError> {
+    blocking(app, |state| {
+        let player = state.player()?;
+        let preview = state.preview()?;
+        Ok(Volumes {
+            main: player.volume(),
+            preview: preview.volume(),
+        })
+    })
+    .await
+}
+
+/// Sets an output's volume (0 to 100; more counts as 100), at once, and
+/// remembers it for the next launch.
+#[tauri::command]
+pub async fn audio_set_volume(
+    app: AppHandle,
+    role: OutputRole,
+    volume: u8,
+) -> Result<Volumes, CommandError> {
+    blocking(app, move |state| {
+        let volumes = {
+            let mut player = state.player()?;
+            let mut preview = state.preview()?;
+            match role {
+                OutputRole::Main => player.set_volume(volume),
+                OutputRole::Preview => preview.set_volume(volume),
+            }
+            Volumes {
+                main: player.volume(),
+                preview: preview.volume(),
+            }
+        }; // The player and preview are free again before the disk is touched.
+        // Not worth failing over: the volume just isn't remembered.
+        if let Err(err) = state.settings()?.update(|s| s.volumes = volumes) {
+            eprintln!("could not save the settings: {err}");
+        }
+        Ok(volumes)
     })
     .await
 }

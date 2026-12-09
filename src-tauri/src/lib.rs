@@ -17,8 +17,10 @@ use tracks::tags::TagMapping;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Managed before the app starts: the window can call commands as soon as
-    // it loads, which may be before `setup` has run.
+    // Managed before the app starts, for `setup` and every command. Tauri
+    // creates the windows, then runs `setup` at once on the main thread,
+    // before a page can call anything (its calls arrive on that thread): so
+    // every command sees the saved settings (devices, volumes, preferences).
     let (state, events) = AppState::new(TagMapping::default());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -37,6 +39,8 @@ pub fn run() {
             commands::app_version,
             commands::milonga_view,
             commands::preferences,
+            commands::audio_volumes,
+            commands::audio_set_volume,
             commands::preferences_set,
             commands::milonga_new,
             commands::milonga_open,

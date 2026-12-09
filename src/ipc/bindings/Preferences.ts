@@ -2,6 +2,9 @@
 
 /**
  * How the DJ likes the app to behave, set in the Settings window.
+ *
+ * A field missing from the file takes its value from
+ * `Preferences::default()` (`#[serde(default)]` on the struct).
  */
 export type Preferences = { 
 /**

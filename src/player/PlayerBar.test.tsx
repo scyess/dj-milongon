@@ -12,7 +12,12 @@ import { displayHandlers } from "../test/display";
 import { DEVICES, makePlayback, nowPlaying, playerHandlers } from "../test/player";
 import { settingsHandlers } from "../test/settings";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
-import { initialPlayerState, usePlayerStore } from "./playerStore";
+import {
+  initialPlayerState,
+  updateKeptStore,
+  usePlayerStore,
+  type PlayerState,
+} from "./playerStore";
 
 // Native drag and drop and window events need a real Tauri window.
 vi.mock("../ipc/fileDrop", () => ({ onFileDrop: async () => () => {} }));
@@ -395,5 +400,116 @@ describe("output devices", () => {
   it("keeps a remembered device that isn't connected", async () => {
     await setup({ audio_devices: () => ({ ...DEVICES, main: "coreaudio:gone" }) });
     expect(bar().getByLabelText("Main output")).toHaveDisplayValue("(not connected)");
+  });
+});
+
+describe("volume", () => {
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    usePlayerStore.setState(initialPlayerState);
+  });
+
+  const slider = (output: "Main" | "Preview") =>
+    within(bar().getByRole("group", { name: output })).getByRole("slider", {
+      name: `${output} volume`,
+    });
+  const move = (output: "Main" | "Preview", value: number) =>
+    act(async () => {
+      fireEvent.change(slider(output), { target: { value: String(value) } });
+    });
+
+  it("shows each output's volume as Rust remembers it, and changes it", async () => {
+    let volumes = { main: 80, preview: 35 };
+    const { calls } = await setup({
+      audio_volumes: () => volumes,
+      audio_set_volume: ({ role, volume }) => {
+        volumes = { ...volumes, [role as string]: volume as number };
+        return volumes;
+      },
+    });
+    await waitFor(() => expect(slider("Main")).toHaveValue("80"));
+    expect(slider("Preview")).toHaveValue("35");
+    expect(slider("Preview")).toHaveAttribute("aria-valuetext", "35%");
+
+    await move("Main", 60);
+    await move("Preview", 0);
+    expect(sent(calls, "audio_set_volume")).toEqual([
+      { role: "main", volume: 60 },
+      { role: "preview", volume: 0 },
+    ]);
+    expect(slider("Main")).toHaveValue("60");
+    expect(slider("Preview").parentElement).toHaveTextContent("🔇");
+  });
+
+  it("sends one change at a time, then only the newest, while the slider is dragged", async () => {
+    const answers: (() => void)[] = [];
+    let volumes = { main: 100, preview: 100 };
+    const { calls } = await setup({
+      audio_set_volume: ({ role, volume }) =>
+        new Promise((resolve) =>
+          answers.push(() => {
+            volumes = { ...volumes, [role as string]: volume as number };
+            resolve(volumes);
+          }),
+        ),
+    });
+    await waitFor(() => expect(slider("Main")).toBeEnabled());
+    await move("Main", 90);
+    await move("Main", 70);
+    await move("Main", 50);
+    expect(slider("Main")).toHaveValue("50");
+    expect(sent(calls, "audio_set_volume")).toEqual([{ role: "main", volume: 90 }]);
+
+    // Rust's answer to the first doesn't pull the slider back.
+    await act(async () => answers[0]());
+    expect(slider("Main")).toHaveValue("50");
+    expect(sent(calls, "audio_set_volume")).toEqual([
+      { role: "main", volume: 90 },
+      { role: "main", volume: 50 },
+    ]);
+    await act(async () => answers[1]());
+    expect(slider("Main")).toHaveValue("50");
+  });
+
+  it("says why a volume couldn't be set, and shows the one Rust has", async () => {
+    await setup({
+      audio_volumes: () => ({ main: 100, preview: 100 }),
+      audio_set_volume: () => Promise.reject("the output is gone"),
+    });
+    await waitFor(() => expect(slider("Main")).toBeEnabled());
+    await move("Main", 20);
+    expect(await bar().findByRole("alert")).toHaveTextContent("the output is gone");
+    expect(slider("Main")).toHaveValue("100");
+  });
+
+  it("keeps saying why when Rust can't even say what the volume is", async () => {
+    let reads = 0;
+    await setup({
+      audio_volumes: () => {
+        reads += 1;
+        return reads === 1 ? { main: 100, preview: 100 } : Promise.reject("gone");
+      },
+      audio_set_volume: () => Promise.reject("the output is gone"),
+    });
+    await waitFor(() => expect(slider("Main")).toBeEnabled());
+    await move("Main", 20);
+    expect(await bar().findByRole("alert")).toHaveTextContent("the output is gone");
+  });
+
+  it("updates the store kept over a hot reload: new actions, new fields, fresh state", async () => {
+    fakeBackend({ ...playerHandlers(), audio_volumes: () => ({ main: 30, preview: 60 }) });
+    const old = async () => {};
+    // A store from before volumes existed, with an older action.
+    const before: Partial<PlayerState> = { ...usePlayerStore.getState(), setVolume: old };
+    delete before.volumes;
+    usePlayerStore.setState(before as PlayerState, true);
+    usePlayerStore.setState({ error: "kept" });
+    updateKeptStore(usePlayerStore);
+    const state = usePlayerStore.getState();
+    expect(state.setVolume).not.toBe(old);
+    expect(state.error).toBe("kept");
+    await waitFor(() =>
+      expect(usePlayerStore.getState().volumes).toEqual({ main: 30, preview: 60 }),
+    );
   });
 });

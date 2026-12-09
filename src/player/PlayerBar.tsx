@@ -137,6 +137,7 @@ function MainRow({
         disabled={!current}
         onSeek={seek}
       />
+      <VolumeSlider role="main" label="Main volume" />
       <DevicePicker
         role="main"
         label="Main output"
@@ -191,6 +192,7 @@ function PreviewRow({
         disabled={!preview}
         onSeek={previewSeek}
       />
+      <VolumeSlider role="preview" label="Preview volume" />
       <DevicePicker role="preview" label="Preview output" devices={devices} locked={false} />
     </div>
   );
@@ -241,6 +243,37 @@ function SeekSlider({
         onKeyUp={commit}
       />
       <span className="seek-time">{disabled ? "" : formatDuration(durationMs)}</span>
+    </div>
+  );
+}
+
+/**
+ * An output's volume, 0 to 100%. It changes the sound as the DJ drags (the
+ * deck glides to each new volume, so it never clicks), and is remembered
+ * between launches. 100% plays the files as recorded.
+ */
+function VolumeSlider({ role, label }: { role: OutputRole; label: string }) {
+  const volume = usePlayerStore((s) => s.volumes?.[role] ?? null);
+  const { setVolume } = usePlayerStore.getState();
+  const shown = volume ?? 100;
+  const icon = shown === 0 ? "🔇" : shown < 50 ? "🔉" : "🔊";
+  return (
+    <div className="volume" title={`${label}: ${shown}%`}>
+      <span className="volume-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <input
+        type="range"
+        aria-label={label}
+        aria-valuetext={`${shown}%`}
+        min={0}
+        max={100}
+        step={1}
+        value={shown}
+        disabled={volume === null}
+        style={{ "--played": `${shown}%` } as React.CSSProperties}
+        onChange={(e) => void setVolume(role, Number(e.target.value))}
+      />
     </div>
   );
 }

@@ -124,6 +124,15 @@ impl Player {
         self.state
     }
 
+    /// The main output's volume (0 to 100).
+    pub fn volume(&self) -> u8 {
+        self.driver.volume()
+    }
+
+    pub fn set_volume(&mut self, volume: u8) {
+        self.driver.set_volume(volume);
+    }
+
     fn send(&self, command: DeckCommand) {
         self.driver.send(command);
     }

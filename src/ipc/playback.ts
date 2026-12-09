@@ -7,6 +7,7 @@ import type { PlayPos } from "./bindings/PlayPos";
 import type { PreviewAction } from "./bindings/PreviewAction";
 import type { PreviewView } from "./bindings/PreviewView";
 import type { Transport } from "./bindings/Transport";
+import type { Volumes } from "./bindings/Volumes";
 
 /**
  * Typed wrappers for the playback commands and events in
@@ -43,6 +44,16 @@ export function previewPlay(path: string): Promise<PreviewView | null> {
 
 export function previewControl(action: PreviewAction): Promise<PreviewView | null> {
   return invoke<PreviewView | null>("preview_control", { action });
+}
+
+/** Each output's volume (0 to 100). */
+export function getVolumes(): Promise<Volumes> {
+  return invoke<Volumes>("audio_volumes");
+}
+
+/** Sets an output's volume at once; Rust remembers it for the next launch. */
+export function setVolume(role: OutputRole, volume: number): Promise<Volumes> {
+  return invoke<Volumes>("audio_set_volume", { role, volume });
 }
 
 export function getAudioDevices(): Promise<AudioDevicesView> {

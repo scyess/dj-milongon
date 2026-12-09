@@ -70,7 +70,14 @@ pub enum DeckCommand {
         over: Duration,
         then_silence: Duration,
     },
+    /// Sets the output's volume, as a gain from 0 (silent) to 1 (as
+    /// recorded). The deck glides to it over [`VOLUME_GLIDE`], so moving the
+    /// volume slider never clicks.
+    Volume(f32),
 }
+
+/// How long the deck takes to move from one volume to another, at most.
+pub const VOLUME_GLIDE: Duration = Duration::from_millis(30);
 
 pub struct Queued {
     pub token: Token,
@@ -126,6 +133,11 @@ pub struct Deck {
     /// Frames until the next command check and position report.
     until_poll: u64,
     until_report: u64,
+    /// The volume now (a gain), gliding toward `volume_target`.
+    volume: f32,
+    volume_target: f32,
+    /// How far the volume may move in one frame.
+    volume_step: f32,
 }
 
 /// Commands are checked every this many frames (about 10 ms at 48 kHz).
@@ -149,6 +161,9 @@ impl Deck {
             channel: 0,
             until_poll: 0,
             until_report: 0,
+            volume: 1.0,
+            volume_target: 1.0,
+            volume_step: 1.0 / (format.frames(VOLUME_GLIDE).max(1) as f32),
         }
     }
 
@@ -202,6 +217,17 @@ impl Deck {
                     }
                 }
             }
+            DeckCommand::Volume(gain) => {
+                // Not a number: ignored (it would silence everything after).
+                if !gain.is_finite() {
+                    return;
+                }
+                self.volume_target = gain.clamp(0.0, 1.0);
+                // Nothing to hear: no need to glide.
+                if self.current.is_none() || self.paused {
+                    self.volume = self.volume_target;
+                }
+            }
             DeckCommand::Fade { over, then_silence } => {
                 if self.current.is_some() {
                     self.fade = Some(Fade {
@@ -246,6 +272,12 @@ impl Deck {
             self.until_poll = POLL_FRAMES;
         }
         self.until_poll -= 1;
+        let glide = self.volume_target - self.volume;
+        if glide.abs() <= self.volume_step {
+            self.volume = self.volume_target; // exactly there
+        } else {
+            self.volume += glide.signum() * self.volume_step;
+        }
         if self.paused {
             return;
         }
@@ -322,7 +354,7 @@ impl Iterator for Deck {
         }
         self.channel = (self.channel + 1) % self.format.channels;
         // A deck never ends: it outputs silence when there's nothing to play.
-        Some(sample)
+        Some(sample * self.volume)
     }
 }
 
@@ -400,6 +432,70 @@ mod tests {
                 .filter(|e| !matches!(e, DeckEvent::Position { .. }))
                 .collect()
         }
+    }
+
+    #[test]
+    fn plays_at_the_volume_set_gliding_to_a_new_one() {
+        let mut rig = rig();
+        // Set before anything plays: it applies at once.
+        rig.send(DeckCommand::Volume(0.5));
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(0.8, 100),
+        });
+        assert_eq!(rig.take(2), [0.4, 0.4]);
+
+        // While playing, it glides: silent to full takes 30 frames (30 ms
+        // at 1 kHz), so from 0.5 to 0 takes 15.
+        rig.send(DeckCommand::Volume(0.0));
+        let gliding = rig.take(20);
+        assert!(
+            (gliding[0] - 0.8 * (0.5 - 1.0 / 30.0)).abs() < 1e-6,
+            "{gliding:?}"
+        );
+        assert!(
+            gliding.windows(2).all(|w| w[1] <= w[0]),
+            "only down: {gliding:?}"
+        );
+        assert!(gliding[13] > 0.0, "not silent yet: {gliding:?}");
+        assert!(gliding[15..].iter().all(|&s| s == 0.0), "{gliding:?}");
+
+        // Out of range is held to silent..as recorded.
+        rig.send(DeckCommand::Pause);
+        rig.send(DeckCommand::Volume(3.0));
+        rig.send(DeckCommand::Resume);
+        assert_eq!(rig.take(1), [0.8]);
+    }
+
+    #[test]
+    fn the_volume_holds_across_items_and_pauses() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Volume(0.5));
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(0.8, 2),
+        });
+        rig.send(DeckCommand::Queue(Some(Queued {
+            token: 2,
+            audio: tone(0.4, 2),
+            gap: Duration::ZERO,
+        })));
+        // The next item, started back to back mid-frame, is turned down too.
+        assert_eq!(rig.take(4), [0.4, 0.4, 0.2, 0.2]);
+
+        // A glide under way when Pause comes ends while paused: Resume plays
+        // at the new volume. A volume that isn't a number is ignored.
+        rig.send(DeckCommand::Play {
+            token: 3,
+            audio: tone(0.8, 100),
+        });
+        rig.take(1);
+        rig.send(DeckCommand::Volume(1.0));
+        rig.send(DeckCommand::Pause);
+        rig.take(30);
+        rig.send(DeckCommand::Volume(f32::NAN));
+        rig.send(DeckCommand::Resume);
+        assert_eq!(rig.take(1), [0.8]);
     }
 
     #[test]

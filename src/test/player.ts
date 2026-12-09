@@ -35,5 +35,6 @@ export function playerHandlers() {
     playback_view: () => makePlayback(),
     preview_view: () => null,
     audio_devices: () => DEVICES,
+    audio_volumes: () => ({ main: 100, preview: 100 }),
   };
 }

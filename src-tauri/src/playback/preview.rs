@@ -37,6 +37,15 @@ impl Preview {
         self.driver.has_deck()
     }
 
+    /// The preview output's volume (0 to 100).
+    pub fn volume(&self) -> u8 {
+        self.driver.volume()
+    }
+
+    pub fn set_volume(&mut self, volume: u8) {
+        self.driver.set_volume(volume);
+    }
+
     /// Connects to a (new) deck, stopping any preview.
     pub fn attach(&mut self, deck: DeckLink) {
         self.stop();

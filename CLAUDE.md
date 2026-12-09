@@ -67,7 +67,7 @@ src-tauri/src/
                         order.rs (pure play-order rules), loader.rs, silence.rs,
                         outputs.rs (device choice, opening, switching; via the OutputOpener trait),
                         device.rs (the real devices: the only code that touches sound hardware)
-  settings.rs           app settings file (audio devices, display monitor, the DJ's preferences)
+  settings.rs           app settings file (audio devices and volumes, display monitor, the DJ's preferences)
   display.rs            PURE: what the display window shows (DisplayFeed follows playback and the look), monitor names and choice
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
@@ -83,7 +83,7 @@ Rules:
 - Domain logic lives in pure Rust modules with unit tests. The UI renders and sends user actions to Rust; it doesn't reimplement derivation rules.
 - The playback engine owns audio state and **sends events** (`playback`, `preview`) to the main window. The display window gets only `display`, which Rust sends when what it shows changes, and `display-look`. It loads the background image through the asset protocol, which Rust opens for that one file (the main window's preview uses it too).
 - The audio thread never waits on a lock: controllers talk to decks only through channels. Locks in `AppState` are taken in one order: session, player, preview, outputs, settings, display.
-- No dependency cycles between modules. Rust layers, bottom up: `tracks`, `milonga` → `metadata` → `playback`, `session` → `display` → `commands`. In the UI, `milonga/` may use `player/`, never the reverse; `App` wires them together.
+- No dependency cycles between modules. Rust layers, bottom up: `tracks`, `milonga` → `metadata` → `playback`, `session` → `display`, `settings` → `commands`. In the UI, `milonga/` may use `player/`, never the reverse; `App` wires them together.
 - Code that touches hardware or the OS sits behind a trait (`Loader`, `SilenceMeter`, `OutputOpener`) so the logic around it is tested with fakes.
 - Any change to the milonga file format bumps `schemaVersion` and keeps old files loadable (convert them in `milonga/file.rs`).
 - No `unwrap()` or `expect()` outside tests and `main`/`run`. Return `Result` with `thiserror` error types.

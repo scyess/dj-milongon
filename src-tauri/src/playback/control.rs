@@ -48,6 +48,20 @@ pub struct DeckDriver {
     loader: Box<dyn Loader>,
     deck: Option<DeckLink>,
     next_token: Token,
+    /// The output's volume, 0 to [`FULL_VOLUME`].
+    volume: u8,
+}
+
+/// An output's volume as the DJ sets it, in percent: 100 plays the files as
+/// recorded (there's no boost above that).
+pub const FULL_VOLUME: u8 = 100;
+
+/// The gain for a volume: squared, so the slider feels even to the ear
+/// (half way is about −12 dB; a straight line would sound barely quieter
+/// until near the bottom, the way the fade's curve avoids too).
+pub fn gain(volume: u8) -> f32 {
+    let fraction = f32::from(volume.min(FULL_VOLUME)) / f32::from(FULL_VOLUME);
+    fraction * fraction
 }
 
 impl DeckDriver {
@@ -56,6 +70,7 @@ impl DeckDriver {
             loader,
             deck: None,
             next_token: 1,
+            volume: FULL_VOLUME,
         }
     }
 
@@ -63,9 +78,24 @@ impl DeckDriver {
         self.deck.is_some()
     }
 
-    /// Replaces the deck. Whatever the old one was playing is lost with it.
+    /// Replaces the deck. Whatever the old one was playing is lost with it;
+    /// the volume carries over (a new deck starts at full).
     pub fn connect(&mut self, deck: DeckLink) {
         self.deck = Some(deck);
+        if self.volume != FULL_VOLUME {
+            self.send(DeckCommand::Volume(gain(self.volume)));
+        }
+    }
+
+    pub fn volume(&self) -> u8 {
+        self.volume
+    }
+
+    /// Sets the output's volume (above [`FULL_VOLUME`] counts as full). Kept
+    /// without a deck too, for when one is connected.
+    pub fn set_volume(&mut self, volume: u8) {
+        self.volume = volume.min(FULL_VOLUME);
+        self.send(DeckCommand::Volume(gain(self.volume)));
     }
 
     pub fn send(&self, command: DeckCommand) {
@@ -123,6 +153,32 @@ mod tests {
         assert_eq!((driver.token(), driver.token()), (1, 2));
         driver.send(DeckCommand::Pause);
         assert_eq!(sent(&deck), ["pause"]);
+    }
+
+    #[test]
+    fn the_volume_reaches_the_deck_now_and_any_deck_connected_later() {
+        let mut driver = DeckDriver::new(Box::new(FakeLoader));
+        let (link, deck) = fake_deck();
+        driver.connect(link);
+        assert!(sent(&deck).is_empty(), "a new deck starts at full");
+        driver.set_volume(50);
+        assert_eq!(sent(&deck), ["volume 0.25"]);
+
+        // Another output device: its deck gets the volume too.
+        let (link, other) = fake_deck();
+        driver.connect(link);
+        assert_eq!(sent(&other), ["volume 0.25"]);
+        driver.set_volume(250);
+        assert_eq!(driver.volume(), FULL_VOLUME);
+        assert_eq!(sent(&other), ["volume 1"]);
+    }
+
+    #[test]
+    fn the_volume_curve_is_squared() {
+        assert_eq!(gain(0), 0.0);
+        assert_eq!(gain(50), 0.25);
+        assert_eq!(gain(100), 1.0);
+        assert_eq!(gain(u8::MAX), 1.0);
     }
 
     #[test]
