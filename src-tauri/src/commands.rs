@@ -23,7 +23,7 @@ use crate::playback::player::{PlaybackError, PlaybackView, Player};
 use crate::playback::preview::{Preview, PreviewView};
 use crate::playback::silence::FileSilence;
 use crate::session::{DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos};
-use crate::settings::SettingsStore;
+use crate::settings::{Preferences, SettingsStore};
 use crate::tracks::read_dropped;
 use crate::tracks::tags::TagMapping;
 
@@ -37,6 +37,12 @@ pub const DISPLAY_EVENT: &str = "display";
 pub const DISPLAY_OPEN_EVENT: &str = "display-open";
 /// The event carrying a [`DisplayLook`] to the display window when the milonga's look changes.
 pub const DISPLAY_LOOK_EVENT: &str = "display-look";
+/// The event asking the main window to show the Settings window.
+#[cfg(target_os = "macos")]
+const OPEN_SETTINGS_EVENT: &str = "open-settings";
+/// The main window's label.
+#[cfg(target_os = "macos")]
+const MAIN_WINDOW: &str = "main";
 /// The display window's label (Tauri's name for a window).
 pub const DISPLAY_WINDOW: &str = "display";
 
@@ -403,6 +409,72 @@ pub async fn playback_play_from(app: AppHandle, at: PlayPos) -> Result<PlaybackV
         Ok(view)
     })
     .await
+}
+
+/// The DJ's preferences (the Settings window).
+#[tauri::command]
+pub async fn preferences(app: AppHandle) -> Result<Preferences, CommandError> {
+    blocking(app, |state| Ok(state.settings()?.get().preferences)).await
+}
+
+/// Changes the DJ's preferences, and remembers them for the next launch.
+#[tauri::command]
+pub async fn preferences_set(
+    app: AppHandle,
+    preferences: Preferences,
+) -> Result<Preferences, CommandError> {
+    blocking(app, move |state| {
+        let mut settings = state.settings()?;
+        // Not worth failing over: the change holds until the app quits.
+        if let Err(err) = settings.update(|s| s.preferences = preferences) {
+            eprintln!("could not save the settings: {err}");
+        }
+        Ok(settings.get().preferences)
+    })
+    .await
+}
+
+/// The app's menus (macOS only): the default ones, with "Settings…" (⌘,)
+/// in the "DJ Milongón" menu after About, as macOS apps do. Choosing it
+/// brings the main window forward (⌘, also works from the display window)
+/// and asks it to show the Settings window.
+///
+/// Not on Windows: there Tauri adds no default menu, and an app-wide one
+/// would put a menu bar on the dancers' display window too. The Windows
+/// build needs another way into Settings (see the plan).
+#[cfg(target_os = "macos")]
+pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+
+    const SETTINGS_MENU_ID: &str = "settings";
+    let menu = Menu::default(app)?;
+    let settings = MenuItem::with_id(
+        app,
+        SETTINGS_MENU_ID,
+        "Settings…",
+        true,
+        Some("CmdOrCtrl+,"),
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    if let Some(first) = menu
+        .items()?
+        .first()
+        .and_then(|item| item.as_submenu().cloned())
+    {
+        // After "About DJ Milongón" and its separator.
+        let at = first.items()?.len().min(2);
+        first.insert_items(&[&settings, &separator], at)?;
+    }
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id() == SETTINGS_MENU_ID
+            && let Some(main) = app.get_webview_window(MAIN_WINDOW)
+        {
+            let _ = main.set_focus();
+            let _ = app.emit_to(MAIN_WINDOW, OPEN_SETTINGS_EVENT, ());
+        }
+    });
+    Ok(())
 }
 
 /// Moves within the playing track or cortina.

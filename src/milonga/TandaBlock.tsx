@@ -11,6 +11,7 @@ import { useMilongaStore } from "./milongaStore";
 import { samePos } from "../player/nowPlaying";
 import { PreviewButton } from "../player/PreviewButton";
 import { usePlayerStore } from "../player/playerStore";
+import { usePreferencesStore } from "../settings/preferencesStore";
 
 type Props = {
   tanda: TandaView;
@@ -127,6 +128,7 @@ function TrackRow({ id, item, position }: { id: string; item: TrackView; positio
   const at = parseId(id);
   const { track, missing, overrides } = item;
   const playingAt = usePlayerStore((s) => s.playback?.current?.at);
+  const doubleClickToPlay = usePreferencesStore((s) => s.preferences.doubleClickToPlay);
   const playing =
     at?.kind === "track" && samePos(playingAt, { kind: "track", tanda: at.tanda, index: at.index });
 
@@ -161,6 +163,23 @@ function TrackRow({ id, item, position }: { id: string; item: TrackView; positio
       onClick={() =>
         at?.kind === "track" && select({ kind: "track", at: { tanda: at.tanda, index: at.index } })
       }
+      // A setting (on by default): selects the track and plays the milonga
+      // from it, exactly as its "Play from here" button does, even while
+      // another track plays. Not for a missing file (that button is off
+      // too), nor for a double-click on the row's 🎧 button.
+      // The second press of a double-click would select the word under the
+      // pointer: not what the DJ meant when it plays the track. (Dragging
+      // across text still selects it.)
+      onMouseDown={(event) => {
+        if (doubleClickToPlay && event.detail > 1) event.preventDefault();
+      }}
+      onDoubleClick={(event) => {
+        if (!doubleClickToPlay || missing || at?.kind !== "track") return;
+        if (event.target instanceof Element && event.target.closest("button")) return;
+        const pos = { tanda: at.tanda, index: at.index };
+        select({ kind: "track", at: pos });
+        void usePlayerStore.getState().playFrom({ kind: "track", ...pos });
+      }}
       {...attributes}
       {...listeners}
       // dnd-kit's attributes say role="button"; a table row must stay a row.

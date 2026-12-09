@@ -6,11 +6,16 @@ import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
 import { playStart } from "./milonga/selection";
 import { PlayerBar } from "./player/PlayerBar";
+import { modalOpen } from "./shared/modal";
+import { usePreferencesStore } from "./settings/preferencesStore";
+import { SettingsDialog } from "./settings/SettingsDialog";
 import "./App.css";
 
 /** ⌘N / ⌘O / ⌘S / ⇧⌘S (Ctrl on Windows). */
 function handleShortcut(event: KeyboardEvent) {
   if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+  // Never behind the Settings window.
+  if (modalOpen()) return;
   const store = useMilongaStore.getState();
   const actions: Record<string, () => Promise<void>> = {
     n: store.newMilonga,
@@ -42,6 +47,10 @@ function App() {
     getAppVersion()
       .then(setVersion)
       .catch(() => setVersion(null));
+  }, []);
+
+  useEffect(() => {
+    void usePreferencesStore.getState().load();
   }, []);
 
   useEffect(() => {
@@ -83,6 +92,7 @@ function App() {
         />
       </main>
       <PlayerBar view={view} startAt={playStart(selection)} />
+      <SettingsDialog />
     </div>
   );
 }

@@ -67,12 +67,13 @@ src-tauri/src/
                         order.rs (pure play-order rules), loader.rs, silence.rs,
                         outputs.rs (device choice, opening, switching; via the OutputOpener trait),
                         device.rs (the real devices: the only code that touches sound hardware)
-  settings.rs           app settings file (audio devices, display monitor)
+  settings.rs           app settings file (audio devices, display monitor, the DJ's preferences)
   display.rs            PURE: what the display window shows (DisplayFeed follows playback and the look), monitor names and choice
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features
   milonga/ (panel/: one file per side-panel view) player/
+  settings/             the Settings window (Settings… in the app menu) and the preferences store
   display/              the display window's page (display.html → main.tsx), and the main window's Display section
                         (opening the window, and the look; App passes it to the side panel)
 ```

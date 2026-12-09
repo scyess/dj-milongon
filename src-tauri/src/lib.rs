@@ -29,11 +29,15 @@ pub fn run() {
                     .use_settings(settings::settings_path(&dir))?;
             }
             commands::run_event_loops(app.handle(), events);
+            #[cfg(target_os = "macos")]
+            commands::install_menu(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
             commands::milonga_view,
+            commands::preferences,
+            commands::preferences_set,
             commands::milonga_new,
             commands::milonga_open,
             commands::milonga_save,

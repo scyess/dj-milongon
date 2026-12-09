@@ -1,11 +1,40 @@
 //! App settings that persist between launches, in `settings.json` in the
-//! app's config folder. For now the audio devices and the display monitor;
-//! milestone 7 adds the rest (cortina folder, default fade time, tag mapping).
+//! app's config folder: the audio devices, the display monitor, and the
+//! DJ's preferences (the Settings window). Milestone 7 adds the rest
+//! (cortina folder, default fade time, tag mapping).
+//!
+//! These belong to the app, whatever milonga is open; a milonga's own
+//! settings are in its file.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// How the DJ likes the app to behave, set in the Settings window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Preferences {
+    /// Double-clicking a track plays the milonga from it, like its "Play
+    /// from here" button. On unless the DJ turns it off.
+    #[serde(default = "on")]
+    pub double_click_to_play: bool,
+}
+
+/// Written by hand: a derived `Default` would make every `bool` false.
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            double_click_to_play: true,
+        }
+    }
+}
+
+fn on() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +48,8 @@ pub struct Settings {
     /// (`None`: it was last opened in a window, or never).
     #[serde(default)]
     pub display_screen: Option<String>,
+    #[serde(default)]
+    pub preferences: Preferences,
 }
 
 impl Settings {
@@ -91,6 +122,9 @@ mod tests {
             main_device: Some("coreaudio:speakers".into()),
             preview_device: None,
             display_screen: Some("Projector".into()),
+            preferences: Preferences {
+                double_click_to_play: false,
+            },
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
@@ -102,8 +136,22 @@ mod tests {
             "a file from before the display window still loads"
         );
 
+        let old = Settings::load(&path);
+        assert!(
+            old.preferences.double_click_to_play,
+            "a file from before the preferences has them on"
+        );
+        fs::write(&path, r#"{"preferences": {}}"#).unwrap();
+        assert!(Settings::load(&path).preferences.double_click_to_play);
+
         fs::write(&path, "not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default(), "unreadable");
+    }
+
+    #[test]
+    fn double_click_to_play_is_on_by_default() {
+        assert!(Preferences::default().double_click_to_play);
+        assert!(Settings::default().preferences.double_click_to_play);
     }
 
     #[test]

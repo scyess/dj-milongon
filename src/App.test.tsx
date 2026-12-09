@@ -1,4 +1,5 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -6,6 +7,7 @@ import { initialMilongaState, useMilongaStore } from "./milonga/milongaStore";
 import { fakeBackend, makeTanda, makeView } from "./test/milonga";
 import { displayHandlers } from "./test/display";
 import { playerHandlers } from "./test/player";
+import { settingsHandlers } from "./test/settings";
 
 // Native drag and drop and window events need a real Tauri window.
 vi.mock("./ipc/fileDrop", () => ({
@@ -35,6 +37,7 @@ describe("App", () => {
     fakeBackend({
       ...playerHandlers(),
       ...displayHandlers(),
+      ...settingsHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => makeView(),
     });
@@ -48,6 +51,7 @@ describe("App", () => {
     const calls = fakeBackend({
       ...playerHandlers(),
       ...displayHandlers(),
+      ...settingsHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => saturday,
       milonga_edit: ({ edit }) => ({
@@ -70,6 +74,7 @@ describe("App", () => {
     fakeBackend({
       ...playerHandlers(),
       ...displayHandlers(),
+      ...settingsHandlers(),
       app_version: () => "1.2.3",
       milonga_view: () => makeView(),
     });
@@ -82,6 +87,7 @@ describe("App", () => {
     const calls = fakeBackend({
       ...playerHandlers(),
       ...displayHandlers(),
+      ...settingsHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => ({ ...saturday, dirty: true }),
       milonga_save: () => saturday,
@@ -100,6 +106,7 @@ describe("App", () => {
     const calls = fakeBackend({
       ...playerHandlers(),
       ...displayHandlers(),
+      ...settingsHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => saturday,
       milonga_edit: () => renamed,
@@ -126,10 +133,43 @@ describe("App", () => {
     );
   });
 
+  it("leaves the milonga alone while Settings is open", async () => {
+    const user = userEvent.setup();
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      app_version: () => "0.0.0",
+      milonga_view: () => saturday,
+    });
+    render(<App />);
+    await user.click(await screen.findByText("A"));
+    const details = screen.getByRole("complementary", { name: "Details" });
+    expect(within(details).getByRole("heading", { name: "A" })).toBeInTheDocument();
+
+    await act(() => emit("open-settings"));
+    // Clicking the dialog's text keeps the focus in it, but the keys must
+    // leave the selection alone wherever the focus is.
+    await user.click(screen.getByText(/Plays the milonga from that track/));
+    await user.keyboard("{Backspace}{Delete}");
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard("{Backspace}{Meta>}n{/Meta}{Meta>}o{/Meta}");
+    const cmds = calls.map((c) => c.cmd);
+    expect(cmds).not.toContain("milonga_edit");
+    expect(cmds).not.toContain("milonga_new");
+    expect(cmds.filter((cmd) => cmd.startsWith("plugin:dialog"))).toEqual([]);
+
+    // Escape closes Settings, and only that.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(details).getByRole("heading", { name: "A" })).toBeInTheDocument();
+  });
+
   it("lets the window close freely when nothing is unsaved", async () => {
     fakeBackend({
       ...playerHandlers(),
       ...displayHandlers(),
+      ...settingsHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => saturday,
     });
@@ -143,6 +183,7 @@ describe("App", () => {
     const calls = fakeBackend({
       ...playerHandlers(),
       ...displayHandlers(),
+      ...settingsHandlers(),
       app_version: () => "0.0.0",
       milonga_view: () => ({ ...saturday, dirty: true }),
       "plugin:dialog|message": () => "Cancel",

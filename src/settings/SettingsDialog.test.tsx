@@ -1,0 +1,132 @@
+import { emit } from "@tauri-apps/api/event";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it } from "vitest";
+import { fakeBackend } from "../test/milonga";
+import { settingsHandlers } from "../test/settings";
+import { initialPreferencesState, usePreferencesStore } from "./preferencesStore";
+import { SettingsDialog } from "./SettingsDialog";
+
+type Handlers = Parameters<typeof fakeBackend>[0];
+
+async function setup(handlers: Handlers = {}) {
+  const user = userEvent.setup();
+  const calls = fakeBackend({ ...settingsHandlers(), ...handlers });
+  render(
+    <>
+      <button type="button">Elsewhere</button>
+      <SettingsDialog />
+    </>,
+  );
+  await act(() => usePreferencesStore.getState().load());
+  return { user, calls };
+}
+
+/** The DJ chooses Settings… in the app's menu. */
+const openFromMenu = () => act(() => emit("open-settings"));
+const dialog = () => screen.getByRole("dialog", { name: "Settings" });
+const checkbox = () =>
+  screen.getByRole("checkbox", { name: "Double-click a track to start playing" });
+
+describe("the Settings window", () => {
+  beforeEach(() => usePreferencesStore.setState(initialPreferencesState));
+
+  it("opens from the menu, with double-click to play on", async () => {
+    await setup();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await openFromMenu();
+    expect(dialog()).toBeInTheDocument();
+    expect(checkbox()).toBeChecked();
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+  });
+
+  it("saves a change at once, for the app", async () => {
+    const { user, calls } = await setup();
+    await openFromMenu();
+    await user.click(checkbox());
+    expect(checkbox()).not.toBeChecked();
+    expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
+      { preferences: { doubleClickToPlay: false } },
+    ]);
+    expect(usePreferencesStore.getState().preferences.doubleClickToPlay).toBe(false);
+  });
+
+  it("makes everything behind it inert while it's open", async () => {
+    const { user } = await setup();
+    const behind = screen.getByRole("button", { name: "Elsewhere" }).parentElement!;
+    await openFromMenu();
+    expect(behind).toHaveAttribute("inert");
+    expect(dialog().closest("[inert]")).toBeNull();
+    // Choosing Settings… again changes nothing.
+    await openFromMenu();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(behind).not.toHaveAttribute("inert");
+  });
+
+  it("keeps the last of two quick changes, in Rust and on screen", async () => {
+    const answers: (() => void)[] = [];
+    const kept: boolean[] = [];
+    const { user, calls } = await setup({
+      preferences_set: (args) =>
+        new Promise((resolve) => {
+          const wanted = args.preferences as { doubleClickToPlay: boolean };
+          answers.push(() => {
+            kept.push(wanted.doubleClickToPlay);
+            resolve(wanted);
+          });
+        }),
+    });
+    await openFromMenu();
+    await user.click(checkbox());
+    await user.click(checkbox());
+    expect(checkbox()).toBeChecked();
+    // One at a time: the second waits for the first.
+    expect(calls.filter((c) => c.cmd === "preferences_set")).toHaveLength(1);
+    await act(async () => answers[0]());
+    await act(async () => answers[1]());
+    expect(kept).toEqual([false, true]);
+    expect(checkbox()).toBeChecked();
+  });
+
+  it("shows the preference as Rust last kept it", async () => {
+    await setup({ ...settingsHandlers({ doubleClickToPlay: false }) });
+    await openFromMenu();
+    expect(checkbox()).not.toBeChecked();
+  });
+
+  it("closes with Done, Escape or a click outside, giving the focus back", async () => {
+    const { user } = await setup();
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    await openFromMenu();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+
+    await openFromMenu();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await openFromMenu();
+    await user.click(dialog());
+    expect(dialog()).toBeInTheDocument();
+    await user.click(dialog().parentElement!);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("says why a change couldn't be made, and keeps the setting as it was", async () => {
+    const { user } = await setup({
+      preferences_set: () => Promise.reject("settings are locked"),
+    });
+    await openFromMenu();
+    await user.click(checkbox());
+    expect(await screen.findByRole("alert")).toHaveTextContent("settings are locked");
+    expect(checkbox()).toBeChecked();
+  });
+
+  it("says why the preferences couldn't be read", async () => {
+    await setup({ preferences: () => Promise.reject("no settings") });
+    await openFromMenu();
+    expect(screen.getByRole("alert")).toHaveTextContent("no settings");
+    expect(checkbox()).toBeChecked();
+  });
+});

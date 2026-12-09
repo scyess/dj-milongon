@@ -4,11 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import type { PlaybackView } from "../ipc/bindings/PlaybackView";
+import type { PlayPos } from "../ipc/bindings/PlayPos";
 import type { PreviewView } from "../ipc/bindings/PreviewView";
 import { initialMilongaState, useMilongaStore } from "../milonga/milongaStore";
 import { fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
 import { displayHandlers } from "../test/display";
 import { DEVICES, makePlayback, nowPlaying, playerHandlers } from "../test/player";
+import { settingsHandlers } from "../test/settings";
+import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { initialPlayerState, usePlayerStore } from "./playerStore";
 
 // Native drag and drop and window events need a real Tauri window.
@@ -35,6 +38,7 @@ async function setup(handlers: Handlers = {}) {
     milonga_view: () => view,
     ...playerHandlers(),
     ...displayHandlers(),
+    ...settingsHandlers(),
     ...handlers,
   });
   render(<App />);
@@ -60,6 +64,67 @@ describe("the player bar", () => {
   beforeEach(() => {
     useMilongaStore.setState(initialMilongaState);
     usePlayerStore.setState(initialPlayerState);
+    usePreferencesStore.setState(initialPreferencesState);
+  });
+
+  it("plays from a double-clicked track, as Play from here does, even while another plays", async () => {
+    const { user, calls } = await setup({
+      playback_play_from: ({ at }) => playing({ current: nowPlaying(at as PlayPos) }),
+    });
+    await user.dblClick(row("La yumba"));
+    expect(sent(calls, "playback_play_from")).toEqual([
+      { at: { kind: "track", tanda: 0, index: 1 } },
+    ]);
+    expect(row("La yumba")).toHaveAttribute("aria-current", "true");
+    // The side panel shows the track now playing.
+    expect(panel().getByRole("heading", { name: "La yumba" })).toBeInTheDocument();
+
+    await user.dblClick(row("Recuerdo"));
+    expect(sent(calls, "playback_play_from")).toEqual([
+      { at: { kind: "track", tanda: 0, index: 1 } },
+      { at: { kind: "track", tanda: 0, index: 0 } },
+    ]);
+    expect(panel().getByRole("heading", { name: "Recuerdo" })).toBeInTheDocument();
+    // The playing track again: it starts over, as Play from here would.
+    await user.dblClick(row("Recuerdo"));
+    expect(sent(calls, "playback_play_from")).toHaveLength(3);
+  });
+
+  it("doesn't select the word under a double-click that plays", async () => {
+    await setup();
+    // fireEvent returns false when the browser's default (selecting) was cancelled.
+    const press = (clicks: number) => fireEvent.mouseDown(row("Recuerdo"), { detail: clicks });
+    expect(press(1)).toBe(true);
+    expect(press(2)).toBe(false);
+
+    // Turned off, a double-click selects text as usual.
+    await act(() => usePreferencesStore.getState().change({ doubleClickToPlay: false }));
+    expect(press(2)).toBe(true);
+  });
+
+  it("doesn't play from a double-click when it's turned off, on a missing track, or on 🎧", async () => {
+    const withMissing = makeView({
+      tandas: [
+        {
+          ...makeTanda(["La yumba", "Gone"]),
+          tracks: [makeTrackView({ title: "La yumba" }), makeTrackView({ title: "Gone" }, true)],
+        },
+      ],
+    });
+    const { user, calls } = await setup({
+      milonga_view: () => withMissing,
+      preview_play: () => null,
+      playback_play_from: () => playing(),
+    });
+    await user.dblClick(screen.getByText("Gone"));
+    await user.dblClick(screen.getByRole("button", { name: "Preview La yumba" }));
+    // 🎧 does its own job (here it previews twice: the fake never says it's previewing).
+    expect(sent(calls, "preview_play")).toHaveLength(2);
+    expect(sent(calls, "playback_play_from")).toEqual([]);
+
+    await act(() => usePreferencesStore.getState().change({ doubleClickToPlay: false }));
+    await user.dblClick(screen.getByText("La yumba"));
+    expect(sent(calls, "playback_play_from")).toEqual([]);
   });
 
   it("plays from the selected track, and shows it playing", async () => {

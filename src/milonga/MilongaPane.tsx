@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { onFileDrop, type Point } from "../ipc/fileDrop";
 import { DROP_TARGET_ATTRIBUTE, dropTargetAt, encodeTarget } from "./dropTarget";
+import { modalOpen } from "../shared/modal";
 import { describeTime } from "./format";
 import { useMilongaStore } from "./milongaStore";
 import { MilongaList } from "./MilongaList";
@@ -33,11 +34,12 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
   }, [load]);
 
   // Delete/Backspace removes the selected track or tanda; Escape deselects.
-  // Ignored while typing in a field, where those keys edit text.
+  // Ignored while typing in a field, where those keys edit text, and while
+  // a modal (Settings) is open: it isn't about the selection.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (modalOpen() || target?.closest("input, textarea, select, [contenteditable]")) return;
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         void removeSelected();
