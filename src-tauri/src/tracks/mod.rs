@@ -3,6 +3,8 @@
 //! - [`scan`] finds audio files inside a dropped folder.
 //! - [`tags`] reads one file's tags through a configurable [`tags::TagMapping`].
 //! - [`write`] saves the DJ's edits into a file's tags ("Write changes back to original file").
+//!
+//! Also the cortina folder's list ([`read_cortina_folder`]).
 
 pub mod scan;
 pub mod tags;
@@ -48,6 +50,46 @@ pub struct DroppedTracks {
     /// paths that can't be represented as UTF-8. Non-audio files *inside* a
     /// dropped folder (cover art, notes) are ignored without counting.
     pub skipped: u32,
+}
+
+/// The cortinas the DJ can pick from: the audio files in the cortina folder
+/// (Settings) and its subfolders, with their tags, in path order.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CortinaFolder {
+    /// The folder, or `None` if the DJ hasn't chosen one.
+    pub folder: Option<String>,
+    /// The folder is set but isn't there (a disconnected drive, say).
+    pub missing: bool,
+    /// Why the folder couldn't be read (macOS privacy, permissions, a file
+    /// rather than a folder), so it doesn't look empty.
+    pub error: Option<String>,
+    pub tracks: Vec<Track>,
+}
+
+/// Lists the cortina folder's audio files with their tags. Read anew each
+/// time, so files added in Finder show up. Hidden files are skipped, as in
+/// a dropped folder.
+pub fn read_cortina_folder(folder: Option<&str>, mapping: &TagMapping) -> CortinaFolder {
+    let mut listed = CortinaFolder {
+        folder: folder.map(str::to_owned),
+        missing: false,
+        error: None,
+        tracks: Vec::new(),
+    };
+    let Some(folder) = folder else {
+        return listed;
+    };
+    let path = PathBuf::from(folder);
+    // Tried first: the walk below skips what it can't read, which would
+    // make an unreadable folder look empty.
+    match std::fs::read_dir(&path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => listed.missing = true,
+        Err(err) => listed.error = Some(err.to_string()),
+        Ok(_) => listed.tracks = read_dropped(&[path], mapping).tracks,
+    }
+    listed
 }
 
 /// Reads the tags of everything dropped on the milonga.
@@ -101,6 +143,46 @@ mod tests {
             fs::copy(fixture(from), dest).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn lists_the_cortina_folder_with_its_subfolders_in_path_order() {
+        let dir = folder(&[
+            ("untagged.wav", "waltzes/b.wav"),
+            ("tagged.mp3", "a.mp3"),
+            ("tagged.mp3", ".hidden.mp3"),
+        ]);
+        let folder = dir.path().to_str().unwrap();
+        let listed = read_cortina_folder(Some(folder), &TagMapping::default());
+        assert_eq!(listed.folder.as_deref(), Some(folder));
+        assert!(!listed.missing);
+        let names: Vec<_> = listed
+            .tracks
+            .iter()
+            .map(|t| Path::new(&t.path).file_name().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["a.mp3", "b.wav"]);
+        assert!(listed.tracks[0].duration_ms.is_some(), "tags are read");
+    }
+
+    #[test]
+    fn a_cortina_folder_not_set_not_there_or_not_a_folder_lists_nothing() {
+        let unset = read_cortina_folder(None, &TagMapping::default());
+        assert_eq!(
+            (unset.folder, unset.missing, unset.error, unset.tracks.len()),
+            (None, false, None, 0)
+        );
+        let gone = read_cortina_folder(Some("/no/such/folder"), &TagMapping::default());
+        assert!(gone.missing);
+        assert!(gone.tracks.is_empty());
+
+        // A file where the folder should be: said so, not "empty".
+        let dir = folder(&[("tagged.mp3", "a.mp3")]);
+        let file = dir.path().join("a.mp3");
+        let listed = read_cortina_folder(file.to_str(), &TagMapping::default());
+        assert!(!listed.missing);
+        assert!(listed.error.is_some());
+        assert!(listed.tracks.is_empty());
     }
 
     fn file_names(dropped: &DroppedTracks) -> Vec<String> {

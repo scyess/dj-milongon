@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TrackOverrides } from "../ipc/bindings/TrackOverrides";
 import { createFakeDrop, fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
+import { initialCortinaFolderState, useCortinaFolderStore } from "./cortinaFolderStore";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
@@ -437,7 +438,19 @@ describe("milonga settings", () => {
 });
 
 describe("a selected cortina", () => {
-  beforeEach(() => useMilongaStore.setState(initialMilongaState));
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    usePreferencesStore.setState(initialPreferencesState);
+    useCortinaFolderStore.setState(initialCortinaFolderState);
+  });
+
+  /** The DJ has chosen `folder` in Settings. */
+  const chosen = (folder: string | null) =>
+    act(() =>
+      usePreferencesStore.setState({
+        preferences: { ...usePreferencesStore.getState().preferences, cortinaFolder: folder },
+      }),
+    );
 
   it("shows its title and artist, read-only", async () => {
     const { user } = await setup(milonga());
@@ -455,6 +468,160 @@ describe("a selected cortina", () => {
     await user.keyboard("{Delete}");
     expect(edits(calls)).toEqual([{ kind: "clearCortina", slot: 0 }]);
     expect(within(panel()).getByRole("heading", { name: "Cortina 1" })).toBeInTheDocument();
+  });
+
+  const folderTrack = (title: string, orchestra: string | null = null) => ({
+    ...makeTrackView({ title, orchestra }).track,
+    path: `/Cortinas/${title}.mp3`,
+  });
+  const inFolder = (tracks: ReturnType<typeof folderTrack>[]) => () => ({
+    folder: "/Cortinas",
+    missing: false,
+    error: null,
+    tracks,
+  });
+
+  it("offers the cortina folder's files: previews one, and puts one in the slot", async () => {
+    chosen("/Cortinas");
+    const { user, calls } = await setup(milonga(), {
+      cortina_folder: inFolder([
+        folderTrack("Fly me to the moon"),
+        folderTrack("Rock around", "Bill Haley"),
+      ]),
+      milonga_drop: () => ({ view: milonga(), added: 1, skipped: 0, unused: 0 }),
+      preview_play: () => null,
+    });
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    const list = within(
+      await within(panel()).findByRole("list", { name: "From the cortina folder" }),
+    );
+    const rows = list.getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining("Fly me to the moon"),
+      expect.stringContaining("Rock aroundBill Haley3:01"),
+    ]);
+
+    await user.click(list.getByRole("button", { name: "Preview Rock around by Bill Haley" }));
+    expect(calls.filter((c) => c.cmd === "preview_play").map((c) => c.args)).toEqual([
+      { path: "/Cortinas/Rock around.mp3" },
+    ]);
+    await user.click(list.getByRole("button", { name: "Use Rock around by Bill Haley" }));
+    expect(calls.filter((c) => c.cmd === "milonga_drop").map((c) => c.args)).toEqual([
+      { paths: ["/Cortinas/Rock around.mp3"], target: { kind: "cortina", slot: 0 } },
+    ]);
+  });
+
+  it("lists the folder now chosen, not the one before", async () => {
+    const lists: Record<string, ReturnType<typeof folderTrack>[]> = {
+      "/Old": [folderTrack("Old song")],
+      "/New": [folderTrack("New song")],
+    };
+    const { user, calls } = await setup(milonga(), {
+      cortina_folder: ({ folder }) => ({
+        folder,
+        missing: false,
+        error: null,
+        tracks: lists[folder as string] ?? [],
+      }),
+    });
+    chosen("/Old");
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    expect(await within(panel()).findByText("Old song")).toBeInTheDocument();
+
+    // Another folder chosen in Settings.
+    chosen("/New");
+    expect(await within(panel()).findByText("New song")).toBeInTheDocument();
+    expect(within(panel()).queryByText("Old song")).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.cmd === "cortina_folder").map((c) => c.args.folder)).toEqual([
+      "/Old",
+      "/New",
+    ]);
+  });
+
+  it("reads the folder once for every slot, and again on Refresh", async () => {
+    chosen("/Cortinas");
+    let tracks = [folderTrack("First")];
+    const { user, calls } = await setup(
+      makeView({
+        tandas: [makeTanda(["A"]), makeTanda(["B"]), makeTanda(["C"])],
+        cortinas: [null, null],
+      }),
+      { cortina_folder: () => inFolder(tracks)() },
+    );
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    expect(await within(panel()).findByText("First")).toBeInTheDocument();
+    await user.click(screen.getByRole("group", { name: "Cortina 2" }));
+    expect(within(panel()).getByText("First")).toBeInTheDocument();
+    expect(calls.filter((c) => c.cmd === "cortina_folder")).toHaveLength(1);
+
+    tracks = [folderTrack("First"), folderTrack("Added in Finder")];
+    await user.click(within(panel()).getByRole("button", { name: "↻ Refresh" }));
+    expect(await within(panel()).findByText("Added in Finder")).toBeInTheDocument();
+    expect(calls.filter((c) => c.cmd === "cortina_folder")).toHaveLength(2);
+  });
+
+  it("never shows an older folder's files that arrive late", async () => {
+    const answers: Record<string, (tracks: ReturnType<typeof folderTrack>[]) => void> = {};
+    const { user } = await setup(milonga(), {
+      cortina_folder: ({ folder }) =>
+        new Promise((resolve) => {
+          answers[folder as string] = (tracks) =>
+            resolve({ folder, missing: false, error: null, tracks });
+        }),
+    });
+    chosen("/Old");
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    chosen("/New");
+    await act(async () => answers["/New"]([folderTrack("New song")]));
+    await act(async () => answers["/Old"]([folderTrack("Old song")]));
+    expect(within(panel()).getByText("New song")).toBeInTheDocument();
+    expect(within(panel()).queryByText("Old song")).not.toBeInTheDocument();
+  });
+
+  it("marks the cortina already in the slot", async () => {
+    chosen("/Cortinas");
+    const inSlot = { ...folderTrack("Fly me to the moon"), path: "/music/Fly me to the moon.mp3" };
+    const { user } = await setup(milonga(), { cortina_folder: inFolder([inSlot]) });
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    expect(
+      await within(panel()).findByRole("button", { name: "Fly me to the moon is selected" }),
+    ).toBeDisabled();
+    expect(within(panel()).getByRole("listitem")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("asks for a cortina folder when there's none", async () => {
+    const { user, calls } = await setup(milonga());
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    expect(
+      await within(panel()).findByText(/Choose a cortina folder in Settings/),
+    ).toBeInTheDocument();
+    expect(calls.filter((c) => c.cmd === "cortina_folder")).toEqual([]);
+  });
+
+  it.each([
+    [
+      { folder: "/Gone", missing: true, error: null, tracks: [] },
+      "The cortina folder isn't there: /Gone",
+    ],
+    [{ folder: "/Empty", missing: false, error: null, tracks: [] }, "No audio files in /Empty."],
+    [
+      { folder: "/Locked", missing: false, error: "Operation not permitted", tracks: [] },
+      "Can't read the cortina folder: Operation not permitted",
+    ],
+  ])("says when there's nothing to pick from (%#)", async (listing, text) => {
+    chosen(listing.folder);
+    const { user } = await setup(milonga(), { cortina_folder: () => listing });
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    expect(await within(panel()).findByText(text)).toBeInTheDocument();
+  });
+
+  it("says why the cortina folder couldn't be read", async () => {
+    chosen("/Cortinas");
+    const { user } = await setup(milonga(), {
+      cortina_folder: () => Promise.reject("permission denied"),
+    });
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    expect(await within(panel()).findByText("permission denied")).toBeInTheDocument();
   });
 
   it("is emptied by its × without being selected", async () => {

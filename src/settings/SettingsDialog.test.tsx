@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { fakeBackend } from "../test/milonga";
@@ -46,7 +46,7 @@ describe("the Settings window", () => {
     await user.click(checkbox());
     expect(checkbox()).not.toBeChecked();
     expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
-      { preferences: { doubleClickToPlay: false, defaultFadeMs: 3000 } },
+      { preferences: { doubleClickToPlay: false, defaultFadeMs: 3000, cortinaFolder: null } },
     ]);
     expect(usePreferencesStore.getState().preferences.doubleClickToPlay).toBe(false);
   });
@@ -103,7 +103,7 @@ describe("the Settings window", () => {
     await user.clear(fade());
     await user.type(fade(), "4.5{Enter}");
     expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
-      { preferences: { doubleClickToPlay: true, defaultFadeMs: 4500 } },
+      { preferences: { doubleClickToPlay: true, defaultFadeMs: 4500, cortinaFolder: null } },
     ]);
     await waitFor(() => expect(fade()).toHaveValue(4.5));
 
@@ -113,7 +113,7 @@ describe("the Settings window", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const saved = calls.filter((c) => c.cmd === "preferences_set");
     expect(saved[saved.length - 1].args).toEqual({
-      preferences: { doubleClickToPlay: true, defaultFadeMs: 6000 },
+      preferences: { doubleClickToPlay: true, defaultFadeMs: 6000, cortinaFolder: null },
     });
     await openFromMenu();
 
@@ -123,6 +123,44 @@ describe("the Settings window", () => {
     expect(screen.getByText("Enter 0.5 to 30 seconds.")).toBeInTheDocument();
     await user.tab();
     expect(calls.filter((c) => c.cmd === "preferences_set")).toHaveLength(2);
+  });
+
+  it("chooses the cortina folder in Rust's dialog, and removes it", async () => {
+    let answer: () => string | null = () => "/Users/dj/Music/Cortinas";
+    const { user, calls } = await setup({
+      ...settingsHandlers(undefined, () => answer()),
+    });
+    await openFromMenu();
+    const field = () => within(screen.getByRole("group", { name: "Cortina folder" }));
+    expect(field().getByText("None")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    expect(await field().findByText("Cortinas")).toBeInTheDocument();
+    expect(field().getByText("/Users/dj/Music/Cortinas")).toBeInTheDocument();
+    // The page never opens a dialog itself (that would open the folder's files to it).
+    expect(calls.filter((c) => c.cmd.startsWith("plugin:dialog"))).toEqual([]);
+
+    // Cancelled: nothing changes.
+    answer = () => null;
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    expect(await field().findByText("Cortinas")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Remove cortina folder" }));
+    expect(field().getByText("None")).toBeInTheDocument();
+    expect(
+      calls
+        .filter((c) => c.cmd === "preferences_set")
+        .map((c) => (c.args.preferences as { cortinaFolder: string | null }).cortinaFolder),
+    ).toEqual([null]);
+  });
+
+  it("says why the folder couldn't be chosen", async () => {
+    const { user } = await setup({
+      cortina_folder_choose: () => Promise.reject("no dialog"),
+    });
+    await openFromMenu();
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no dialog");
   });
 
   it("closes with Done, Escape or a click outside, giving the focus back", async () => {

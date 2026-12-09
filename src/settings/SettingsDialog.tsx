@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { onOpenSettings } from "../ipc/settings";
 import { SecondsField } from "../shared/SecondsField";
@@ -20,6 +20,7 @@ export function SettingsDialog() {
   const preferences = usePreferencesStore((s) => s.preferences);
   const error = usePreferencesStore((s) => s.error);
   const change = usePreferencesStore((s) => s.change);
+  const chooseCortinaFolder = usePreferencesStore((s) => s.chooseCortinaFolder);
   /** Where the keyboard's focus was, to give it back on closing. */
   const returnTo = useRef<Element | null>(null);
   const backdrop = useRef<HTMLDivElement>(null);
@@ -108,6 +109,11 @@ export function SettingsDialog() {
         <p className="setting-hint under-field">
           The cortina fade time (in seconds) a new milonga starts with
         </p>
+        <CortinaFolderField
+          folder={preferences.cortinaFolder ?? null}
+          onChoose={() => void chooseCortinaFolder()}
+          onRemove={() => void change({ cortinaFolder: null })}
+        />
         {error && (
           <p className="panel-error" role="alert">
             {error}
@@ -122,5 +128,45 @@ export function SettingsDialog() {
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** The last part of a path: a folder's name. */
+function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+/** Where the cortinas are: chosen with the system's folder dialog. */
+function CortinaFolderField({
+  folder,
+  onChoose,
+  onRemove,
+}: {
+  folder: string | null;
+  onChoose: () => void;
+  onRemove: () => void;
+}) {
+  const labelId = useId();
+  return (
+    <div className="panel-field setting-folder" role="group" aria-labelledby={labelId}>
+      <span id={labelId} className="panel-field-label">
+        Cortina folder
+      </span>
+      <p className="setting-folder-name">{folder ? folderName(folder) : "None"}</p>
+      {folder && <p className="setting-folder-path">{folder}</p>}
+      <div className="panel-actions">
+        <button type="button" onClick={onChoose}>
+          Choose folder…
+        </button>
+        {folder && (
+          <button type="button" onClick={onRemove} aria-label="Remove cortina folder">
+            Remove
+          </button>
+        )}
+      </div>
+      <p className="setting-hint under-field">
+        Select a cortina slot to pick a cortina from this folder (and its subfolders).
+      </p>
+    </div>
   );
 }

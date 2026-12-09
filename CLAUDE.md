@@ -37,7 +37,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. Rust coverage needs `rustup
   - **Style:** Traditional, Nuevo or Alternative. Set on the tanda (default Traditional, or None for no style at all); **not** read from tags, and tracks have no style.
 - **Cortina:** a short non-tango interlude between tandas. It is **not part of a tanda** and lives in the milonga's cortina slots.
   - Slots are **never auto-filled**. Empty slots appear as placeholders.
-  - An optional cortina folder is set in app settings.
+  - An optional cortina folder is set in app settings; a selected cortina slot's panel lists its audio files (and its subfolders') to preview and pick from.
   - A cortina plays its **full file** by default. The DJ can press **Fade cortina**, which fades it over the fade time and then plays **1 second of silence** before the next tanda.
   - Each milonga has its own fade time, saved in its file. A new milonga (or one opened from a file without one) starts with the app's default fade time (Settings; 3 s to start); changing that default changes no milonga.
 - **Track overrides:** metadata edits are saved in the milonga by default. They are written to the audio file's tags **only** through an explicit "Write changes back to original file" action. Never write tags as a side effect.

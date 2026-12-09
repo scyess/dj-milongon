@@ -19,7 +19,7 @@ use crate::playback::control::FULL_VOLUME;
 ///
 /// A field missing from the file takes its value from
 /// `Preferences::default()` (`#[serde(default)]` on the struct).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 #[ts(export)]
 pub struct Preferences {
@@ -30,6 +30,10 @@ pub struct Preferences {
     /// without one) starts with, in ms: 500 to 30000. Changing it changes no
     /// milonga.
     pub default_fade_ms: u32,
+    /// Where the DJ keeps cortinas: a cortina slot's panel lists the audio
+    /// files in it (and its subfolders) to pick from. `None`: not set.
+    #[ts(optional = nullable)]
+    pub cortina_folder: Option<String>,
 }
 
 /// Written by hand: a derived `Default` would make every `bool` false.
@@ -38,16 +42,19 @@ impl Default for Preferences {
         Self {
             double_click_to_play: true,
             default_fade_ms: DEFAULT_FADE_MS,
+            cortina_folder: None,
         }
     }
 }
 
 impl Preferences {
     /// Within the app's limits: a fade time outside them (a hand-edited
-    /// file, a bad call) is brought to the nearest one.
+    /// file, a bad call) is brought to the nearest one, and a blank cortina
+    /// folder means none.
     pub fn tidy(self) -> Self {
         Self {
             default_fade_ms: clamp_fade_ms(self.default_fade_ms),
+            cortina_folder: self.cortina_folder.filter(|f| !f.trim().is_empty()),
             ..self
         }
     }
@@ -175,6 +182,7 @@ mod tests {
             preferences: Preferences {
                 double_click_to_play: false,
                 default_fade_ms: 5000,
+                cortina_folder: Some("/Music/Cortinas".into()),
             },
             volumes: Volumes {
                 main: 80,
@@ -239,6 +247,16 @@ mod tests {
         let path = settings_path(dir.path());
         fs::write(&path, r#"{"preferences": {"defaultFadeMs": 99}}"#).unwrap();
         assert_eq!(Settings::load(&path).preferences.default_fade_ms, 500);
+    }
+
+    #[test]
+    fn the_cortina_folder_is_unset_by_default_and_blank_means_unset() {
+        assert_eq!(Preferences::default().cortina_folder, None);
+        let blank = Preferences {
+            cortina_folder: Some("  ".into()),
+            ..Preferences::default()
+        };
+        assert_eq!(blank.tidy().cortina_folder, None);
     }
 
     #[test]

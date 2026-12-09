@@ -17,4 +17,9 @@ doubleClickToPlay: boolean,
  * without one) starts with, in ms: 500 to 30000. Changing it changes no
  * milonga.
  */
-defaultFadeMs: number, };
+defaultFadeMs: number, 
+/**
+ * Where the DJ keeps cortinas: a cortina slot's panel lists the audio
+ * files in it (and its subfolders) to pick from. `None`: not set.
+ */
+cortinaFolder?: string | null, };

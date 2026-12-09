@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize, Serializer};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
 use thiserror::Error;
 use ts_rs::TS;
 
@@ -25,8 +26,8 @@ use crate::playback::preview::{Preview, PreviewView};
 use crate::playback::silence::FileSilence;
 use crate::session::{DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos};
 use crate::settings::{Preferences, SettingsStore, Volumes};
-use crate::tracks::read_dropped;
 use crate::tracks::tags::TagMapping;
+use crate::tracks::{CortinaFolder, read_cortina_folder, read_dropped};
 
 /// The event carrying a [`PlaybackView`] whenever the main output changes.
 pub const PLAYBACK_EVENT: &str = "playback";
@@ -476,7 +477,7 @@ pub async fn audio_set_volume(
 /// The DJ's preferences (the Settings window).
 #[tauri::command]
 pub async fn preferences(app: AppHandle) -> Result<Preferences, CommandError> {
-    blocking(app, |state| Ok(state.settings()?.get().preferences)).await
+    blocking(app, |state| Ok(state.settings()?.get().preferences.clone())).await
 }
 
 /// Changes the DJ's preferences, and remembers them for the next launch.
@@ -494,7 +495,55 @@ pub async fn preferences_set(
         if let Err(err) = settings.update(|s| s.preferences = preferences) {
             eprintln!("could not save the settings: {err}");
         }
-        Ok(settings.get().preferences)
+        Ok(settings.get().preferences.clone())
+    })
+    .await
+}
+
+/// The audio files in `folder` (the cortina folder the UI shows), with their
+/// tags (see `tracks::read_cortina_folder`). The UI names the folder rather
+/// than Rust reading its own setting: right after the DJ chooses another
+/// one, the UI shows it before Rust has saved it, and the list must match.
+#[tauri::command]
+pub async fn cortina_folder(
+    app: AppHandle,
+    folder: Option<String>,
+) -> Result<CortinaFolder, CommandError> {
+    blocking(app, move |state| {
+        Ok(read_cortina_folder(folder.as_deref(), &state.tag_mapping))
+    })
+    .await
+}
+
+/// Asks for the cortina folder with the system's folder dialog, and saves
+/// the choice; returns the preferences as kept. Rust shows the dialog
+/// (not the page): the page's dialog would also open the asset protocol to
+/// everything under the chosen folder, and the windows may load only the
+/// files Rust allows one by one. Cancelled: nothing changes.
+#[tauri::command]
+pub async fn cortina_folder_choose(app: AppHandle) -> Result<Preferences, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        // No lock is held while the dialog waits for the DJ.
+        let current = state.settings()?.get().preferences.cortina_folder.clone();
+        let mut dialog = handle
+            .dialog()
+            .file()
+            .set_title("Choose the cortina folder");
+        if let Some(folder) = &current {
+            dialog = dialog.set_directory(folder);
+        }
+        let chosen = dialog
+            .blocking_pick_folder()
+            .and_then(|picked| picked.as_path().and_then(Path::to_str).map(str::to_owned));
+        let mut settings = state.settings()?;
+        if let Some(folder) = chosen {
+            // Not worth failing over: the change holds until the app quits.
+            if let Err(err) = settings.update(|s| s.preferences.cortina_folder = Some(folder)) {
+                eprintln!("could not save the settings: {err}");
+            }
+        }
+        Ok(settings.get().preferences.clone())
     })
     .await
 }

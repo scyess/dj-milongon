@@ -213,3 +213,23 @@ body {
   justify-content: flex-end;
   margin-top: 16px;
 }
+
+/* The cortina folder in Settings: its name, with the full path on hover. */
+.setting-folder {
+  margin-top: 12px;
+}
+
+.setting-folder-name {
+  margin: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setting-folder-path {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

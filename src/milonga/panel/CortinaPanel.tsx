@@ -3,6 +3,7 @@ import { PreviewButton } from "../../player/PreviewButton";
 import { usePlayerStore } from "../../player/playerStore";
 import { formatDuration } from "../../shared/duration";
 import { useMilongaStore } from "../milongaStore";
+import { CortinaPicker } from "./CortinaPicker";
 
 /** A cortina slot: what's in it (read-only), and playing or previewing it. */
 export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }) {
@@ -60,8 +61,11 @@ export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }
           </div>
         </>
       ) : (
-        <p className="panel-hint">Empty: drag a file from Finder onto this slot to fill it.</p>
+        <p className="panel-hint">
+          Empty: pick a cortina below, or drag a file from Finder onto this slot.
+        </p>
       )}
+      <CortinaPicker slot={slot} current={cortina?.track.path ?? null} />
     </>
   );
 }

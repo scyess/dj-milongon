@@ -43,3 +43,10 @@
   color: var(--error);
   font-size: 12px;
 }
+
+/* A row of buttons under a field or a heading. */
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

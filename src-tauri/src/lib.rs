@@ -42,6 +42,8 @@ pub fn run() {
             commands::audio_volumes,
             commands::audio_set_volume,
             commands::preferences_set,
+            commands::cortina_folder,
+            commands::cortina_folder_choose,
             commands::milonga_new,
             commands::milonga_open,
             commands::milonga_save,

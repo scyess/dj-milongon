@@ -443,12 +443,6 @@
   border-color: var(--accent);
 }
 
-.panel-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .panel-actions .danger {
   color: var(--error);
 }
@@ -515,4 +509,72 @@
 .panel-readonly dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* The cortina folder's files in a cortina slot's panel. */
+.cortina-picker-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.cortina-picker-section h4 {
+  margin: 0;
+}
+
+.cortina-picker {
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.cortina-picker li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 6px;
+}
+
+.cortina-picker li:nth-child(even) {
+  background: var(--row-alt);
+}
+
+.cortina-picker li.in-slot {
+  font-weight: 600;
+}
+
+.cortina-picker-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cortina-picker-title,
+.cortina-picker-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cortina-picker-artist {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.cortina-picker-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cortina-picker-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
 }

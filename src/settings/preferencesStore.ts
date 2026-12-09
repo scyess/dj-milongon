@@ -1,9 +1,14 @@
 import { create } from "zustand";
 import type { Preferences } from "../ipc/bindings/Preferences";
 import * as ipc from "../ipc/settings";
+import { message } from "../shared/message";
 
 /** As in Rust, until Rust's answer arrives. */
-export const DEFAULT_PREFERENCES: Preferences = { doubleClickToPlay: true, defaultFadeMs: 3000 };
+export const DEFAULT_PREFERENCES: Preferences = {
+  doubleClickToPlay: true,
+  defaultFadeMs: 3000,
+  cortinaFolder: null,
+};
 
 /**
  * The DJ's preferences (the Settings window). They belong to the app, not
@@ -19,16 +24,14 @@ export type PreferencesState = {
    * so Rust keeps the last one, and only the last answer is shown.
    */
   change: (change: Partial<Preferences>) => Promise<void>;
+  /** Asks for the cortina folder (Rust's dialog) and shows what Rust kept. */
+  chooseCortinaFolder: () => Promise<void>;
 };
 
 export const initialPreferencesState = {
   preferences: DEFAULT_PREFERENCES,
   error: null,
 } satisfies Partial<PreferencesState>;
-
-function message(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 export const usePreferencesStore = create<PreferencesState>()((set, get) => {
   /** Changes on their way to Rust, one after the other. */
@@ -64,6 +67,20 @@ export const usePreferencesStore = create<PreferencesState>()((set, get) => {
           } catch {
             // The error above already says something is wrong.
           }
+        }
+      });
+      return queue;
+    },
+
+    chooseCortinaFolder: () => {
+      // In line with the other changes, so answers arrive in order.
+      const mine = ++latest;
+      queue = queue.then(async () => {
+        try {
+          const kept = await ipc.chooseCortinaFolder();
+          if (mine === latest) set({ preferences: kept, error: null });
+        } catch (err) {
+          if (mine === latest) set({ error: message(err) });
         }
       });
       return queue;
