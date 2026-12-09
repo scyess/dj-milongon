@@ -39,7 +39,7 @@ fn drop_on(session: &mut Session, paths: &[PathBuf], target: DropTarget) {
 fn a_milonga_survives_save_and_reopen() {
     let music = music();
     let file = music.path().join("Saturday.milonga");
-    let mut session = Session::new();
+    let mut session = Session::with_fade_ms(3000);
     drop_on(
         &mut session,
         &[music.path().join("Pugliese")],
@@ -58,7 +58,9 @@ fn a_milonga_survives_save_and_reopen() {
     let before = session.view();
 
     session.save(Some(&file)).unwrap();
-    let reopened = Session::open(&file, &TagMapping::default()).unwrap().view();
+    let reopened = Session::open(&file, &TagMapping::default(), 3000)
+        .unwrap()
+        .view();
 
     assert_eq!(reopened.name, "Saturday");
     assert!(!reopened.dirty);
@@ -74,7 +76,7 @@ fn a_milonga_survives_save_and_reopen() {
 fn save_without_a_path_reuses_the_last_one() {
     let music = music();
     let file = music.path().join("Saturday.milonga");
-    let mut session = Session::new();
+    let mut session = Session::with_fade_ms(3000);
     session.save(Some(&file)).unwrap();
 
     drop_on(
@@ -86,14 +88,14 @@ fn save_without_a_path_reuses_the_last_one() {
     session.save(None).unwrap();
 
     assert!(!session.view().dirty);
-    let reopened = Session::open(&file, &TagMapping::default()).unwrap();
+    let reopened = Session::open(&file, &TagMapping::default(), 3000).unwrap();
     assert_eq!(reopened.view().tandas.len(), 1);
 }
 
 #[test]
 fn save_as_adds_the_extension() {
     let music = music();
-    let mut session = Session::new();
+    let mut session = Session::with_fade_ms(3000);
     session.save(Some(&music.path().join("Saturday"))).unwrap();
     assert!(music.path().join("Saturday.milonga").is_file());
     assert_eq!(session.view().name, "Saturday");
@@ -103,7 +105,7 @@ fn save_as_adds_the_extension() {
 fn files_deleted_since_saving_are_flagged_missing() {
     let music = music();
     let file = music.path().join("Saturday.milonga");
-    let mut session = Session::new();
+    let mut session = Session::with_fade_ms(3000);
     drop_on(
         &mut session,
         &[music.path().join("Pugliese")],
@@ -112,7 +114,9 @@ fn files_deleted_since_saving_are_flagged_missing() {
     session.save(Some(&file)).unwrap();
 
     fs::remove_file(music.path().join("Pugliese/2 Recuerdo.flac")).unwrap();
-    let view = Session::open(&file, &TagMapping::default()).unwrap().view();
+    let view = Session::open(&file, &TagMapping::default(), 3000)
+        .unwrap()
+        .view();
 
     let tracks = &view.tandas[0].tracks;
     let missing: Vec<bool> = tracks.iter().map(|t| t.missing).collect();
@@ -135,7 +139,7 @@ fn opening_a_damaged_file_fails_without_panicking() {
     let file = music.path().join("Broken.milonga");
     fs::write(&file, "{ not json").unwrap();
     assert!(matches!(
-        Session::open(&file, &TagMapping::default()),
+        Session::open(&file, &TagMapping::default(), 3000),
         Err(SessionError::File(_))
     ));
 }
@@ -150,7 +154,7 @@ mod write_to_file {
 
     fn session_with(music: &TempDir, overrides: TrackOverrides) -> (Session, PathBuf) {
         let path = music.path().join("Pugliese/1 Recuerdo.mp3");
-        let mut session = Session::new();
+        let mut session = Session::with_fade_ms(3000);
         drop_on(
             &mut session,
             std::slice::from_ref(&path),

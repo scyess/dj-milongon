@@ -264,7 +264,7 @@ impl Player {
         }
         if !self.fading {
             self.send(DeckCommand::Fade {
-                over: Duration::from_millis(milonga.effective_fade_ms().into()),
+                over: Duration::from_millis(milonga.fade_ms().into()),
                 then_silence: SILENCE_AFTER_FADE,
             });
             self.fading = true;
@@ -442,7 +442,7 @@ impl Player {
         PlaybackView {
             state: self.state,
             fading: self.fading,
-            fade_ms: milonga.effective_fade_ms(),
+            fade_ms: milonga.fade_ms(),
             current: self.current.as_ref().map(now_playing),
             next: self.queued.as_ref().map(now_playing),
             notice: self.notice.clone(),
@@ -662,7 +662,7 @@ mod tests {
     fn only_a_playing_cortina_can_be_faded() {
         let (mut player, deck) = player();
         let mut m = milonga(&[&["a1"], &["b1"]], &["cortina"]);
-        m.set_fade_ms(Some(4000));
+        m.set_fade_ms(4000);
         player.play_from(&m, track(0, 0)).unwrap();
         assert_eq!(player.fade(&m), Err(PlaybackError::NotACortina));
 

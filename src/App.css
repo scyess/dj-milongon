@@ -203,6 +203,11 @@ body {
   font-size: 12px;
 }
 
+/* Under a field rather than a checkbox: no indent. */
+.setting-hint.under-field {
+  margin-left: 0;
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;

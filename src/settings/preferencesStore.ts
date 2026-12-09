@@ -3,7 +3,7 @@ import type { Preferences } from "../ipc/bindings/Preferences";
 import * as ipc from "../ipc/settings";
 
 /** As in Rust, until Rust's answer arrives. */
-export const DEFAULT_PREFERENCES: Preferences = { doubleClickToPlay: true };
+export const DEFAULT_PREFERENCES: Preferences = { doubleClickToPlay: true, defaultFadeMs: 3000 };
 
 /**
  * The DJ's preferences (the Settings window). They belong to the app, not

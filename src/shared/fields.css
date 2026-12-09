@@ -1,0 +1,45 @@
+/*
+ * Form fields shared by the side panel and the Settings window: a label
+ * over an input, and an error under it. (Shared, so neither depends on the
+ * other's stylesheet.)
+ */
+.panel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.panel-field label,
+.panel-field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.panel-input-row {
+  display: flex;
+  gap: 4px;
+}
+
+.panel-field select,
+.panel-input-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--pane-bg);
+  color: var(--text);
+  font: inherit;
+}
+
+/* Specific enough to beat an edited value's border (milonga.css). */
+.panel-field .panel-input-row input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.panel-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+}

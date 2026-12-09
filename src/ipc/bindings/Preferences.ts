@@ -11,4 +11,10 @@ export type Preferences = {
  * Double-clicking a track plays the milonga from it, like its "Play
  * from here" button. On unless the DJ turns it off.
  */
-doubleClickToPlay: boolean, };
+doubleClickToPlay: boolean, 
+/**
+ * The cortina fade time a new milonga (or one opened from a file
+ * without one) starts with, in ms: 500 to 30000. Changing it changes no
+ * milonga.
+ */
+defaultFadeMs: number, };

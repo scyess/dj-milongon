@@ -9,6 +9,7 @@ import { PlayerBar } from "./player/PlayerBar";
 import { modalOpen } from "./shared/modal";
 import { usePreferencesStore } from "./settings/preferencesStore";
 import { SettingsDialog } from "./settings/SettingsDialog";
+import "./shared/fields.css";
 import "./App.css";
 
 /** ⌘N / ⌘O / ⌘S / ⇧⌘S (Ctrl on Windows). */

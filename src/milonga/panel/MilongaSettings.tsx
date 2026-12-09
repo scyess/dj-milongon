@@ -1,7 +1,7 @@
 import type { MilongaView } from "../../ipc/bindings/MilongaView";
 import type { TrackGap } from "../../ipc/bindings/TrackGap";
+import { SecondsField } from "../../shared/SecondsField";
 import { useMilongaStore } from "../milongaStore";
-import { SecondsField } from "./fields";
 
 /** The gap a newly chosen gap mode starts with. */
 const DEFAULT_GAP_MS = 2000;
@@ -53,14 +53,13 @@ export function MilongaSettings({ view }: { view: MilongaView }) {
         key={`fade:${view.fadeMs}`}
         id="field-fade"
         label="Cortina fade (seconds)"
-        ms={view.fadeMs ?? view.defaultFadeMs}
+        ms={view.fadeMs}
         min={0.5}
-        overridden={view.fadeMs !== null}
-        onCommit={(ms) => edit({ kind: "setFadeMs", ms: ms === view.defaultFadeMs ? null : ms })}
-        onReset={() => edit({ kind: "setFadeMs", ms: null })}
+        onCommit={(ms) => edit({ kind: "setFadeMs", ms })}
       />
       <p className="panel-note">
         “Fade cortina” fades over this time, then plays 1 second of silence before the next tanda.
+        Saved with this milonga; a new one starts with the default fade time from Settings.
       </p>
     </section>
   );

@@ -44,9 +44,16 @@ pub struct Milonga {
         deserialize_with = "deserialize_title"
     )]
     title: Option<String>,
-    /// Fade time for "Fade cortina", overriding the app-wide default.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fade_ms: Option<u32>,
+    /// How long "Fade cortina" takes in this milonga, in ms. In the file
+    /// `cortinaFadeMs`; formats 1 to 7 called it `fadeMs` (still read).
+    /// Kept within [`FADE_RANGE_MS`], even when read from a hand-edited file.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "fadeMs",
+        deserialize_with = "deserialize_fade_ms"
+    )]
+    cortina_fade_ms: Option<u32>,
     /// Silence between the tracks of a tanda.
     #[serde(default, skip_serializing_if = "TrackGap::is_none")]
     track_gap: TrackGap,
@@ -312,15 +319,31 @@ impl Tanda {
     }
 }
 
-/// How long "Fade cortina" takes unless the milonga says otherwise.
-/// (An app setting from milestone 7.)
+/// The app's default fade time until the DJ sets another (in Settings).
 pub const DEFAULT_FADE_MS: u32 = 3000;
 
+/// The shortest and longest fade times the app takes, in ms. The UI's
+/// fields allow the same (0.5 to 30 seconds: `MAX_SECONDS` and `min` in
+/// `src/shared/SecondsField.tsx` and its users must match).
+pub const FADE_RANGE_MS: std::ops::RangeInclusive<u32> = 500..=30_000;
+
+/// A fade time brought within [`FADE_RANGE_MS`]: 0 would cut the music at
+/// once, and a huge one would never end.
+pub fn clamp_fade_ms(ms: u32) -> u32 {
+    ms.clamp(*FADE_RANGE_MS.start(), *FADE_RANGE_MS.end())
+}
+
+/// Reads a fade time from a file through [`clamp_fade_ms`]: serde fills the
+/// field directly, without the setter (like Jackson's field access).
+fn deserialize_fade_ms<'de, D: Deserializer<'de>>(reader: D) -> Result<Option<u32>, D::Error> {
+    Ok(Option::<u32>::deserialize(reader)?.map(clamp_fade_ms))
+}
+
 impl Milonga {
-    /// An empty milonga with a fade time override (`None` = app default).
+    /// An empty milonga with a fade time (`None`: filled in when opened).
     pub fn with_fade_ms(fade_ms: Option<u32>) -> Self {
         Self {
-            fade_ms,
+            cortina_fade_ms: fade_ms.map(clamp_fade_ms),
             ..Self::default()
         }
     }
@@ -357,18 +380,25 @@ impl Milonga {
         self.title = tidy_title(title);
     }
 
-    /// The milonga's own fade time, if it overrides the default.
-    pub fn fade_ms(&self) -> Option<u32> {
-        self.fade_ms
+    /// How long "Fade cortina" takes in this milonga, in ms. Every milonga
+    /// has its own, saved in its file: a new one starts with the app's
+    /// default, and so does one opened from a file without it (see
+    /// [`Milonga::fill_fade_ms`]). [`DEFAULT_FADE_MS`] only if neither happened.
+    pub fn fade_ms(&self) -> u32 {
+        self.cortina_fade_ms.unwrap_or(DEFAULT_FADE_MS)
     }
 
-    /// The fade time to use: the milonga's own, or the default.
-    pub fn effective_fade_ms(&self) -> u32 {
-        self.fade_ms.unwrap_or(DEFAULT_FADE_MS)
+    /// Sets the fade time, brought within [`FADE_RANGE_MS`].
+    pub fn set_fade_ms(&mut self, ms: u32) {
+        self.cortina_fade_ms = Some(clamp_fade_ms(ms));
     }
 
-    pub fn set_fade_ms(&mut self, fade_ms: Option<u32>) {
-        self.fade_ms = fade_ms;
+    /// Gives the milonga `ms` as its fade time if it has none yet (a new
+    /// milonga, or a file from before every milonga had one).
+    pub fn fill_fade_ms(&mut self, ms: u32) {
+        if self.cortina_fade_ms.is_none() {
+            self.set_fade_ms(ms);
+        }
     }
 
     pub fn track_gap(&self) -> TrackGap {

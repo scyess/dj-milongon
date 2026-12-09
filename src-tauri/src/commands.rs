@@ -13,6 +13,7 @@ use ts_rs::TS;
 
 use crate::display::{DisplayFeed, DisplaySetup, DisplayView, Screen, screen_choice, screen_names};
 use crate::milonga::look::DisplayLook;
+use crate::milonga::model::DEFAULT_FADE_MS;
 use crate::playback::device::SystemDevices;
 use crate::playback::loader::FileLoader;
 use crate::playback::order::PlayPos;
@@ -70,7 +71,9 @@ impl AppState {
         let (outputs, events) = Outputs::new(Box::new(SystemDevices));
         let state = Self {
             tag_mapping,
-            session: Mutex::new(Session::new()),
+            // A placeholder: `use_settings` replaces it with one that has
+            // the DJ's default fade time, before the window can ask for it.
+            session: Mutex::new(Session::with_fade_ms(DEFAULT_FADE_MS)),
             player: Mutex::new(Player::new(Box::new(FileLoader), Box::new(FileSilence))),
             preview: Mutex::new(Preview::new(Box::new(FileLoader))),
             outputs: Mutex::new(outputs),
@@ -80,9 +83,13 @@ impl AppState {
         (state, events)
     }
 
-    /// Reads the saved settings, and keeps them at `path` from now on.
+    /// Reads the saved settings, keeps them at `path` from now on, and
+    /// applies them: devices, volumes, and a fresh milonga with the default
+    /// fade time. Startup only (from `setup`): later, it would throw away
+    /// the open milonga.
     pub fn use_settings(&self, path: PathBuf) -> Result<(), CommandError> {
-        // In the lock order: player, preview, outputs, settings.
+        // In the lock order: session, player, preview, outputs, settings.
+        let mut session = self.session()?;
         let mut player = self.player()?;
         let mut preview = self.preview()?;
         let mut outputs = self.outputs()?;
@@ -91,6 +98,9 @@ impl AppState {
         let saved = settings.get();
         outputs.choose(saved.main_device.clone(), saved.preview_device.clone());
         player.set_volume(saved.volumes.main);
+        // The milonga the app starts with is new: it gets the default fade
+        // time. (Setup runs before the window can ask for anything.)
+        *session = Session::with_fade_ms(saved.preferences.default_fade_ms);
         preview.set_volume(saved.volumes.preview);
         Ok(())
     }
@@ -190,7 +200,9 @@ pub enum Replaced {
 pub async fn milonga_new(app: AppHandle, stop: bool) -> Result<Replaced, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
-        replace_milonga(&handle, state, Session::new(), stop)
+        // The new milonga's fade time is the app's default now.
+        let fade_ms = state.settings()?.get().preferences.default_fade_ms;
+        replace_milonga(&handle, state, Session::with_fade_ms(fade_ms), stop)
     })
     .await
 }
@@ -208,7 +220,8 @@ pub async fn milonga_open(
         // Read the file and its tracks' tags before locking, so the UI stays
         // responsive and a failed open leaves the current milonga (and the
         // music) untouched.
-        let opened = Session::open(Path::new(&path), &state.tag_mapping)?;
+        let fade_ms = state.settings()?.get().preferences.default_fade_ms;
+        let opened = Session::open(Path::new(&path), &state.tag_mapping, fade_ms)?;
         replace_milonga(&handle, state, opened, stop)
     })
     .await
@@ -472,6 +485,9 @@ pub async fn preferences_set(
     app: AppHandle,
     preferences: Preferences,
 ) -> Result<Preferences, CommandError> {
+    let preferences = preferences.tidy();
+    // The default fade time only decides a new milonga's (or one opened
+    // from a file without its own): the open milonga keeps its own.
     blocking(app, move |state| {
         let mut settings = state.settings()?;
         // Not worth failing over: the change holds until the app quits.

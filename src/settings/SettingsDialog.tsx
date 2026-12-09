@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { onOpenSettings } from "../ipc/settings";
+import { SecondsField } from "../shared/SecondsField";
 import { usePreferencesStore } from "./preferencesStore";
 
 /**
@@ -44,6 +45,9 @@ export function SettingsDialog() {
   }, []);
 
   const close = () => {
+    // A field being typed in keeps its text on blur (the fade time): keep
+    // it on Escape too, as on Done.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     openRef.current = false;
     setOpen(false);
     if (returnTo.current instanceof HTMLElement) returnTo.current.focus();
@@ -92,6 +96,17 @@ export function SettingsDialog() {
         <p className="setting-hint">
           Plays the milonga from that track, like its “Play from here” button, even while another
           track plays.
+        </p>
+        <SecondsField
+          key={`fade:${preferences.defaultFadeMs}`}
+          id="field-default-fade"
+          label="Default cortina fade (seconds)"
+          ms={preferences.defaultFadeMs}
+          min={0.5}
+          onCommit={(ms) => void change({ defaultFadeMs: ms })}
+        />
+        <p className="setting-hint under-field">
+          The cortina fade time (in seconds) a new milonga starts with
         </p>
         {error && (
           <p className="panel-error" role="alert">

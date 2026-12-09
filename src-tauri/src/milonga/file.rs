@@ -42,6 +42,9 @@
 //! - 6: optional `display.imageFade`. Older files have none: no fade.
 //! - 7: optional `title` (the DJ's name for the milonga). Older files have
 //!   none: the milonga is named after its file.
+//! - 8: `fadeMs` renamed `cortinaFadeMs`, and always written (every milonga
+//!   has its own fade time). Older files' `fadeMs` is read as `cortinaFadeMs`
+//!   (a serde alias); a file with neither gets the app's default on opening.
 //!
 //! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
 //! the list above, and converting the old version in [`from_text`].
@@ -56,7 +59,7 @@ use thiserror::Error;
 use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -154,11 +157,12 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let mut milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Versions 2 to 6 are subsets of 7 (a missing `trackGap` means none,
+        // Versions 2 to 7 are subsets of 8 (a missing `trackGap` means none,
         // a missing `display` the default look, a missing `imageFade` no
-        // fade, a missing `title` the file's name), apart from version 2's
-        // track `style` overrides, which serde skips as unknown fields.
-        2..=7 => parse::<File<Milonga>>(text)?.milonga,
+        // fade, a missing `title` the file's name; `fadeMs` is read as
+        // `cortinaFadeMs`), apart from version 2's track `style` overrides,
+        // which serde skips as unknown fields.
+        2..=8 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -271,7 +275,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 7\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 8\n"),
             "{text}"
         );
 
@@ -456,6 +460,43 @@ items:
         milonga.set_title(Some("no"));
         let reloaded = from_text(&to_text(&milonga).unwrap()).unwrap();
         assert_eq!(reloaded.title(), Some("no"));
+    }
+
+    #[test]
+    fn the_cortina_fade_time_is_written_as_such_and_read_from_older_files() {
+        let mut milonga = Milonga::default();
+        milonga.set_fade_ms(4500);
+        let text = to_text(&milonga).unwrap();
+        assert!(text.contains("cortinaFadeMs: 4500"), "{text}");
+        assert!(!text.contains("\nfadeMs"), "{text}");
+        assert_eq!(from_text(&text).unwrap().fade_ms(), 4500);
+
+        let v7 = "schemaVersion: 7\nfadeMs: 6000\nitems: []\n";
+        assert_eq!(from_text(v7).unwrap().fade_ms(), 6000);
+        let v4 = "schemaVersion: 4\nfadeMs: 2000\nitems: []\n";
+        assert_eq!(from_text(v4).unwrap().fade_ms(), 2000);
+    }
+
+    #[test]
+    fn a_hand_edited_fade_time_is_kept_within_limits() {
+        let fade = |text: &str| from_text(text).unwrap().fade_ms();
+        assert_eq!(fade("schemaVersion: 8\ncortinaFadeMs: 0\nitems: []\n"), 500);
+        assert_eq!(
+            fade("schemaVersion: 8\ncortinaFadeMs: 99000\nitems: []\n"),
+            30_000
+        );
+        assert_eq!(fade("schemaVersion: 6\nfadeMs: 1\nitems: []\n"), 500);
+        let v1 = r#"{"schemaVersion": 1, "fadeMs": 4000000000, "tandas": [], "cortinas": []}"#;
+        assert_eq!(fade(v1), 30_000);
+        let v1 = r#"{"schemaVersion": 1, "fadeMs": 2500, "tandas": [], "cortinas": []}"#;
+        assert_eq!(fade(v1), 2500);
+    }
+
+    #[test]
+    fn a_file_with_both_names_for_the_fade_time_is_refused() {
+        // A hand-edited mix of old and new: serde sees one field twice.
+        let both = "schemaVersion: 8\nfadeMs: 1000\ncortinaFadeMs: 2000\nitems: []\n";
+        assert!(from_text(both).is_err());
     }
 
     #[test]

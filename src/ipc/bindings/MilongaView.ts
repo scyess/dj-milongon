@@ -23,13 +23,10 @@ path: string | null,
  */
 dirty: boolean, 
 /**
- * The fade time this milonga sets, if any.
+ * How long "Fade cortina" takes in this milonga, in ms (saved in its
+ * file; a new milonga starts with the app's default).
  */
-fadeMs: number | null, 
-/**
- * The fade time used when the milonga doesn't set one.
- */
-defaultFadeMs: number, trackGap: TrackGap, 
+fadeMs: number, trackGap: TrackGap, 
 /**
  * How the display window looks.
  */

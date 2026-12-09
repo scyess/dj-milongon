@@ -39,7 +39,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. Rust coverage needs `rustup
   - Slots are **never auto-filled**. Empty slots appear as placeholders.
   - An optional cortina folder is set in app settings.
   - A cortina plays its **full file** by default. The DJ can press **Fade cortina**, which fades it over the fade time and then plays **1 second of silence** before the next tanda.
-  - The fade time has an app-wide default, which each milonga can override.
+  - Each milonga has its own fade time, saved in its file. A new milonga (or one opened from a file without one) starts with the app's default fade time (Settings; 3 s to start); changing that default changes no milonga.
 - **Track overrides:** metadata edits are saved in the milonga by default. They are written to the audio file's tags **only** through an explicit "Write changes back to original file" action. Never write tags as a side effect.
 - **Display window:** a second window, usually fullscreen on another monitor, for the dancers.
   - During a tanda: the tanda header, the tracks numbered in two columns with the playing one highlighted (its number becomes ▶), and the previous and next tandas' headers. A track's orchestra appears under it only if it differs from the tanda's.

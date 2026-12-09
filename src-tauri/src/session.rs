@@ -18,7 +18,7 @@ use crate::metadata::derive::{
 use crate::milonga::file::{self, FileError};
 use crate::milonga::look::{DisplayLook, LookError};
 use crate::milonga::model::{
-    DEFAULT_FADE_MS, EditError, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
+    EditError, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
 };
 use crate::tracks::Track;
 use crate::tracks::tags::{TagMapping, read_track};
@@ -90,9 +90,10 @@ pub enum Edit {
         index: u32,
         overrides: TandaOverrides,
     },
-    /// The fade time for "Fade cortina" (`None` = the app's default).
+    /// The milonga's fade time for "Fade cortina" (0.5 to 30 s; outside
+    /// that, the nearest).
     SetFadeMs {
-        ms: Option<u32>,
+        ms: u32,
     },
     /// The silence between the tracks of a tanda.
     SetTrackGap {
@@ -121,10 +122,9 @@ pub struct MilongaView {
     pub path: Option<String>,
     /// Unsaved changes.
     pub dirty: bool,
-    /// The fade time this milonga sets, if any.
-    pub fade_ms: Option<u32>,
-    /// The fade time used when the milonga doesn't set one.
-    pub default_fade_ms: u32,
+    /// How long "Fade cortina" takes in this milonga, in ms (saved in its
+    /// file; a new milonga starts with the app's default).
+    pub fade_ms: u32,
     pub track_gap: TrackGap,
     /// How the display window looks.
     pub display: DisplayLook,
@@ -200,7 +200,9 @@ struct FileInfo {
     missing: bool,
 }
 
-#[derive(Debug, Default)]
+/// No `Default` and no `new()`: every way to make one decides its fade time
+/// (like a Java class with no no-argument constructor).
+#[derive(Debug)]
 pub struct Session {
     milonga: Milonga,
     path: Option<PathBuf>,
@@ -210,15 +212,31 @@ pub struct Session {
 }
 
 impl Session {
-    /// An empty, unsaved milonga.
-    pub fn new() -> Self {
-        Self::default()
+    /// An empty, unsaved milonga whose fade time is `fade_ms` (the app's
+    /// default when it's made).
+    pub fn with_fade_ms(fade_ms: u32) -> Self {
+        let mut milonga = Milonga::default();
+        milonga.set_fade_ms(fade_ms);
+        Self {
+            milonga,
+            path: None,
+            dirty: false,
+            files: HashMap::new(),
+        }
     }
 
     /// Opens a milonga file and reads the tags of every file it refers to.
-    /// Files that don't exist are kept and flagged as missing.
-    pub fn open(path: &Path, mapping: &TagMapping) -> Result<Self, SessionError> {
-        let milonga = file::load(path)?;
+    /// Files that don't exist are kept and flagged as missing. A file
+    /// without a fade time (from before every milonga had one) gets
+    /// `default_fade_ms`, the app's default now; it's written with the
+    /// next save, but doesn't count as an unsaved change.
+    pub fn open(
+        path: &Path,
+        mapping: &TagMapping,
+        default_fade_ms: u32,
+    ) -> Result<Self, SessionError> {
+        let mut milonga = file::load(path)?;
+        milonga.fill_fade_ms(default_fade_ms);
         let mut files = HashMap::new();
         for track_path in milonga.paths() {
             if !files.contains_key(track_path) {
@@ -433,7 +451,6 @@ impl Session {
             path: self.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
             dirty: self.dirty,
             fade_ms: self.milonga.fade_ms(),
-            default_fade_ms: DEFAULT_FADE_MS,
             track_gap: self.milonga.track_gap(),
             display: self.milonga.display().clone(),
             time: milonga_time(tandas.iter().map(|t| t.time)),
@@ -547,7 +564,7 @@ fn placeholder_track(path: &Path) -> Track {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::milonga::model::YearOverride;
+    use crate::milonga::model::{DEFAULT_FADE_MS, YearOverride};
     use std::fs;
 
     fn track(title: &str, singer: Option<&str>) -> Track {
@@ -568,7 +585,7 @@ mod tests {
 
     #[test]
     fn a_new_session_is_an_empty_untitled_clean_milonga() {
-        let view = Session::new().view();
+        let view = Session::with_fade_ms(DEFAULT_FADE_MS).view();
         assert_eq!(view.name, "Untitled milonga");
         assert_eq!(view.path, None);
         assert!(!view.dirty);
@@ -577,7 +594,7 @@ mod tests {
 
     #[test]
     fn drops_create_tandas_and_extend_them() {
-        let mut session = Session::new();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         session
             .add_tracks(
                 vec![track("A", None), track("B", None)],
@@ -600,7 +617,7 @@ mod tests {
 
     #[test]
     fn the_tanda_header_is_derived_from_its_tracks() {
-        let mut session = Session::new();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         session
             .add_tracks(
                 vec![
@@ -618,7 +635,7 @@ mod tests {
 
     #[test]
     fn a_cortina_slot_takes_the_first_dropped_file() {
-        let mut session = Session::new();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         session
             .add_tracks(vec![track("A", None)], DropTarget::NewTanda)
             .unwrap();
@@ -642,7 +659,7 @@ mod tests {
 
     #[test]
     fn drops_on_targets_that_do_not_exist_are_refused() {
-        let mut session = Session::new();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         session
             .add_tracks(vec![track("A", None)], DropTarget::NewTanda)
             .unwrap();
@@ -658,7 +675,7 @@ mod tests {
 
     #[test]
     fn an_empty_drop_changes_nothing() {
-        let mut session = Session::new();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         assert_eq!(
             session.add_tracks(vec![], DropTarget::NewTanda).unwrap(),
             (0, 0)
@@ -669,7 +686,7 @@ mod tests {
     }
 
     fn two_tandas() -> Session {
-        let mut session = Session::new();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         session
             .add_tracks(
                 vec![track("A", None), track("B", None)],
@@ -745,18 +762,17 @@ mod tests {
     fn the_fade_time_and_track_gap_are_milonga_settings() {
         let mut session = two_tandas();
         let view = session.view();
-        assert_eq!(view.fade_ms, None);
-        assert_eq!(view.default_fade_ms, DEFAULT_FADE_MS);
+        assert_eq!(view.fade_ms, DEFAULT_FADE_MS);
         assert_eq!(view.track_gap, TrackGap::None);
 
-        session.apply(Edit::SetFadeMs { ms: Some(5000) }).unwrap();
+        session.apply(Edit::SetFadeMs { ms: 5000 }).unwrap();
         session
             .apply(Edit::SetTrackGap {
                 gap: TrackGap::Fixed { ms: 2000 },
             })
             .unwrap();
         let view = session.view();
-        assert_eq!(view.fade_ms, Some(5000));
+        assert_eq!(view.fade_ms, 5000);
         assert_eq!(view.track_gap, TrackGap::Fixed { ms: 2000 });
         assert!(view.dirty);
     }
@@ -767,7 +783,7 @@ mod tests {
             duration_ms: Some(ms),
             ..track(title, None)
         };
-        let mut session = Session::new();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         session
             .add_tracks(
                 vec![timed("A", 180_000), timed("B", 170_000)],
@@ -803,6 +819,43 @@ mod tests {
     }
 
     #[test]
+    fn every_milonga_has_its_own_fade_time_from_the_default_when_it_began() {
+        let new = Session::with_fade_ms(4500);
+        assert_eq!(new.view().fade_ms, 4500);
+        assert!(!new.view().dirty);
+
+        let dir = tempfile::tempdir().unwrap();
+        let old_file = dir.path().join("Old.milonga");
+        fs::write(&old_file, "schemaVersion: 7\nitems: []\n").unwrap();
+        let mut opened = Session::open(&old_file, &TagMapping::default(), 6000).unwrap();
+        assert_eq!(
+            opened.view().fade_ms,
+            6000,
+            "a file without one gets the default"
+        );
+        assert!(!opened.view().dirty);
+        opened.save(None).unwrap();
+        assert!(
+            fs::read_to_string(&old_file)
+                .unwrap()
+                .contains("cortinaFadeMs: 6000")
+        );
+
+        // Its own fade time stays, whatever the default is now.
+        let reopened = Session::open(&old_file, &TagMapping::default(), 2000).unwrap();
+        assert_eq!(reopened.view().fade_ms, 6000);
+    }
+
+    #[test]
+    fn the_fade_time_stays_within_limits() {
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        session.apply(Edit::SetFadeMs { ms: 10 }).unwrap();
+        assert_eq!(session.view().fade_ms, 500);
+        session.apply(Edit::SetFadeMs { ms: 99_000 }).unwrap();
+        assert_eq!(session.view().fade_ms, 30_000);
+    }
+
+    #[test]
     fn renaming_names_the_milonga_until_the_title_is_cleared() {
         let dir = tempfile::tempdir().unwrap();
         let mut session = two_tandas();
@@ -829,7 +882,7 @@ mod tests {
         session.apply(rename(None)).unwrap();
         assert_eq!(session.view().name, "Saturday");
 
-        let mut untitled = Session::new();
+        let mut untitled = Session::with_fade_ms(DEFAULT_FADE_MS);
         untitled.apply(rename(Some("Domingo"))).unwrap();
         assert_eq!(untitled.view().name, "Domingo");
     }
@@ -1007,7 +1060,7 @@ mod tests {
 
     #[test]
     fn saving_an_unsaved_milonga_needs_a_path() {
-        let mut session = Session::new();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         assert!(matches!(session.save(None), Err(SessionError::NoPath)));
     }
 }

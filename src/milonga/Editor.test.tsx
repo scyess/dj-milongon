@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TrackOverrides } from "../ipc/bindings/TrackOverrides";
 import { createFakeDrop, fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
+import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
@@ -380,7 +381,10 @@ describe("removing", () => {
 });
 
 describe("milonga settings", () => {
-  beforeEach(() => useMilongaStore.setState(initialMilongaState));
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    usePreferencesStore.setState(initialPreferencesState);
+  });
 
   const settings = () => within(screen.getByRole("region", { name: "Milonga settings" }));
 
@@ -401,34 +405,23 @@ describe("milonga settings", () => {
     expect(edits(calls)).toEqual([{ kind: "setTrackGap", gap: { mode: "minimum", ms: 2500 } }]);
   });
 
-  it("overrides the fade time, and typing the default back removes the override", async () => {
+  it("sets the milonga's own fade time", async () => {
     // A backend that keeps the fade time, as Rust does.
     let current = milonga();
     const { user, calls } = await setup(current, {
       milonga_edit: (args) => {
-        current = { ...current, fadeMs: (args.edit as { ms: number | null }).ms };
+        current = { ...current, fadeMs: (args.edit as { ms: number }).ms };
         return current;
       },
     });
     // Looked up each time: the field is re-created when the value changes.
     const fade = () => settings().getByLabelText("Cortina fade (seconds)");
     expect(fade()).toHaveValue(3);
+    expect(settings().queryByRole("button", { name: /Reset/ })).not.toBeInTheDocument();
     await user.clear(fade());
     await user.type(fade(), "5{Enter}");
     await waitFor(() => expect(fade()).toHaveValue(5));
-    await user.clear(fade());
-    await user.type(fade(), "3{Enter}");
-    expect(edits(calls)).toEqual([
-      { kind: "setFadeMs", ms: 5000 },
-      { kind: "setFadeMs", ms: null },
-    ]);
-  });
-
-  it("resets an overridden fade time", async () => {
-    const { user, calls } = await setup({ ...milonga(), fadeMs: 5000 });
-    expect(settings().getByLabelText("Cortina fade (seconds)")).toHaveValue(5);
-    await user.click(settings().getByRole("button", { name: "Reset Cortina fade (seconds)" }));
-    expect(edits(calls)).toEqual([{ kind: "setFadeMs", ms: null }]);
+    expect(edits(calls)).toEqual([{ kind: "setFadeMs", ms: 5000 }]);
   });
 
   it("refuses times out of range", async () => {

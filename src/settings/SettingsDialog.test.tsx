@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { fakeBackend } from "../test/milonga";
@@ -46,7 +46,7 @@ describe("the Settings window", () => {
     await user.click(checkbox());
     expect(checkbox()).not.toBeChecked();
     expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
-      { preferences: { doubleClickToPlay: false } },
+      { preferences: { doubleClickToPlay: false, defaultFadeMs: 3000 } },
     ]);
     expect(usePreferencesStore.getState().preferences.doubleClickToPlay).toBe(false);
   });
@@ -89,9 +89,40 @@ describe("the Settings window", () => {
   });
 
   it("shows the preference as Rust last kept it", async () => {
-    await setup({ ...settingsHandlers({ doubleClickToPlay: false }) });
+    await setup({ ...settingsHandlers({ doubleClickToPlay: false, defaultFadeMs: 4500 }) });
     await openFromMenu();
     expect(checkbox()).not.toBeChecked();
+    expect(screen.getByLabelText("Default cortina fade (seconds)")).toHaveValue(4.5);
+  });
+
+  it("sets the default cortina fade time, in seconds", async () => {
+    const { user, calls } = await setup();
+    await openFromMenu();
+    const fade = () => screen.getByLabelText("Default cortina fade (seconds)");
+    expect(fade()).toHaveValue(3);
+    await user.clear(fade());
+    await user.type(fade(), "4.5{Enter}");
+    expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
+      { preferences: { doubleClickToPlay: true, defaultFadeMs: 4500 } },
+    ]);
+    await waitFor(() => expect(fade()).toHaveValue(4.5));
+
+    // Escape closes the window, keeping what was typed, as Done does.
+    await user.clear(fade());
+    await user.type(fade(), "6{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const saved = calls.filter((c) => c.cmd === "preferences_set");
+    expect(saved[saved.length - 1].args).toEqual({
+      preferences: { doubleClickToPlay: true, defaultFadeMs: 6000 },
+    });
+    await openFromMenu();
+
+    // Out of range: refused, and nothing is sent.
+    await user.clear(fade());
+    await user.type(fade(), "45");
+    expect(screen.getByText("Enter 0.5 to 30 seconds.")).toBeInTheDocument();
+    await user.tab();
+    expect(calls.filter((c) => c.cmd === "preferences_set")).toHaveLength(2);
   });
 
   it("closes with Done, Escape or a click outside, giving the focus back", async () => {

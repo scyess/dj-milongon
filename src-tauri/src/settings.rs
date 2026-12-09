@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::milonga::model::{DEFAULT_FADE_MS, clamp_fade_ms};
 use crate::playback::control::FULL_VOLUME;
 
 /// How the DJ likes the app to behave, set in the Settings window.
@@ -25,6 +26,10 @@ pub struct Preferences {
     /// Double-clicking a track plays the milonga from it, like its "Play
     /// from here" button. On unless the DJ turns it off.
     pub double_click_to_play: bool,
+    /// The cortina fade time a new milonga (or one opened from a file
+    /// without one) starts with, in ms: 500 to 30000. Changing it changes no
+    /// milonga.
+    pub default_fade_ms: u32,
 }
 
 /// Written by hand: a derived `Default` would make every `bool` false.
@@ -32,6 +37,18 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             double_click_to_play: true,
+            default_fade_ms: DEFAULT_FADE_MS,
+        }
+    }
+}
+
+impl Preferences {
+    /// Within the app's limits: a fade time outside them (a hand-edited
+    /// file, a bad call) is brought to the nearest one.
+    pub fn tidy(self) -> Self {
+        Self {
+            default_fade_ms: clamp_fade_ms(self.default_fade_ms),
+            ..self
         }
     }
 }
@@ -80,10 +97,14 @@ impl Settings {
     /// Reads the settings, or the defaults if there are none yet or they
     /// can't be read. (Losing a device choice isn't worth stopping for.)
     pub fn load(path: &Path) -> Self {
-        fs::read_to_string(path)
+        let settings: Self = fs::read_to_string(path)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        Self {
+            preferences: settings.preferences.tidy(),
+            ..settings
+        }
     }
 
     /// Saves atomically: to a temporary file next to it, then renamed over
@@ -153,6 +174,7 @@ mod tests {
             display_screen: Some("Projector".into()),
             preferences: Preferences {
                 double_click_to_play: false,
+                default_fade_ms: 5000,
             },
             volumes: Volumes {
                 main: 80,
@@ -198,6 +220,25 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["settings.json"]);
+    }
+
+    #[test]
+    fn the_default_fade_time_is_three_seconds_and_kept_within_limits() {
+        assert_eq!(Preferences::default().default_fade_ms, 3000);
+        let tidy = |ms| {
+            Preferences {
+                default_fade_ms: ms,
+                ..Preferences::default()
+            }
+            .tidy()
+            .default_fade_ms
+        };
+        assert_eq!((tidy(0), tidy(4500), tidy(90_000)), (500, 4500, 30_000));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = settings_path(dir.path());
+        fs::write(&path, r#"{"preferences": {"defaultFadeMs": 99}}"#).unwrap();
+        assert_eq!(Settings::load(&path).preferences.default_fade_ms, 500);
     }
 
     #[test]

@@ -431,50 +431,16 @@
   font-size: 15px;
 }
 
-.panel-warning,
-.panel-error {
+.panel-warning {
   margin: 0;
   color: var(--error);
   font-size: 12px;
 }
 
-.panel-field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.panel-field label,
-.panel-field-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.panel-input-row {
-  display: flex;
-  gap: 4px;
-}
-
-.panel-field select,
-.panel-input-row input {
-  flex: 1;
-  min-width: 0;
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--pane-bg);
-  color: var(--text);
-  font: inherit;
-}
-
+/* An edited value (the shared field styles are in src/shared/fields.css). */
 .panel-field.overridden select,
 .panel-field.overridden input {
   border-color: var(--accent);
-}
-
-.panel-input-row input[aria-invalid="true"] {
-  border-color: var(--error);
 }
 
 .panel-actions {
