@@ -55,6 +55,46 @@ describe("the side panel", () => {
     ).toBeInTheDocument();
   });
 
+  it("says which tag each field is read from, in a tooltip by its label", async () => {
+    const view = milonga();
+    const sources = {
+      title: null,
+      orchestra: { kind: "albumArtist" as const },
+      singer: { kind: "grouping" as const },
+      album: null,
+      year: { kind: "date" as const },
+      genre: null,
+    };
+    view.tandas[0].tracks[1] = makeTrackView({ title: "La yumba", sources });
+    view.tandas[1].tracks[0] = makeTrackView({ title: "Bahía Blanca" }, true);
+    const { user, calls } = await setup(view);
+    const details = await selectTrack(user, "La yumba");
+    expect(details.getByRole("textbox", { name: "Singer" })).toHaveAccessibleDescription(
+      "From the Grouping tag in the original file",
+    );
+    expect(details.getByRole("textbox", { name: "Orchestra" })).toHaveAccessibleDescription(
+      "From the Album Artist tag in the original file",
+    );
+    const tip = details.getAllByText("ⓘ")[0];
+    expect(tip).toHaveAttribute("data-tip", "From the Album Artist tag in the original file");
+    // No ⓘ where no tag has a value (the title is then the file's name).
+    expect(details.getByRole("textbox", { name: "Title" })).not.toHaveAccessibleDescription();
+    expect(details.getByRole("textbox", { name: "Genre" })).not.toHaveAccessibleDescription();
+    expect(details.getAllByText("ⓘ")).toHaveLength(3);
+
+    // An edit hides the file's value, but the ⓘ still tells where it is.
+    await user.clear(details.getByRole("textbox", { name: "Singer" }));
+    await user.tab();
+    await waitFor(() => expect(edits(calls)).toHaveLength(1));
+    expect(details.getByRole("textbox", { name: "Singer" })).toHaveAccessibleDescription(
+      "From the Grouping tag in the original file",
+    );
+
+    // A missing file has no tags to tell about.
+    const missing = await selectTrack(user, "Bahía Blanca");
+    expect(missing.queryByText("ⓘ")).not.toBeInTheDocument();
+  });
+
   it("shows the selected track's fields", async () => {
     const { user } = await setup(milonga());
     const details = await selectTrack(user, "La yumba");

@@ -4,8 +4,9 @@
 //! The UI never edits the milonga itself. It sends actions (drop tracks here,
 //! apply an [`Edit`], save...) and renders the [`MilongaView`] it gets back.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -21,7 +22,7 @@ use crate::milonga::model::{
     EditError, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
 };
 use crate::tracks::Track;
-use crate::tracks::tags::{TagMapping, read_track};
+use crate::tracks::tags::{TagMapping, TagSources, read_track};
 use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
 
 /// Where dropped tracks go.
@@ -200,6 +201,37 @@ struct FileInfo {
     missing: bool,
 }
 
+/// The tags of some files, read with [`read_files`] (the slow part, done
+/// without holding the session's lock) and then given to the session.
+#[derive(Debug)]
+pub struct ReadFiles(HashMap<String, FileInfo>);
+
+/// Reads the tags of the files at `paths`, each once. A file that isn't
+/// there is flagged as missing.
+pub fn read_files<'a>(paths: impl IntoIterator<Item = &'a str>, mapping: &TagMapping) -> ReadFiles {
+    let mut files = HashMap::new();
+    for path in paths {
+        if !files.contains_key(path) {
+            files.insert(path.to_owned(), read_file(Path::new(path), mapping));
+        }
+    }
+    ReadFiles(files)
+}
+
+/// The files to read again after the tag mapping changed ([`Session::files_to_read`]),
+/// and when they were asked for: tags read since then (a write-back, a drop)
+/// are newer than what's read for them now, and are kept.
+#[derive(Debug)]
+pub struct FilesToRead {
+    pub paths: Vec<String>,
+    session: u64,
+    version: u64,
+}
+
+/// Numbers every session made, so [`FilesToRead`] from a milonga since
+/// replaced is ignored. (An atomic counter, like Java's `AtomicLong`.)
+static SESSIONS: AtomicU64 = AtomicU64::new(0);
+
 /// No `Default` and no `new()`: every way to make one decides its fade time
 /// (like a Java class with no no-argument constructor).
 #[derive(Debug)]
@@ -209,6 +241,12 @@ pub struct Session {
     dirty: bool,
     /// Tags of every file the milonga refers to, keyed by path.
     files: HashMap<String, FileInfo>,
+    /// This session's number (see [`SESSIONS`]).
+    id: u64,
+    /// Counts the files' tags kept since the milonga was opened, and the
+    /// count when each file's were: see [`FilesToRead`].
+    version: u64,
+    file_versions: HashMap<String, u64>,
 }
 
 impl Session {
@@ -222,6 +260,9 @@ impl Session {
             path: None,
             dirty: false,
             files: HashMap::new(),
+            id: SESSIONS.fetch_add(1, Ordering::Relaxed),
+            version: 0,
+            file_versions: HashMap::new(),
         }
     }
 
@@ -237,20 +278,15 @@ impl Session {
     ) -> Result<Self, SessionError> {
         let mut milonga = file::load(path)?;
         milonga.fill_fade_ms(default_fade_ms);
-        let mut files = HashMap::new();
-        for track_path in milonga.paths() {
-            if !files.contains_key(track_path) {
-                files.insert(
-                    track_path.to_owned(),
-                    read_file(Path::new(track_path), mapping),
-                );
-            }
-        }
+        let files = read_files(milonga.paths(), mapping).0;
         Ok(Self {
             milonga,
             path: Some(path.to_owned()),
             dirty: false,
             files,
+            id: SESSIONS.fetch_add(1, Ordering::Relaxed),
+            version: 0,
+            file_versions: HashMap::new(),
         })
     }
 
@@ -305,14 +341,62 @@ impl Session {
         };
 
         for track in tracks {
+            let path = track.path.clone();
             let info = FileInfo {
                 track,
                 missing: false,
             };
-            self.files.insert(info.track.path.clone(), info);
+            self.keep_file(path, info);
         }
         self.dirty = true;
         Ok((added, unused))
+    }
+
+    /// The files the milonga refers to, each once, in play order, to read
+    /// again (the tag mapping changed): see [`Session::use_files`].
+    pub fn files_to_read(&self) -> FilesToRead {
+        let mut seen = HashSet::new();
+        FilesToRead {
+            paths: self
+                .milonga
+                .paths()
+                .filter(|path| seen.insert(*path))
+                .map(str::to_owned)
+                .collect(),
+            session: self.id,
+            version: self.version,
+        }
+    }
+
+    /// Whether the milonga refers to the file at `path`.
+    pub fn has_file(&self, path: &str) -> bool {
+        self.milonga.paths().any(|p| p == path)
+    }
+
+    /// Shows the tags just read for `asked`'s files, for those the milonga
+    /// still refers to, unless their tags were read again since `asked`
+    /// (a write-back, a drop: newer than these). Nothing if another milonga
+    /// has replaced this one. The DJ's overrides stay as they are and still
+    /// apply on top, so it isn't an unsaved change.
+    pub fn use_files(&mut self, asked: &FilesToRead, read: ReadFiles) {
+        if asked.session != self.id {
+            return;
+        }
+        let ReadFiles(read) = read;
+        let current: HashSet<String> = self.milonga.paths().map(str::to_owned).collect();
+        for (path, info) in read {
+            let newer = self.file_versions.get(&path) > Some(&asked.version);
+            if current.contains(&path) && !newer {
+                self.keep_file(path, info);
+            }
+        }
+    }
+
+    /// Keeps a file's tags, noting when (see [`FilesToRead`]).
+    fn keep_file(&mut self, path: String, info: FileInfo) {
+        self.version += 1;
+        self.file_versions.insert(path.clone(), self.version);
+        self.files.insert(path, info);
     }
 
     /// Applies an edit. A bad edit (e.g. a position that no longer exists)
@@ -368,9 +452,11 @@ impl Session {
 
     /// "Write changes back to original file": saves a track's overrides into its audio file's tags.
     ///
-    /// Then re-reads the file, and drops each override the file now matches.
-    /// An override the file can't express stays (e.g. hiding a singer whose
-    /// name also comes from Album Artist), so what the DJ sees doesn't change.
+    /// Then re-reads the file, and drops every override it wrote: the DJ now
+    /// sees what the file says. That can differ from the override: hiding a
+    /// singer clears the tags down to the one it was read from, and the
+    /// singer may then come from a later tag (see `tracks::write`). A blank
+    /// title isn't written, so its override stays.
     pub fn write_tags(&mut self, at: TrackPos, mapping: &TagMapping) -> Result<(), SessionError> {
         let (tanda, index) = at.get();
         let track = self.milonga.track(tanda, index)?.clone();
@@ -385,8 +471,8 @@ impl Session {
         write_fields(path, mapping, &writes)?;
 
         let reread = read_file(path, mapping);
-        let remaining = remaining_overrides(&track.overrides, &reread.track);
-        self.files.insert(track.path.clone(), reread);
+        let remaining = remaining_overrides(&track.overrides, &writes);
+        self.keep_file(track.path.clone(), reread);
         self.milonga.set_track_overrides(tanda, index, remaining)?;
         self.dirty = true;
         Ok(())
@@ -517,15 +603,21 @@ fn writes_for(overrides: &TrackOverrides) -> Vec<FieldWrite> {
 
 /// The overrides still needed after a write: those whose field the DJ would
 /// otherwise see differently, because the file's tags don't produce it.
-fn remaining_overrides(overrides: &TrackOverrides, tags: &Track) -> TrackOverrides {
-    let seen = apply_track_overrides(tags, overrides);
-    let keep = |value: &Option<String>, differs: bool| value.clone().filter(|_| differs);
+/// The overrides left once `written` is in the file: those not written.
+fn remaining_overrides(overrides: &TrackOverrides, written: &[FieldWrite]) -> TrackOverrides {
+    let unwritten = |field| !written.iter().any(|w| w.field == field);
     TrackOverrides {
-        title: keep(&overrides.title, seen.title != tags.title),
-        orchestra: keep(&overrides.orchestra, seen.orchestra != tags.orchestra),
-        singer: keep(&overrides.singer, seen.singer != tags.singer),
-        year: overrides.year.filter(|_| seen.year != tags.year),
-        genre: keep(&overrides.genre, seen.genre != tags.genre),
+        title: overrides.title.clone().filter(|_| unwritten(Field::Title)),
+        orchestra: overrides
+            .orchestra
+            .clone()
+            .filter(|_| unwritten(Field::Orchestra)),
+        singer: overrides
+            .singer
+            .clone()
+            .filter(|_| unwritten(Field::Singer)),
+        year: overrides.year.filter(|_| unwritten(Field::Year)),
+        genre: overrides.genre.clone().filter(|_| unwritten(Field::Genre)),
     }
 }
 
@@ -558,6 +650,7 @@ fn placeholder_track(path: &Path) -> Track {
         genre: None,
         duration_ms: None,
         tag_error: None,
+        sources: TagSources::default(),
     }
 }
 
@@ -565,6 +658,7 @@ fn placeholder_track(path: &Path) -> Track {
 mod tests {
     use super::*;
     use crate::milonga::model::{DEFAULT_FADE_MS, YearOverride};
+    use crate::tracks::tags::TagField;
     use std::fs;
 
     fn track(title: &str, singer: Option<&str>) -> Track {
@@ -991,6 +1085,87 @@ mod tests {
     }
 
     #[test]
+    fn tags_read_again_show_under_the_overrides_without_a_change_to_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("recuerdo.flac");
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tagged.flac"),
+            &file,
+        )
+        .unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        let read = || read_track(&file, &TagMapping::default());
+        session
+            .add_tracks(vec![read(), read()], DropTarget::NewTanda)
+            .unwrap();
+        session
+            .add_tracks(vec![read()], DropTarget::NewTanda)
+            .unwrap();
+        session
+            .add_tracks(vec![read()], DropTarget::Cortina { slot: 0 })
+            .unwrap();
+        assert_eq!(session.files_to_read().paths, [path], "each file once");
+        session
+            .apply(Edit::SetTrackOverrides {
+                at: pos(0, 0),
+                overrides: TrackOverrides {
+                    title: Some("Mine".into()),
+                    ..TrackOverrides::default()
+                },
+            })
+            .unwrap();
+        session.save(Some(&dir.path().join("m.milonga"))).unwrap();
+
+        let grouping = TagMapping {
+            title: vec![TagField::Album],
+            singer: vec![TagField::Grouping],
+            ..TagMapping::default()
+        };
+        let asked = session.files_to_read();
+        session.use_files(
+            &asked,
+            read_files(asked.paths.iter().map(String::as_str), &grouping),
+        );
+        let view = session.view();
+        let first = &view.tandas[0].tracks[0];
+        assert_eq!(first.tags.singer.as_deref(), Some("Traditional"));
+        assert_eq!(first.tags.title, "Ausencia");
+        assert_eq!(first.track.title, "Mine", "the override still applies");
+        assert_eq!(view.tandas[0].tracks[1].track.title, "Ausencia");
+        assert_eq!(view.cortinas[0].as_ref().unwrap().track.title, "Ausencia");
+        assert!(!view.dirty);
+
+        let asked = session.files_to_read();
+        session.use_files(&asked, read_files(["/not/in/the/milonga.mp3"], &grouping));
+        assert!(!session.files.contains_key("/not/in/the/milonga.mp3"));
+        assert!(session.has_file(&file.to_string_lossy()));
+        assert!(!session.has_file("/not/in/the/milonga.mp3"));
+
+        // Tags read after the files were asked for (a drop, a write-back)
+        // are newer than the late re-read, which leaves them be.
+        let asked = session.files_to_read();
+        let late = read_files(
+            asked.paths.iter().map(String::as_str),
+            &TagMapping::default(),
+        );
+        session
+            .add_tracks(vec![read_track(&file, &grouping)], DropTarget::NewTanda)
+            .unwrap();
+        session.use_files(&asked, late);
+        assert_eq!(session.view().tandas[0].tracks[1].tags.title, "Ausencia");
+
+        // From a milonga since replaced: ignored.
+        let other = Session::with_fade_ms(DEFAULT_FADE_MS);
+        let asked = other.files_to_read();
+        session.use_files(
+            &asked,
+            read_files([&*file.to_string_lossy()], &TagMapping::default()),
+        );
+        assert_eq!(session.view().tandas[0].tracks[0].tags.title, "Ausencia");
+    }
+
+    #[test]
     fn writes_cover_every_overridden_field() {
         let overrides = TrackOverrides {
             title: Some("  ".into()),
@@ -1034,28 +1209,23 @@ mod tests {
     }
 
     #[test]
-    fn overrides_the_file_now_matches_are_dropped_after_a_write() {
+    fn the_overrides_written_are_dropped_after_a_write() {
         let overrides = TrackOverrides {
+            title: Some("  ".into()),
             orchestra: Some("Pugliese".into()),
             singer: Some(String::new()),
             year: Some(YearOverride::Year(1946)),
-            ..TrackOverrides::default()
+            genre: None,
         };
-        // The write worked for orchestra and year, but the singer still shows
-        // (it comes from Album Artist), so the "hide singer" override stays.
-        let tags = Track {
-            orchestra: Some("Pugliese".into()),
-            singer: Some("Osvaldo Pugliese".into()),
-            year: Some(1946),
-            ..track("A", None)
-        };
+        // A blank title isn't written, so it stays.
         assert_eq!(
-            remaining_overrides(&overrides, &tags),
+            remaining_overrides(&overrides, &writes_for(&overrides)),
             TrackOverrides {
-                singer: Some(String::new()),
+                title: Some("  ".into()),
                 ..TrackOverrides::default()
             }
         );
+        assert_eq!(remaining_overrides(&overrides, &[]), overrides);
     }
 
     #[test]

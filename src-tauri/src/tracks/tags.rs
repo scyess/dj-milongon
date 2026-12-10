@@ -28,15 +28,17 @@ use lofty::mpeg::MpegFile;
 use lofty::ogg::VorbisFile;
 use lofty::ogg::tag::VorbisComments;
 use lofty::probe::Probe;
-use lofty::tag::{ItemKey, Tag};
+use lofty::tag::{ItemKey, Tag, TagType};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use ts_rs::TS;
 
 use super::Track;
 
 /// A tag field that a track field can be read from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", content = "name", rename_all = "camelCase")]
+#[ts(export)]
 pub enum TagField {
     Title,
     Artist,
@@ -57,6 +59,41 @@ pub enum TagField {
 }
 
 impl TagField {
+    /// Every field lofty has a key for, in the order the Settings window
+    /// lists them.
+    pub const STANDARD: [TagField; 9] = [
+        TagField::Title,
+        TagField::Artist,
+        TagField::AlbumArtist,
+        TagField::Album,
+        TagField::Genre,
+        TagField::Grouping,
+        TagField::Date,
+        TagField::Composer,
+        TagField::Comment,
+    ];
+
+    /// The same field? Custom names match ignoring ASCII case, as when
+    /// reading them.
+    pub(crate) fn same(&self, other: &TagField) -> bool {
+        match (self, other) {
+            (TagField::Custom(a), TagField::Custom(b)) => a.eq_ignore_ascii_case(b),
+            _ => self == other,
+        }
+    }
+
+    /// The values of a standard field in a generic tag, in key order. A
+    /// comment with a description isn't the Comment field: iTunes keeps
+    /// gapless playback and volume data in comments named `iTunSMPB`,
+    /// `iTunNORM`... (lofty gives every ID3v2 `COMM` frame the Comment key).
+    pub(crate) fn values<'a>(&self, generic: &'a Tag) -> impl Iterator<Item = &'a str> {
+        self.item_keys()
+            .iter()
+            .flat_map(move |key| generic.get_items(*key))
+            .filter(|item| item.description().is_empty())
+            .filter_map(|item| item.value().text())
+    }
+
     /// The generic keys to try for a standard field, in order.
     /// Custom fields have none; they are looked up in the native tag.
     pub(crate) fn item_keys(&self) -> &'static [ItemKey] {
@@ -75,11 +112,15 @@ impl TagField {
     }
 }
 
-/// Which tag fields each track field is read from. The first non-empty field wins.
+/// Which tag fields each track field is read from. The first non-empty field
+/// wins; an empty list reads nothing (and a title then comes from the file's
+/// name). "Write changes back" writes each field to the first in its list.
 ///
-/// Hard-coded to [`TagMapping::default`] for now; the settings UI comes in milestone 7.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// The DJ sets it in the Settings window; it's kept in the app's settings.
+/// A field missing from the file takes its default (`#[serde(default)]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
 pub struct TagMapping {
     pub title: Vec<TagField>,
     pub orchestra: Vec<TagField>,
@@ -90,19 +131,85 @@ pub struct TagMapping {
 }
 
 impl Default for TagMapping {
-    /// The defaults from the plan: orchestra from Artist, singer from a custom
-    /// `SINGER` tag then Album Artist, genre from Genre. (Style isn't read
-    /// from tags: it's set per tanda, default Traditional; the owner's call.)
+    /// The owner's choice (2026-12-10): the orchestra from Artist, else
+    /// Album Artist; the singer from a custom `SINGER` or `VOCALIST` tag,
+    /// else Grouping. (Not Album Artist: on most albums that's the
+    /// orchestra, and on a compilation "Various Artists".) Style isn't read
+    /// from tags: it's set per tanda.
     fn default() -> Self {
         Self {
             title: vec![TagField::Title],
-            orchestra: vec![TagField::Artist],
-            singer: vec![TagField::Custom("SINGER".into()), TagField::AlbumArtist],
+            orchestra: vec![TagField::Artist, TagField::AlbumArtist],
+            singer: vec![
+                TagField::Custom("SINGER".into()),
+                TagField::Custom("VOCALIST".into()),
+                TagField::Grouping,
+            ],
             album: vec![TagField::Album],
             year: vec![TagField::Date],
             genre: vec![TagField::Genre],
         }
     }
+}
+
+impl TagMapping {
+    /// Without blank custom names (the others trimmed) or a field listed
+    /// twice for the same track field (the first is kept).
+    pub fn tidy(self) -> Self {
+        fn tidy_list(fields: Vec<TagField>) -> Vec<TagField> {
+            let mut kept: Vec<TagField> = Vec::new();
+            for field in fields {
+                let field = match field {
+                    TagField::Custom(name) if name.trim().is_empty() => continue,
+                    TagField::Custom(name) => TagField::Custom(name.trim().to_owned()),
+                    standard => standard,
+                };
+                if !kept.iter().any(|k| k.same(&field)) {
+                    kept.push(field);
+                }
+            }
+            kept
+        }
+        Self {
+            title: tidy_list(self.title),
+            orchestra: tidy_list(self.orchestra),
+            singer: tidy_list(self.singer),
+            album: tidy_list(self.album),
+            year: tidy_list(self.year),
+            genre: tidy_list(self.genre),
+        }
+    }
+}
+
+/// The tag each track field was read from: the first in its list with a
+/// value (`None`: none had one). The DJ sees it in the track's panel (ⓘ),
+/// and "Write changes back" writes down to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TagSources {
+    #[ts(optional = nullable)]
+    pub title: Option<TagField>,
+    #[ts(optional = nullable)]
+    pub orchestra: Option<TagField>,
+    #[ts(optional = nullable)]
+    pub singer: Option<TagField>,
+    #[ts(optional = nullable)]
+    pub album: Option<TagField>,
+    /// Even if the value isn't a year the app understands.
+    #[ts(optional = nullable)]
+    pub year: Option<TagField>,
+    #[ts(optional = nullable)]
+    pub genre: Option<TagField>,
+}
+
+/// One value found in a file's tags (the Settings window shows a track's,
+/// so the DJ can see where their files keep things).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FoundTag {
+    pub field: TagField,
+    pub value: String,
 }
 
 #[derive(Debug, Error)]
@@ -134,8 +241,22 @@ pub fn read_track(path: &Path, mapping: &TagMapping) -> Track {
             genre: None,
             duration_ms: None,
             tag_error: Some(err.to_string()),
+            sources: TagSources::default(),
         },
     }
+}
+
+/// The tag each track field of the file at `path` is read from now, for
+/// "Write changes back" (which must know before it writes).
+pub(crate) fn read_sources(path: &Path, mapping: &TagMapping) -> Result<TagSources, TagError> {
+    Ok(FileTags::read(path)?.to_track(path, mapping).sources)
+}
+
+/// Every tag value in the file at `path` that a [`TagMapping`] can read:
+/// the standard fields first, then the custom ones in the file's order.
+/// A field with several values is listed once per value.
+pub fn list_tags(path: &Path) -> Result<Vec<FoundTag>, TagError> {
+    Ok(FileTags::read(path)?.list())
 }
 
 /// The format's own tag, kept for [`TagField::Custom`] lookups.
@@ -227,45 +348,126 @@ impl FileTags {
     }
 
     /// The first non-empty value among `fields`, trimmed.
-    fn first(&self, fields: &[TagField]) -> Option<String> {
-        fields
-            .iter()
-            .filter_map(|field| self.get(field))
-            .map(str::trim)
-            .find(|value| !value.is_empty())
-            .map(str::to_owned)
+    fn first(&self, fields: &[TagField]) -> Option<(String, TagField)> {
+        fields.iter().find_map(|field| {
+            let value = self.get(field)?.trim();
+            (!value.is_empty()).then(|| (value.to_owned(), field.clone()))
+        })
     }
 
     fn get(&self, field: &TagField) -> Option<&str> {
         if let TagField::Custom(name) = field {
             return self.native.custom(name);
         }
-        let generic = self.generic.as_ref()?;
-        field
-            .item_keys()
-            .iter()
-            .find_map(|key| generic.get_string(*key))
+        field.values(self.generic.as_ref()?).next()
+    }
+
+    fn list(&self) -> Vec<FoundTag> {
+        let mut found: Vec<FoundTag> = Vec::new();
+        let mut add = |field: TagField, value: &str| {
+            let value = value.trim();
+            let new = !found
+                .iter()
+                .any(|f| f.field.same(&field) && f.value == value);
+            if !value.is_empty() && new {
+                found.push(FoundTag {
+                    field,
+                    value: value.to_owned(),
+                });
+            }
+        };
+        if let Some(generic) = &self.generic {
+            for field in TagField::STANDARD {
+                for value in field.values(generic) {
+                    add(field.clone(), value);
+                }
+            }
+        }
+        for (name, value) in self.native.customs() {
+            add(TagField::Custom(name.to_owned()), value);
+        }
+        found
     }
 
     fn to_track(&self, path: &Path, mapping: &TagMapping) -> Track {
         let millis = self.duration.as_millis();
+        // Each field's value, and the tag it came from, apart (`unzip`).
+        let (title, title_source) = self.first(&mapping.title).unzip();
+        let (orchestra, orchestra_source) = self.first(&mapping.orchestra).unzip();
+        let (singer, singer_source) = self.first(&mapping.singer).unzip();
+        let (album, album_source) = self.first(&mapping.album).unzip();
+        let (year, year_source) = self.first(&mapping.year).unzip();
+        let (genre, genre_source) = self.first(&mapping.genre).unzip();
         Track {
             path: path.to_string_lossy().into_owned(),
-            title: self
-                .first(&mapping.title)
-                .unwrap_or_else(|| file_stem(path)),
-            orchestra: self.first(&mapping.orchestra),
-            singer: self.first(&mapping.singer),
-            album: self.first(&mapping.album),
-            year: self.first(&mapping.year).as_deref().and_then(parse_year),
-            genre: self.first(&mapping.genre),
+            title: title.unwrap_or_else(|| file_stem(path)),
+            orchestra,
+            singer,
+            album,
+            year: year.as_deref().and_then(parse_year),
+            genre,
             duration_ms: (millis > 0).then(|| u32::try_from(millis).ok()).flatten(),
             tag_error: None,
+            sources: TagSources {
+                title: title_source,
+                orchestra: orchestra_source,
+                singer: singer_source,
+                album: album_source,
+                year: year_source,
+                genre: genre_source,
+            },
         }
     }
 }
 
 impl NativeTag {
+    /// Every value a [`TagField::Custom`] can read, with its name. For
+    /// Vorbis comments, whose keys are all free text, the keys the standard
+    /// fields read (`ARTIST`, `DATE`...) are left out.
+    fn customs(&self) -> Vec<(&str, &str)> {
+        match self {
+            NativeTag::Id3v2(tag) => tag
+                .into_iter()
+                .filter_map(|frame| match frame {
+                    Frame::UserText(ExtendedTextFrame {
+                        description,
+                        content,
+                        ..
+                    }) => Some((&**description, &**content)),
+                    _ => None,
+                })
+                .collect(),
+            NativeTag::Vorbis(vc) => {
+                let read_as_standard = |key: &str| {
+                    ItemKey::from_key(TagType::VorbisComments, key).is_some_and(|item| {
+                        TagField::STANDARD
+                            .iter()
+                            .any(|field| field.item_keys().contains(&item))
+                    })
+                };
+                vc.items()
+                    .filter(|(key, _)| !read_as_standard(key))
+                    .collect()
+            }
+            NativeTag::Mp4(ilst) => ilst
+                .into_iter()
+                .filter_map(|atom| match atom.ident() {
+                    AtomIdent::Freeform { mean, name } if mean == "com.apple.iTunes" => {
+                        Some((name, atom))
+                    }
+                    _ => None,
+                })
+                .flat_map(|(name, atom)| {
+                    atom.data().filter_map(move |data| match data {
+                        AtomData::UTF8(s) | AtomData::UTF16(s) => Some((&**name, s.as_str())),
+                        _ => None,
+                    })
+                })
+                .collect(),
+            NativeTag::None => Vec::new(),
+        }
+    }
+
     fn custom(&self, name: &str) -> Option<&str> {
         match self {
             NativeTag::Id3v2(tag) => tag.into_iter().find_map(|frame| match frame {
@@ -458,10 +660,95 @@ mod tests {
         let track = read_track(&fixture("tagged.flac"), &mapping);
         assert_eq!(track.singer.as_deref(), Some("Osvaldo Pugliese"));
 
-        // The committed M4A fixture has no SINGER atom, so the default mapping
-        // falls back too.
+        // The committed M4A fixture has no SINGER atom (nor VOCALIST), so
+        // the default mapping falls back to Grouping.
         let track = read_track(&fixture("tagged.m4a"), &TagMapping::default());
-        assert_eq!(track.singer.as_deref(), Some("Osvaldo Pugliese"));
+        assert_eq!(track.singer.as_deref(), Some("Traditional"));
+
+        // Nothing to read from: no singer, and the title is the file's name.
+        let nothing = TagMapping {
+            title: vec![],
+            singer: vec![],
+            ..TagMapping::default()
+        };
+        let track = read_track(&fixture("tagged.flac"), &nothing);
+        assert_eq!((track.title.as_str(), track.singer), ("tagged", None));
+    }
+
+    #[test]
+    fn the_default_mapping_is_the_owners_choice() {
+        let mapping = TagMapping::default();
+        assert_eq!(mapping.orchestra, [TagField::Artist, TagField::AlbumArtist]);
+        assert_eq!(
+            mapping.singer,
+            [
+                TagField::Custom("SINGER".into()),
+                TagField::Custom("VOCALIST".into()),
+                TagField::Grouping
+            ]
+        );
+        assert_eq!(mapping.clone().tidy(), mapping, "already tidy");
+    }
+
+    #[test]
+    fn tidying_drops_blank_and_repeated_fields() {
+        let custom = |name: &str| TagField::Custom(name.into());
+        let mapping = TagMapping {
+            title: vec![],
+            singer: vec![
+                custom(" Cantor "),
+                TagField::Grouping,
+                custom("cantor"),
+                custom(""),
+                TagField::Grouping,
+                custom("Voz"),
+            ],
+            ..TagMapping::default()
+        }
+        .tidy();
+        assert_eq!(
+            mapping.singer,
+            [custom("Cantor"), TagField::Grouping, custom("Voz")]
+        );
+        assert_eq!(mapping.title, [], "an empty list stays empty");
+    }
+
+    #[test]
+    fn lists_every_tag_a_mapping_can_read() {
+        let (_dir, paths) = tagged_fixtures();
+        for path in &paths {
+            let name = path.display();
+            let found = list_tags(path).unwrap();
+            let has = |field: TagField, value: &str| {
+                found
+                    .iter()
+                    .any(|f| f.field.same(&field) && f.value == value)
+            };
+            assert!(has(TagField::Title, "Recuerdo"), "{name}: {found:?}");
+            assert!(has(TagField::Artist, "Osvaldo Pugliese"), "{name}");
+            assert!(has(TagField::AlbumArtist, "Osvaldo Pugliese"), "{name}");
+            assert!(has(TagField::Grouping, "Traditional"), "{name}");
+            assert!(has(TagField::Date, "1944-05-23"), "{name}");
+            assert!(
+                has(TagField::Custom("SINGER".into()), "Alberto Morán"),
+                "{name}: {found:?}"
+            );
+            // A Vorbis comment the standard fields read isn't listed again
+            // as a custom one.
+            assert!(
+                !found.iter().any(
+                    |f| matches!(&f.field, TagField::Custom(n) if n.eq_ignore_ascii_case("artist"))
+                ),
+                "{name}: {found:?}"
+            );
+            let standard_first = found
+                .iter()
+                .skip_while(|f| !matches!(f.field, TagField::Custom(_)))
+                .all(|f| matches!(f.field, TagField::Custom(_)));
+            assert!(standard_first, "{name}: {found:?}");
+        }
+        assert_eq!(list_tags(&fixture("untagged.wav")).unwrap(), []);
+        assert!(list_tags(&fixture("corrupt.mp3")).is_err());
     }
 
     #[test]

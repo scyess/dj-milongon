@@ -4,7 +4,8 @@ import { getAppVersion } from "./ipc/commands";
 import { onCloseRequested } from "./ipc/window";
 import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
-import { playStart } from "./milonga/selection";
+import { useCortinaFolderStore } from "./milonga/cortinaFolderStore";
+import { playStart, selectedFile } from "./milonga/selection";
 import { PlayerBar } from "./player/PlayerBar";
 import { modalOpen } from "./shared/modal";
 import { usePreferencesStore } from "./settings/preferencesStore";
@@ -32,6 +33,16 @@ function handleShortcut(event: KeyboardEvent) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     void action();
   }
+}
+
+/**
+ * The tag mapping changed, and Rust read the milonga's files again: show
+ * the new tags, and those of the cortina folder's files if they're listed.
+ */
+function tagsReread() {
+  void useMilongaStore.getState().reread();
+  const cortinas = useCortinaFolderStore.getState();
+  if (cortinas.folder !== null && cortinas.listing) void cortinas.load(cortinas.folder, true);
 }
 
 /**
@@ -93,7 +104,7 @@ function App() {
         />
       </main>
       <PlayerBar view={view} startAt={playStart(selection)} />
-      <SettingsDialog />
+      <SettingsDialog file={selectedFile(view, selection)} onTagsReread={tagsReread} />
     </div>
   );
 }

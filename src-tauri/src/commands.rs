@@ -24,9 +24,11 @@ use crate::playback::outputs::{
 use crate::playback::player::{PlaybackError, PlaybackView, Player};
 use crate::playback::preview::{Preview, PreviewView};
 use crate::playback::silence::FileSilence;
-use crate::session::{DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos};
+use crate::session::{
+    DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos, read_files,
+};
 use crate::settings::{Preferences, SettingsStore, Volumes};
-use crate::tracks::tags::TagMapping;
+use crate::tracks::tags::{FoundTag, TagError, TagMapping, list_tags};
 use crate::tracks::{CortinaFolder, read_cortina_folder, read_dropped};
 
 /// The event carrying a [`PlaybackView`] whenever the main output changes.
@@ -53,8 +55,6 @@ pub const DISPLAY_WINDOW: &str = "display";
 /// Locks are always taken in this order, so two threads can never wait on
 /// each other: session, player, preview, outputs, settings, display.
 pub struct AppState {
-    /// Hard-coded defaults until the settings UI (milestone 7).
-    tag_mapping: TagMapping,
     // A Mutex, like a `synchronized` block guarding the field. Unlike Java,
     // the data is *inside* the lock, so it can't be touched without locking.
     session: Mutex<Session>,
@@ -68,10 +68,9 @@ pub struct AppState {
 impl AppState {
     /// The app's state, with real files and devices. The decks' events
     /// come back separately, for [`run_event_loops`].
-    pub fn new(tag_mapping: TagMapping) -> (Self, DeckEvents) {
+    pub fn new() -> (Self, DeckEvents) {
         let (outputs, events) = Outputs::new(Box::new(SystemDevices));
         let state = Self {
-            tag_mapping,
             // A placeholder: `use_settings` replaces it with one that has
             // the DJ's default fade time, before the window can ask for it.
             session: Mutex::new(Session::with_fade_ms(DEFAULT_FADE_MS)),
@@ -130,6 +129,12 @@ impl AppState {
     fn display(&self) -> Result<MutexGuard<'_, DisplayFeed>, CommandError> {
         self.display.lock().map_err(|_| CommandError::Poisoned)
     }
+
+    /// The DJ's tag mapping, as it is now (a copy: the settings aren't
+    /// held while files are read).
+    fn tag_mapping(&self) -> Result<TagMapping, CommandError> {
+        Ok(self.settings()?.get().tag_mapping.clone())
+    }
 }
 
 #[derive(Debug, Error)]
@@ -142,6 +147,10 @@ pub enum CommandError {
     Output(#[from] OutputError),
     #[error(transparent)]
     Device(#[from] DeviceError),
+    #[error(transparent)]
+    Tags(#[from] TagError),
+    #[error("that file isn't in the open milonga")]
+    NotInMilonga,
     #[error("display window: {0}")]
     Window(String),
     #[error("internal error: a lock was poisoned by an earlier crash")]
@@ -203,7 +212,10 @@ pub async fn milonga_new(app: AppHandle, stop: bool) -> Result<Replaced, Command
     blocking(app, move |state| {
         // The new milonga's fade time is the app's default now.
         let fade_ms = state.settings()?.get().preferences.default_fade_ms;
-        replace_milonga(&handle, state, Session::with_fade_ms(fade_ms), stop)
+        let new = Session::with_fade_ms(fade_ms);
+        // No files, so no tags read: it can't come back `None`.
+        replace_milonga(&handle, state, new, stop, None)
+            .map(|replaced| replaced.unwrap_or(Replaced::Playing))
     })
     .await
 }
@@ -222,8 +234,14 @@ pub async fn milonga_open(
         // responsive and a failed open leaves the current milonga (and the
         // music) untouched.
         let fade_ms = state.settings()?.get().preferences.default_fade_ms;
-        let opened = Session::open(Path::new(&path), &state.tag_mapping, fade_ms)?;
-        replace_milonga(&handle, state, opened, stop)
+        loop {
+            let mapping = state.tag_mapping()?;
+            let opened = Session::open(Path::new(&path), &mapping, fade_ms)?;
+            // None: the tag mapping changed while the files were read.
+            if let Some(replaced) = replace_milonga(&handle, state, opened, stop, Some(&mapping))? {
+                return Ok(replaced);
+            }
+        }
     })
     .await
 }
@@ -259,9 +277,14 @@ pub async fn milonga_edit(app: AppHandle, edit: Edit) -> Result<MilongaView, Com
 /// Only ever called from the DJ's explicit action; never as a side effect.
 #[tauri::command]
 pub async fn milonga_write_tags(app: AppHandle, at: TrackPos) -> Result<MilongaView, CommandError> {
+    let handle = app.clone();
     blocking(app, move |state| {
+        // In the lock order: the mapping (settings) is copied after the session.
         let mut session = state.session()?;
-        session.write_tags(at, &state.tag_mapping)?;
+        session.write_tags(at, &state.tag_mapping()?)?;
+        // What the file now says can differ from the edit (a field cleared
+        // may come from a later tag), and the display shows it too.
+        milonga_changed(&handle, state, &session)?;
         Ok(session.view())
     })
     .await
@@ -278,8 +301,15 @@ pub async fn milonga_drop(
     blocking(app, move |state| {
         let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
         // Reading tags is the slow part; do it before taking the lock.
-        let dropped = read_dropped(&paths, &state.tag_mapping);
+        let mapping = state.tag_mapping()?;
+        let mut dropped = read_dropped(&paths, &mapping);
         let mut session = state.session()?;
+        // The DJ changed the tag mapping meanwhile, and its re-read may
+        // already be done: read them again with it (rare, so under the lock).
+        let now = state.tag_mapping()?;
+        if now != mapping {
+            dropped = read_dropped(&paths, &now);
+        }
         let (added, unused) = session.add_tracks(dropped.tracks, target)?;
         milonga_changed(&handle, state, &session)?;
         Ok(DropResult {
@@ -332,16 +362,28 @@ fn follow_display(
 /// DJ hasn't agreed to stop it (`stop`): Rust decides, since the UI's idea
 /// of "playing" can be a moment behind. Anything else that plays (or is
 /// paused) stops; with `stop`, the display window closes too.
+///
+/// `read_with` is the tag mapping `milonga`'s files were read with. `None`
+/// back (nothing changed) if the DJ has changed the mapping since: the
+/// caller reads them again. (Checked under the session's lock, so a change
+/// saved later re-reads this milonga's files.)
 fn replace_milonga(
     app: &AppHandle,
     state: &AppState,
     milonga: Session,
     stop: bool,
-) -> Result<Replaced, CommandError> {
+    read_with: Option<&TagMapping>,
+) -> Result<Option<Replaced>, CommandError> {
     let view = {
         let mut session = state.session()?;
+        // Settings is only looked at, and let go before the player is locked.
+        if let Some(mapping) = read_with
+            && *mapping != state.tag_mapping()?
+        {
+            return Ok(None);
+        }
         if !state.player()?.replaced(stop) {
-            return Ok(Replaced::Playing);
+            return Ok(Some(Replaced::Playing));
         }
         *session = milonga;
         milonga_changed(app, state, &session)?;
@@ -350,9 +392,9 @@ fn replace_milonga(
     if stop {
         close_display(app);
     }
-    Ok(Replaced::Done {
+    Ok(Some(Replaced::Done {
         view: Box::new(view),
-    })
+    }))
 }
 
 /// Closes the display window if it's open. Best effort: the milonga has
@@ -500,6 +542,59 @@ pub async fn preferences_set(
     .await
 }
 
+/// Which tags each track field is read from (the Settings window).
+#[tauri::command]
+pub async fn tag_mapping(app: AppHandle) -> Result<TagMapping, CommandError> {
+    blocking(app, |state| state.tag_mapping()).await
+}
+
+/// Changes the tag mapping (`None`: back to the defaults), remembers it for
+/// the next launch, and reads the open milonga's files again with it. The
+/// DJ's overrides stay and still apply on top. Returns the mapping as kept;
+/// the UI then asks for the milonga again.
+#[tauri::command]
+pub async fn tag_mapping_set(
+    app: AppHandle,
+    mapping: Option<TagMapping>,
+) -> Result<TagMapping, CommandError> {
+    let mapping = mapping.unwrap_or_default().tidy();
+    let handle = app.clone();
+    blocking(app, move |state| {
+        {
+            let mut settings = state.settings()?;
+            // Not worth failing over: the change holds until the app quits.
+            if let Err(err) = settings.update(|s| s.tag_mapping = mapping.clone()) {
+                eprintln!("could not save the settings: {err}");
+            }
+        }
+        // Reading every file is the slow part: done without the lock, so
+        // playback and the display carry on meanwhile.
+        let asked = state.session()?.files_to_read();
+        let read = read_files(asked.paths.iter().map(String::as_str), &mapping);
+        let mut session = state.session()?;
+        // Files read again meanwhile (a write-back, a drop) keep that newer read.
+        session.use_files(&asked, read);
+        // The display shows tags too.
+        milonga_changed(&handle, state, &session)?;
+        Ok(mapping)
+    })
+    .await
+}
+
+/// Every tag in a file of the open milonga that the mapping can read, so
+/// the Settings window can show where the DJ's files keep things. Only for
+/// the milonga's files: the page can't read just any file's tags.
+#[tauri::command]
+pub async fn track_tags(app: AppHandle, path: String) -> Result<Vec<FoundTag>, CommandError> {
+    blocking(app, move |state| {
+        if !state.session()?.has_file(&path) {
+            return Err(CommandError::NotInMilonga);
+        }
+        Ok(list_tags(Path::new(&path))?)
+    })
+    .await
+}
+
 /// The audio files in `folder` (the cortina folder the UI shows), with their
 /// tags (see `tracks::read_cortina_folder`). The UI names the folder rather
 /// than Rust reading its own setting: right after the DJ chooses another
@@ -510,7 +605,10 @@ pub async fn cortina_folder(
     folder: Option<String>,
 ) -> Result<CortinaFolder, CommandError> {
     blocking(app, move |state| {
-        Ok(read_cortina_folder(folder.as_deref(), &state.tag_mapping))
+        Ok(read_cortina_folder(
+            folder.as_deref(),
+            &state.tag_mapping()?,
+        ))
     })
     .await
 }

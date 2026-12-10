@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use scan::{find_audio_files, is_audio_file};
-use tags::{TagMapping, read_track};
+use tags::{TagMapping, TagSources, read_track};
 
 /// One audio file, with the tag values the UI shows.
 ///
@@ -39,6 +39,8 @@ pub struct Track {
     /// Set when the file could not be parsed. The track is still listed so the
     /// DJ can see it, but it is probably not playable.
     pub tag_error: Option<String>,
+    /// The tag each field was read from.
+    pub sources: TagSources,
 }
 
 /// The result of reading dropped files and folders.

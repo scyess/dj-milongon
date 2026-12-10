@@ -23,6 +23,14 @@ export function makeTrack(overrides: Partial<Track> = {}): Track {
     genre: "Tango",
     durationMs: 181_000,
     tagError: null,
+    sources: {
+      title: { kind: "title" },
+      orchestra: { kind: "artist" },
+      singer: { kind: "custom", name: "SINGER" },
+      album: { kind: "album" },
+      year: { kind: "date" },
+      genre: { kind: "genre" },
+    },
     ...overrides,
   };
 }

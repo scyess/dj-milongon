@@ -9,6 +9,18 @@
 //! remainder holding everything else (pictures, unknown frames). We edit the
 //! generic part, merge the two back, then edit custom fields (`SINGER`)
 //! directly on the native tag, which still has them.
+//!
+//! Where: a field is written to each tag in its mapping list down to the
+//! first that has a value, that one included, so the file keeps the value
+//! where it already was, and no tag read before it says otherwise. If no
+//! tag has a value, only the first is written. Later tags are never
+//! touched: Grouping, say, may mean something else to the DJ (the owner's
+//! rule, 2026-12-10). Removing a field follows the same rule, so the app
+//! may then read the field from a later tag.
+//!
+//! An MP3 (or AAC) file may also have an ID3v1 tag, an old fixed-size copy
+//! of a few fields at its end that some apps still show: the fields it has
+//! (title, artist, album, year, genre) are kept in step.
 
 use std::fs::File;
 use std::io;
@@ -17,14 +29,15 @@ use std::path::Path;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::error::{FileEncodingError, FileParseError};
 use lofty::file::{AudioFile, FileType};
+use lofty::id3::v1::{GENRES, Id3v1Tag};
 use lofty::id3::v2::{ExtendedTextFrame, Frame, Id3v2Tag};
 use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst};
 use lofty::ogg::tag::VorbisComments;
 use lofty::probe::Probe;
-use lofty::tag::{ItemKey, MergeTag, SplitTag, Tag};
+use lofty::tag::{ItemKey, ItemValue, MergeTag, SplitTag, Tag, TagItem};
 use thiserror::Error;
 
-use super::tags::{TagField, TagMapping};
+use super::tags::{TagError, TagField, TagMapping, TagSources, read_sources};
 
 /// A track field the DJ can override, and "Write changes back to original file" can save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,10 +72,27 @@ pub enum WriteError {
     UnsupportedField(Field),
     #[error("the tag mapping doesn't say where to store {0:?}")]
     Unmapped(Field),
+    #[error(
+        "{0:?} and {1:?} would both be written to the same tag in this file; \
+         change one of them, or the tag mapping (Settings)"
+    )]
+    Conflict(Field, Field),
+}
+
+/// Reading the tags first (to see which have values) fails the same ways.
+impl From<TagError> for WriteError {
+    fn from(err: TagError) -> Self {
+        match err {
+            TagError::Io(err) => WriteError::Io(err),
+            TagError::UnknownFormat => WriteError::UnknownFormat,
+            TagError::UnsupportedFormat(file_type) => WriteError::UnsupportedFormat(file_type),
+            TagError::Parse(err) => WriteError::Read(err),
+        }
+    }
 }
 
 impl TagMapping {
-    /// Where a field is read from, in order. Writing uses the first entry.
+    /// Where a field is read from, in order.
     pub fn fields(&self, field: Field) -> &[TagField] {
         match field {
             Field::Title => &self.title,
@@ -74,42 +104,88 @@ impl TagMapping {
     }
 }
 
-/// An edit resolved to where it's stored in the tags.
-enum Target<'a> {
-    /// A field lofty knows, in the generic tag.
-    Standard(ItemKey, Field),
-    /// A custom field, by name, in the native tag.
-    Custom(&'a str),
+impl TagSources {
+    /// The tag a field was read from (`None`: no tag had a value).
+    fn of(&self, field: Field) -> Option<&TagField> {
+        match field {
+            Field::Title => self.title.as_ref(),
+            Field::Orchestra => self.orchestra.as_ref(),
+            Field::Singer => self.singer.as_ref(),
+            Field::Year => self.year.as_ref(),
+            Field::Genre => self.genre.as_ref(),
+        }
+    }
 }
 
-/// Writes `writes` into the tags of the file at `path`, using the first tag
-/// field the mapping lists for each. Everything else in the file is kept.
+/// An edit resolved to where it's stored in the tags.
+enum Target<'a> {
+    /// A field lofty knows, in the generic tag, under any of these keys
+    /// (Grouping: ID3v2's `TIT1` or Apple's `GRP1`): it's removed from all
+    /// of them and written under the first the format has.
+    Standard(&'static [ItemKey], Field),
+    /// A custom field, by name, in the native tag.
+    Custom(&'a str, Field),
+}
+
+impl Target<'_> {
+    fn field(&self) -> Field {
+        match self {
+            Target::Standard(_, field) | Target::Custom(_, field) => *field,
+        }
+    }
+
+    /// The same tag? (Two track fields' lists can share one.)
+    fn same(&self, other: &Target<'_>) -> bool {
+        match (self, other) {
+            (Target::Standard(a, _), Target::Standard(b, _)) => a == b,
+            (Target::Custom(a, _), Target::Custom(b, _)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        }
+    }
+}
+
+/// Writes `writes` into the tags of the file at `path`, each field to the
+/// tags the module's rule says. Everything else in the file is kept.
 pub fn write_fields(
     path: &Path,
     mapping: &TagMapping,
     writes: &[FieldWrite],
 ) -> Result<(), WriteError> {
-    let edits = writes
-        .iter()
-        .map(|write| {
-            let target = match mapping.fields(write.field).first() {
-                None => return Err(WriteError::Unmapped(write.field)),
-                Some(TagField::Custom(name)) => Target::Custom(name),
-                Some(standard) => {
-                    let key = *standard
-                        .item_keys()
-                        .first()
-                        .ok_or(WriteError::Unmapped(write.field))?;
-                    Target::Standard(key, write.field)
-                }
-            };
-            Ok((target, write.value.as_deref()))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(unmapped) = writes.iter().find(|w| mapping.fields(w.field).is_empty()) {
+        return Err(WriteError::Unmapped(unmapped.field));
+    }
 
     // Fail early with a clear message if the file is gone or read-only
     // (lofty would only say "failed to parse file").
     File::options().read(true).write(true).open(path)?;
+
+    // Which tags have a value now decides where each field goes.
+    let sources = read_sources(path, mapping)?;
+    let mut edits = Vec::new();
+    for write in writes {
+        let fields = mapping.fields(write.field);
+        let last = sources
+            .of(write.field)
+            .and_then(|source| fields.iter().position(|f| f.same(source)))
+            .unwrap_or(0);
+        for field in fields.iter().take(last + 1) {
+            let target = match field {
+                TagField::Custom(name) => Target::Custom(name, write.field),
+                standard => Target::Standard(standard.item_keys(), write.field),
+            };
+            edits.push((target, write.value.as_deref()));
+        }
+    }
+    // Two fields written to one tag with different values: the file could
+    // keep only one, so write neither.
+    for (i, (a, a_value)) in edits.iter().enumerate() {
+        if let Some((b, _)) = edits[i + 1..]
+            .iter()
+            .find(|(b, b_value)| a.same(b) && a_value != b_value)
+        {
+            return Err(WriteError::Conflict(a.field(), b.field()));
+        }
+    }
 
     let probe = Probe::open(path)?.guess_file_type()?;
     let file_type = probe.file_type().ok_or(WriteError::UnknownFormat)?;
@@ -125,12 +201,18 @@ pub fn write_fields(
             let mut file = lofty::mpeg::MpegFile::read_from(&mut reader, options)?;
             let tag = edit(file.remove_id3v2().unwrap_or_default(), &edits)?;
             file.set_id3v2(tag);
+            if let Some(old) = file.remove_id3v1() {
+                file.set_id3v1(edit_id3v1(old, &edits));
+            }
             file.save_to_path(path, WriteOptions::default())?;
         }
         FileType::Aac => {
             let mut file = lofty::aac::AacFile::read_from(&mut reader, options)?;
             let tag = edit(file.remove_id3v2().unwrap_or_default(), &edits)?;
             file.set_id3v2(tag);
+            if let Some(old) = file.remove_id3v1() {
+                file.set_id3v1(edit_id3v1(old, &edits));
+            }
             file.save_to_path(path, WriteOptions::default())?;
         }
         FileType::Wav => {
@@ -183,22 +265,59 @@ where
 {
     let (remainder, mut generic) = native.split_tag();
     for (target, value) in edits {
-        if let Target::Standard(key, field) = target {
-            generic.remove_key(*key);
-            if let Some(value) = value
-                && !generic.insert_text(*key, (*value).to_owned())
-            {
-                return Err(WriteError::UnsupportedField(*field));
-            }
+        if let Target::Standard(keys, field) = target
+            && !set_standard(&mut generic, keys, *value)
+        {
+            return Err(WriteError::UnsupportedField(*field));
         }
     }
     let mut native = remainder.merge_tag(generic);
     for (target, value) in edits {
-        if let Target::Custom(name) = target {
+        if let Target::Custom(name, _) = target {
             native.set_custom(name, *value);
         }
     }
     Ok(native)
+}
+
+/// Removes a standard field from every key it may be under, then (for
+/// `Some`) writes it under the first key the tag's format has. False if the
+/// format has none of them. Comments with a description aren't the field
+/// (see `TagField::values`), so they're kept: iTunes' gapless playback
+/// data, for one.
+fn set_standard(generic: &mut Tag, keys: &[ItemKey], value: Option<&str>) -> bool {
+    generic.retain(|item| !keys.contains(&item.key()) || !item.description().is_empty());
+    match value {
+        // `push`, not `insert`: insert would also replace the described comments.
+        Some(value) => keys
+            .iter()
+            .any(|key| generic.push(TagItem::new(*key, ItemValue::Text(value.to_owned())))),
+        None => true,
+    }
+}
+
+/// Keeps an ID3v1 tag in step with the edits, for the fields it has room
+/// for (title, artist, album, year, genre; the others are skipped). Its
+/// fields are short: lofty cuts a long value to fit when saving.
+fn edit_id3v1(tag: Id3v1Tag, edits: &[(Target<'_>, Option<&str>)]) -> Id3v1Tag {
+    let (remainder, mut generic) = tag.split_tag();
+    for (target, value) in edits {
+        if let Target::Standard(keys, _) = target {
+            // ID3v1 stores a genre as its number in a fixed list, matched
+            // by exact name: "tango" must be spelled "Tango" to be kept.
+            let value = value.map(|value| {
+                GENRES
+                    .iter()
+                    .find(|genre| {
+                        keys.contains(&ItemKey::Genre) && genre.eq_ignore_ascii_case(value)
+                    })
+                    .map_or(value, |genre| *genre)
+            });
+            // False only for a field ID3v1 has no room for: nothing to keep in step.
+            let _ = set_standard(&mut generic, keys, value);
+        }
+    }
+    remainder.merge_tag(generic)
 }
 
 /// Custom fields live in the native tag, each format in its own way.
@@ -588,5 +707,276 @@ mod tests {
             "{err}"
         );
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    /// The singer as read from just `field` of the file at `path`.
+    fn singer_in(path: &Path, field: TagField) -> Option<String> {
+        let only = TagMapping {
+            singer: vec![field],
+            ..TagMapping::default()
+        };
+        read_track(path, &only).singer
+    }
+
+    fn custom(name: &str) -> TagField {
+        TagField::Custom(name.into())
+    }
+
+    /// Sets (or with `None` removes) one tag of the file, as a test's setup.
+    fn put(path: &Path, field: TagField, value: Option<&str>) {
+        let only = TagMapping {
+            singer: vec![field],
+            ..TagMapping::default()
+        };
+        let write = FieldWrite {
+            field: Field::Singer,
+            value: value.map(str::to_owned),
+        };
+        write_fields(path, &only, &[write]).unwrap();
+    }
+
+    /// The fixture has SINGER "Alberto Morán" and Grouping "Traditional";
+    /// the default singer list is SINGER, VOCALIST, Grouping.
+    fn singers(path: &Path) -> [Option<String>; 3] {
+        [
+            singer_in(path, custom("SINGER")),
+            singer_in(path, custom("VOCALIST")),
+            singer_in(path, TagField::Grouping),
+        ]
+    }
+
+    fn some(value: &str) -> Option<String> {
+        Some(value.to_owned())
+    }
+
+    #[test]
+    fn a_value_goes_down_to_the_tag_it_was_read_from_and_no_further() {
+        for name in FORMATS {
+            let (_dir, path) = copy_of(name);
+            if name == "tagged.m4a" {
+                // ffmpeg can't write SINGER into an M4A.
+                put(&path, custom("SINGER"), Some("Alberto Morán"));
+            }
+            let mapping = TagMapping::default();
+
+            // Read from SINGER, the first: only it is written.
+            write_fields(&path, &mapping, &[set(Field::Singer, "Chanel")]).unwrap();
+            assert_eq!(
+                singers(&path),
+                [some("Chanel"), None, some("Traditional")],
+                "{name}"
+            );
+
+            // Read from VOCALIST: the blank SINGER above it too.
+            put(&path, custom("SINGER"), None);
+            put(&path, custom("VOCALIST"), Some("Morán"));
+            write_fields(&path, &mapping, &[set(Field::Singer, "Ruiz")]).unwrap();
+            assert_eq!(
+                singers(&path),
+                [some("Ruiz"), some("Ruiz"), some("Traditional")],
+                "{name}"
+            );
+
+            // Nothing to read from: only the first.
+            put(&path, custom("SINGER"), None);
+            put(&path, custom("VOCALIST"), None);
+            put(&path, TagField::Grouping, None);
+            write_fields(&path, &mapping, &[set(Field::Singer, "Podestá")]).unwrap();
+            assert_eq!(singers(&path), [some("Podestá"), None, None], "{name}");
+        }
+    }
+
+    #[test]
+    fn removing_a_field_clears_down_to_where_it_was_read_and_leaves_later_tags() {
+        let (_dir, path) = copy_of("tagged.mp3");
+        let mapping = TagMapping::default();
+        put(&path, custom("SINGER"), None);
+        put(&path, custom("VOCALIST"), Some("Morán"));
+        write_fields(&path, &mapping, &[remove(Field::Singer)]).unwrap();
+        assert_eq!(singers(&path), [None, None, some("Traditional")]);
+        // The singer is now read from Grouping.
+        assert_eq!(
+            read_track(&path, &mapping).singer.as_deref(),
+            Some("Traditional")
+        );
+
+        // Read from Grouping (as "Instrumental" was in the owner's file):
+        // removing clears it, so the file reads no singer.
+        write_fields(&path, &mapping, &[remove(Field::Singer)]).unwrap();
+        assert_eq!(singers(&path), [None, None, None]);
+    }
+
+    #[test]
+    fn an_id3v1_tag_is_kept_in_step() {
+        use lofty::mpeg::MpegFile;
+        let (_dir, path) = copy_of("tagged.mp3");
+        let read = |path: &Path| {
+            MpegFile::read_from(&mut File::open(path).unwrap(), ParseOptions::new()).unwrap()
+        };
+        let mut file = read(&path);
+        file.set_id3v1(Id3v1Tag {
+            title: Some("Recuerdo".into()),
+            artist: Some("Osvaldo Pugliese".into()),
+            album: Some("Ausencia".into()),
+            year: Some(2002),
+            comment: Some("from a CD".into()),
+            track_number: Some(9),
+            genre: Some(113), // Tango
+        });
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+
+        let writes = [
+            remove(Field::Year),
+            set(Field::Orchestra, "Pugliese"),
+            set(Field::Singer, "Chanel"),
+            set(Field::Genre, "Milonga"),
+        ];
+        write_fields(&path, &TagMapping::default(), &writes).unwrap();
+        let v1 = read(&path).id3v1().cloned().unwrap();
+        assert_eq!(v1.year, None, "the year is gone from the old tag too");
+        assert_eq!(v1.artist.as_deref(), Some("Pugliese"));
+        assert_eq!(v1.title.as_deref(), Some("Recuerdo"), "unchanged");
+        assert_eq!(v1.comment.as_deref(), Some("from a CD"), "unchanged");
+        assert_eq!(v1.track_number, Some(9), "unchanged");
+        assert_eq!(v1.genre, None, "Milonga isn't one of ID3v1's genres");
+        assert_eq!(read_track(&path, &TagMapping::default()).year, None);
+
+        write_fields(&path, &TagMapping::default(), &[set(Field::Year, "1946")]).unwrap();
+        assert_eq!(read(&path).id3v1().unwrap().year, Some(1946));
+
+        // A file without one doesn't get one.
+        let (_dir, plain) = copy_of("tagged.mp3");
+        write_fields(&plain, &TagMapping::default(), &[set(Field::Year, "1946")]).unwrap();
+        assert!(read(&plain).id3v1().is_none());
+    }
+
+    #[test]
+    fn a_standard_field_is_removed_under_every_key_it_may_have() {
+        // Grouping can be ID3v2's TIT1 or Apple's GRP1: a file with both
+        // still had it after removing only one.
+        let (_dir, path) = copy_of("tagged.mp3");
+        let mut file =
+            lofty::mpeg::MpegFile::read_from(&mut File::open(&path).unwrap(), ParseOptions::new())
+                .unwrap();
+        let tag = file.id3v2_mut().unwrap();
+        tag.insert(Frame::Text(lofty::id3::v2::TextInformationFrame::new(
+            lofty::id3::v2::FrameId::Valid("GRP1".into()),
+            lofty::TextEncoding::UTF8,
+            "Apple grouping",
+        )));
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+        let grouping = TagMapping {
+            singer: vec![TagField::Grouping],
+            ..TagMapping::default()
+        };
+        assert!(read_track(&path, &grouping).singer.is_some());
+        write_fields(&path, &grouping, &[remove(Field::Singer)]).unwrap();
+        assert_eq!(read_track(&path, &grouping).singer, None);
+    }
+
+    #[test]
+    fn itunes_comments_are_not_the_comment_field_and_survive_writing_it() {
+        use lofty::id3::v2::CommentFrame;
+        use lofty::mpeg::MpegFile;
+        let (_dir, path) = copy_of("tagged.mp3");
+        let read = |path: &Path| {
+            MpegFile::read_from(&mut File::open(path).unwrap(), ParseOptions::new()).unwrap()
+        };
+        let mut file = read(&path);
+        let tag = file.id3v2_mut().unwrap();
+        tag.insert(Frame::Comment(CommentFrame::new(
+            lofty::TextEncoding::UTF8,
+            *b"eng",
+            "iTunSMPB".to_owned(),
+            " 00000000 00000210 000007E8".to_owned(),
+        )));
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+        let comment = TagMapping {
+            singer: vec![TagField::Comment],
+            ..TagMapping::default()
+        };
+        assert_eq!(read_track(&path, &comment).singer, None, "not a comment");
+        assert!(
+            !crate::tracks::tags::list_tags(&path)
+                .unwrap()
+                .iter()
+                .any(|t| t.value.contains("00000210")),
+            "not listed"
+        );
+
+        write_fields(&path, &comment, &[set(Field::Singer, "Chanel")]).unwrap();
+        assert_eq!(
+            read_track(&path, &comment).singer.as_deref(),
+            Some("Chanel")
+        );
+        write_fields(&path, &comment, &[remove(Field::Singer)]).unwrap();
+        assert_eq!(read_track(&path, &comment).singer, None);
+
+        let kept = read(&path);
+        let itunes = kept.id3v2().unwrap().into_iter().any(|frame| {
+            matches!(frame, Frame::Comment(c) if c.description == "iTunSMPB" && c.content.contains("00000210"))
+        });
+        assert!(itunes, "the gapless playback data is still there");
+    }
+
+    #[test]
+    fn two_fields_written_to_one_tag_with_different_values_write_nothing() {
+        let (_dir, path) = copy_of("tagged.mp3");
+        let before = std::fs::read(&path).unwrap();
+        // Album Artist (which has a value) in both lists.
+        let shared = TagMapping {
+            orchestra: vec![TagField::AlbumArtist],
+            singer: vec![custom("NOPE"), TagField::AlbumArtist],
+            ..TagMapping::default()
+        };
+        let err = write_fields(
+            &path,
+            &shared,
+            &[
+                set(Field::Orchestra, "Pugliese"),
+                set(Field::Singer, "Chanel"),
+            ],
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, WriteError::Conflict(Field::Orchestra, Field::Singer)),
+            "{err}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        // The same value is no conflict.
+        write_fields(
+            &path,
+            &shared,
+            &[
+                set(Field::Orchestra, "Pugliese"),
+                set(Field::Singer, "Pugliese"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            singer_in(&path, TagField::AlbumArtist).as_deref(),
+            Some("Pugliese")
+        );
+    }
+
+    #[test]
+    fn the_id3v1_genre_is_matched_ignoring_case_and_only_the_genre() {
+        use lofty::mpeg::MpegFile;
+        let (_dir, path) = copy_of("tagged.mp3");
+        let read = |path: &Path| {
+            MpegFile::read_from(&mut File::open(path).unwrap(), ParseOptions::new()).unwrap()
+        };
+        let mut file = read(&path);
+        file.set_id3v1(Id3v1Tag {
+            album: Some("Ausencia".into()),
+            ..Id3v1Tag::default()
+        });
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+        let writes = [set(Field::Genre, "tango"), set(Field::Title, "tango")];
+        write_fields(&path, &TagMapping::default(), &writes).unwrap();
+        let v1 = read(&path).id3v1().cloned().unwrap();
+        assert_eq!(v1.genre, Some(113), "Tango");
+        assert_eq!(v1.title.as_deref(), Some("tango"), "a title as written");
     }
 }

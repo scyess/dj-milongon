@@ -231,6 +231,7 @@ fn year_range(years: impl Iterator<Item = i32>) -> Option<String> {
 mod tests {
     use super::*;
     use crate::milonga::model::YearOverride;
+    use crate::tracks::tags::TagSources;
 
     fn track(orchestra: &str, singer: Option<&str>, year: Option<i32>) -> Track {
         Track {
@@ -243,6 +244,7 @@ mod tests {
             genre: Some("Tango".into()),
             duration_ms: Some(180_000),
             tag_error: None,
+            sources: TagSources::default(),
         }
     }
 

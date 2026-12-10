@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use dj_milongon_lib::session::{DropTarget, Session, SessionError};
 use dj_milongon_lib::tracks::read_dropped;
-use dj_milongon_lib::tracks::tags::TagMapping;
+use dj_milongon_lib::tracks::tags::{TagField, TagMapping};
 use tempfile::TempDir;
 
 fn fixture(name: &str) -> PathBuf {
@@ -198,9 +198,9 @@ mod write_to_file {
     }
 
     #[test]
-    fn an_override_the_file_cannot_express_stays() {
-        // Hiding the singer removes SINGER, but the default mapping then falls
-        // back to Album Artist, so the override is still needed.
+    fn hiding_a_field_clears_it_where_it_was_read_and_shows_what_the_file_says_next() {
+        // The singer is read from SINGER; Grouping, later in the list, is
+        // left alone, so the singer then comes from there.
         let music = music();
         let (mut session, path) = session_with(
             &music,
@@ -214,9 +214,10 @@ mod write_to_file {
 
         let view = session.view();
         let track = &view.tandas[0].tracks[0];
-        assert_eq!(track.tags.singer.as_deref(), Some("Osvaldo Pugliese"));
-        assert_eq!(track.overrides.singer.as_deref(), Some(""));
-        assert_eq!(track.track.singer, None, "still hidden");
+        assert_eq!(track.overrides, TrackOverrides::default(), "written");
+        assert_eq!(track.tags.singer.as_deref(), Some("Traditional"));
+        assert_eq!(track.track.singer.as_deref(), Some("Traditional"));
+        assert_eq!(track.tags.sources.singer, Some(TagField::Grouping));
         assert_eq!(read_track(&path, &TagMapping::default()).title, "Recuerdo");
     }
 

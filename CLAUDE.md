@@ -67,7 +67,7 @@ src-tauri/src/
                         order.rs (pure play-order rules), loader.rs, silence.rs,
                         outputs.rs (device choice, opening, switching; via the OutputOpener trait),
                         device.rs (the real devices: the only code that touches sound hardware)
-  settings.rs           app settings file (audio devices and volumes, display monitor, the DJ's preferences)
+  settings.rs           app settings file (audio devices and volumes, display monitor, the DJ's preferences, tag mapping)
   display.rs            PURE: what the display window shows (DisplayFeed follows playback and the look), monitor names and choice
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly

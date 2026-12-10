@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CortinaFolder } from "./bindings/CortinaFolder";
+import type { FoundTag } from "./bindings/FoundTag";
 import type { Preferences } from "./bindings/Preferences";
+import type { TagMapping } from "./bindings/TagMapping";
 
 /**
  * Typed wrappers for the app's settings commands in
@@ -33,6 +35,25 @@ export function chooseCortinaFolder(): Promise<Preferences> {
  */
 export function getCortinaFolder(folder: string | null): Promise<CortinaFolder> {
   return invoke<CortinaFolder>("cortina_folder", { folder });
+}
+
+/** Which tags each track field is read from. */
+export function getTagMapping(): Promise<TagMapping> {
+  return invoke<TagMapping>("tag_mapping");
+}
+
+/**
+ * Changes the tag mapping (null: back to the defaults) and reads the open
+ * milonga's files again with it; the DJ's overrides stay. Returns the
+ * mapping as Rust kept it. Ask for the milonga again afterwards.
+ */
+export function setTagMapping(mapping: TagMapping | null): Promise<TagMapping> {
+  return invoke<TagMapping>("tag_mapping_set", { mapping });
+}
+
+/** Every tag a mapping can read in `path`, a file of the open milonga. */
+export function getTrackTags(path: string): Promise<FoundTag[]> {
+  return invoke<FoundTag[]>("track_tags", { path });
 }
 
 /** The DJ chose Settings… in the app's menu (or pressed ⌘,). */

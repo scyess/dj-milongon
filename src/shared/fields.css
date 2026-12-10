@@ -16,6 +16,38 @@
   color: var(--muted);
 }
 
+/* A field's label, with an ⓘ after it when there's more to say. */
+.panel-field-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Its text shows in a tooltip at once on hover. */
+.field-info {
+  position: relative;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: help;
+}
+
+.field-info:hover::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 4px);
+  z-index: 10;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--text);
+  color: var(--pane-bg);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .panel-input-row {
   display: flex;
   gap: 4px;

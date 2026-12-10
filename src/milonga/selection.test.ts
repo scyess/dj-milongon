@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { indexAfterMove, playStart, selectionAfter, type Selection } from "./selection";
+import { makeTanda, makeTrackView, makeView } from "../test/milonga";
+import {
+  indexAfterMove,
+  playStart,
+  selectedFile,
+  selectionAfter,
+  type Selection,
+} from "./selection";
 
 const track = (tanda: number, index: number): Selection => ({
   kind: "track",
@@ -104,5 +111,24 @@ describe("playStart", () => {
     expect(playStart(tanda(3))).toEqual({ kind: "track", tanda: 3, index: 0 });
     expect(playStart({ kind: "cortina", slot: 1 })).toEqual({ kind: "track", tanda: 0, index: 0 });
     expect(playStart(null)).toEqual({ kind: "track", tanda: 0, index: 0 });
+  });
+});
+
+describe("selectedFile", () => {
+  it("is the selected track or cortina, or a tanda's first track", () => {
+    const cortina = makeTrackView({ title: "Rock around" });
+    const view = makeView({ tandas: [makeTanda(["A", "B"]), makeTanda([])], cortinas: [cortina] });
+    expect(selectedFile(view, track(0, 1))?.tags.title).toBe("B");
+    expect(selectedFile(view, tanda(0))?.tags.title).toBe("A");
+    expect(selectedFile(view, { kind: "cortina", slot: 0 })).toBe(cortina);
+  });
+
+  it("is null without one", () => {
+    const view = makeView({ tandas: [makeTanda([])], cortinas: [null] });
+    expect(selectedFile(view, null)).toBeNull();
+    expect(selectedFile(null, track(0, 0))).toBeNull();
+    expect(selectedFile(view, tanda(0))).toBeNull();
+    expect(selectedFile(view, track(3, 0))).toBeNull();
+    expect(selectedFile(view, { kind: "cortina", slot: 0 })).toBeNull();
   });
 });

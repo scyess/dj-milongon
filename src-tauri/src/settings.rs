@@ -1,7 +1,6 @@
 //! App settings that persist between launches, in `settings.json` in the
 //! app's config folder: the audio devices, the display monitor, and the
-//! DJ's preferences (the Settings window). Milestone 7 adds the rest
-//! (cortina folder, default fade time, tag mapping).
+//! DJ's preferences and tag mapping (the Settings window).
 //!
 //! These belong to the app, whatever milonga is open; a milonga's own
 //! settings are in its file.
@@ -9,11 +8,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
 use crate::milonga::model::{DEFAULT_FADE_MS, clamp_fade_ms};
 use crate::playback::control::FULL_VOLUME;
+use crate::tracks::tags::TagMapping;
 
 /// How the DJ likes the app to behave, set in the Settings window.
 ///
@@ -94,10 +95,25 @@ pub struct Settings {
     /// (`None`: it was last opened in a window, or never).
     #[serde(default)]
     pub display_screen: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub preferences: Preferences,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     pub volumes: Volumes,
+    /// Which tags each track field is read from (and written back to).
+    #[serde(default, deserialize_with = "or_default")]
+    pub tag_mapping: TagMapping,
+}
+
+/// A part of the settings that can't be read (hand-edited, or from a later
+/// version, e.g. a tag kind this one doesn't know) takes its defaults,
+/// rather than failing the whole file and losing every other setting.
+fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned + Default,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 impl Settings {
@@ -110,6 +126,7 @@ impl Settings {
             .unwrap_or_default();
         Self {
             preferences: settings.preferences.tidy(),
+            tag_mapping: settings.tag_mapping.tidy(),
             ..settings
         }
     }
@@ -168,6 +185,7 @@ pub fn settings_path(config_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tracks::tags::TagField;
 
     #[test]
     fn round_trips_and_falls_back_to_defaults() {
@@ -188,6 +206,10 @@ mod tests {
                 main: 80,
                 preview: 35,
             },
+            tag_mapping: TagMapping {
+                singer: vec![TagField::Comment, TagField::Custom("Cantor".into())],
+                ..TagMapping::default()
+            },
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
@@ -205,6 +227,11 @@ mod tests {
             "a file from before the preferences has them on"
         );
         assert_eq!(old.volumes, Volumes::default(), "and the volumes full");
+        assert_eq!(
+            old.tag_mapping,
+            TagMapping::default(),
+            "and the default mapping"
+        );
         fs::write(&path, r#"{"preferences": {}, "volumes": {"main": 40}}"#).unwrap();
         let partial = Settings::load(&path);
         assert!(partial.preferences.double_click_to_play);
@@ -257,6 +284,47 @@ mod tests {
             ..Preferences::default()
         };
         assert_eq!(blank.tidy().cortina_folder, None);
+    }
+
+    #[test]
+    fn a_tag_mapping_loads_tidied_and_a_missing_field_takes_its_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = settings_path(dir.path());
+        fs::write(
+            &path,
+            r#"{"tagMapping": {"singer": [
+                {"kind": "custom", "name": " Cantor "},
+                {"kind": "custom", "name": "CANTOR"},
+                {"kind": "custom", "name": "  "},
+                {"kind": "grouping"}
+            ]}}"#,
+        )
+        .unwrap();
+        let mapping = Settings::load(&path).tag_mapping;
+        assert_eq!(
+            mapping.singer,
+            [TagField::Custom("Cantor".into()), TagField::Grouping]
+        );
+        assert_eq!(mapping.orchestra, TagMapping::default().orchestra);
+    }
+
+    #[test]
+    fn a_part_that_cant_be_read_takes_its_defaults_and_the_rest_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = settings_path(dir.path());
+        fs::write(
+            &path,
+            r#"{"mainDevice": "speakers",
+                "volumes": {"main": 40},
+                "preferences": {"defaultFadeMs": "slow"},
+                "tagMapping": {"singer": [{"kind": "fromTheFuture"}]}}"#,
+        )
+        .unwrap();
+        let settings = Settings::load(&path);
+        assert_eq!(settings.main_device.as_deref(), Some("speakers"));
+        assert_eq!(settings.volumes.main, 40);
+        assert_eq!(settings.preferences, Preferences::default());
+        assert_eq!(settings.tag_mapping, TagMapping::default());
     }
 
     #[test]

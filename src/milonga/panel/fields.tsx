@@ -46,6 +46,8 @@ type FieldProps = {
   overridden: boolean;
   /** Where `original` comes from, e.g. "File". */
   origin: string;
+  /** More about where `original` comes from (which tag), in a tooltip on an ⓘ by the label. */
+  info?: string;
   onCommit: (typed: string) => void;
   onReset: () => void;
   /** An error message for invalid input, or null. */
@@ -62,6 +64,7 @@ export function OverrideField({
   original,
   overridden,
   origin,
+  info,
   onCommit,
   onReset,
   validate,
@@ -91,10 +94,25 @@ export function OverrideField({
 
   return (
     <div className={`panel-field${overridden ? " overridden" : ""}`}>
-      <label htmlFor={id}>{label}</label>
+      <div className="panel-field-head">
+        <label htmlFor={id}>{label}</label>
+        {info && (
+          <>
+            {/* Hover for the tooltip. */}
+            <span className="field-info" data-tip={info} aria-hidden="true">
+              ⓘ
+            </span>
+            {/* Screen readers hear it with the field instead. */}
+            <span id={`${id}-info`} className="visually-hidden">
+              {info}
+            </span>
+          </>
+        )}
+      </div>
       <div className="panel-input-row">
         <input
           id={id}
+          aria-describedby={info ? `${id}-info` : undefined}
           value={draft}
           placeholder={overridden ? "(hidden)" : "(none)"}
           aria-invalid={error ? true : undefined}

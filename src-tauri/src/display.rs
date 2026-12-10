@@ -267,6 +267,7 @@ mod tests {
     use crate::playback::player::NowPlaying;
     use crate::session::TrackView;
     use crate::tracks::Track;
+    use crate::tracks::tags::TagSources;
 
     fn track(title: &str, orchestra: Option<&str>) -> TrackView {
         let track = Track {
@@ -279,6 +280,7 @@ mod tests {
             genre: None,
             duration_ms: None,
             tag_error: None,
+            sources: TagSources::default(),
         };
         TrackView {
             track: track.clone(),

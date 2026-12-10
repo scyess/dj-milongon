@@ -34,6 +34,8 @@ export type MilongaState = {
   generation: number;
 
   load: () => Promise<void>;
+  /** The files' tags were read again (the tag mapping changed): shows them, keeping the selection. */
+  reread: () => Promise<void>;
   select: (selection: Selection) => void;
   /**
    * Applies an edit in Rust; the selection follows the edited item. With
@@ -171,6 +173,11 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     load: () =>
       enqueue(async () => {
         replace(await ipc.getMilonga());
+      }),
+
+    reread: () =>
+      enqueue(async () => {
+        set({ view: await ipc.getMilonga() });
       }),
 
     drop: (paths, target) => {

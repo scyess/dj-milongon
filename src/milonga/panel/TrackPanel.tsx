@@ -1,14 +1,25 @@
 import type { MilongaView } from "../../ipc/bindings/MilongaView";
+import type { TagField } from "../../ipc/bindings/TagField";
 import type { TrackOverrides } from "../../ipc/bindings/TrackOverrides";
 import type { TrackPos } from "../../ipc/bindings/TrackPos";
 import { PreviewButton } from "../../player/PreviewButton";
 import { usePlayerStore } from "../../player/playerStore";
+import { tagName } from "../../settings/tagFields";
 import { useMilongaStore } from "../milongaStore";
 import { countOverrides, textOverride, titleOverride, yearOverride } from "../overrides";
 import { OverrideField } from "./fields";
 import { useOverrideEditor } from "./useOverrideEditor";
 
 type TextKey = "orchestra" | "singer" | "genre";
+
+/**
+ * Which tag the file's value is read from (the first in the tag mapping's
+ * list with a value), for the ⓘ by a field's label. None when no tag has a
+ * value (a title then comes from the file's name).
+ */
+export function sourceInfo(source: TagField | null | undefined): string | undefined {
+  return source ? `From the ${tagName(source)} tag in the original file` : undefined;
+}
 
 /** A track: play or preview it, and edit its details (saved in the milonga, or written to the file). */
 export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
@@ -21,6 +32,10 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
     edit({ kind: "setTrackOverrides", at, overrides: next }),
   );
   const changes = countOverrides(overrides);
+  // A file that couldn't be read has no tags to tell about.
+  const sources = missing || tags.tagError ? null : tags.sources;
+  // About the file's value, so it stays while the DJ's edit hides it.
+  const info = (field: TextKey | "title" | "year") => sourceInfo(sources?.[field]);
   // Fields re-mount when the track or its values change, discarding stale drafts.
   const key = `${at.tanda}:${at.index}:${track.path}`;
 
@@ -32,6 +47,7 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
       original={tags[field] ?? ""}
       overridden={overrides[field] != null}
       origin="File"
+      info={info(field)}
       onCommit={(typed) =>
         setOverrides({ ...overrides, [field]: textOverride(typed, tags[field]) })
       }
@@ -67,6 +83,7 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
         original={tags.title}
         overridden={overrides.title != null}
         origin="File"
+        info={info("title")}
         onCommit={(typed) =>
           setOverrides({ ...overrides, title: titleOverride(typed, tags.title) })
         }
@@ -81,6 +98,7 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
         original={tags.year?.toString() ?? ""}
         overridden={overrides.year != null}
         origin="File"
+        info={info("year")}
         validate={(typed) =>
           yearOverride(typed, tags.year) === "invalid" ? "Enter a four-digit year." : null
         }

@@ -3,7 +3,9 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { initialCortinaFolderState, useCortinaFolderStore } from "./milonga/cortinaFolderStore";
 import { initialMilongaState, useMilongaStore } from "./milonga/milongaStore";
+import { initialTagMappingState, useTagMappingStore } from "./settings/tagMappingStore";
 import { fakeBackend, makeTanda, makeView } from "./test/milonga";
 import { displayHandlers } from "./test/display";
 import { playerHandlers } from "./test/player";
@@ -163,6 +165,49 @@ describe("App", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(within(details).getByRole("heading", { name: "A" })).toBeInTheDocument();
+  });
+
+  it("shows the selected track's tags in Settings, and the milonga as read again", async () => {
+    const user = userEvent.setup();
+    useTagMappingStore.setState(initialTagMappingState);
+    useCortinaFolderStore.setState({
+      ...initialCortinaFolderState,
+      folder: "/Cortinas",
+      listing: { folder: "/Cortinas", missing: false, error: null, tracks: [] },
+    });
+    let reread = false;
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(undefined, undefined, [
+        { field: { kind: "grouping" }, value: "Traditional" },
+      ]),
+      app_version: () => "0.0.0",
+      milonga_view: () =>
+        reread ? { ...saturday, tandas: [makeTanda(["A, read again"])] } : saturday,
+    });
+    render(<App />);
+    await user.click(await screen.findByText("A"));
+    await act(() => emit("open-settings"));
+    const tags = await screen.findByRole("table", { name: "Tags in “A”" });
+    expect(within(tags).getByText("Traditional")).toBeInTheDocument();
+
+    reread = true;
+    await user.click(
+      within(screen.getByRole("group", { name: "Singer" })).getByRole("button", {
+        name: "Remove Grouping from Singer",
+      }),
+    );
+    // Shown read again, with the selection still on the track.
+    const details = screen.getByRole("complementary", { name: "Details", hidden: true });
+    await waitFor(() =>
+      expect(
+        within(details).getByRole("heading", { name: "A, read again", hidden: true }),
+      ).toBeInTheDocument(),
+    );
+    expect(calls.filter((c) => c.cmd === "cortina_folder").map((c) => c.args)).toEqual([
+      { folder: "/Cortinas" },
+    ]);
   });
 
   it("lets the window close freely when nothing is unsaved", async () => {

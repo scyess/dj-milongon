@@ -13,15 +13,15 @@ pub mod tracks;
 
 use commands::AppState;
 use tauri::{Emitter, Manager};
-use tracks::tags::TagMapping;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Managed before the app starts, for `setup` and every command. Tauri
     // creates the windows, then runs `setup` at once on the main thread,
     // before a page can call anything (its calls arrive on that thread): so
-    // every command sees the saved settings (devices, volumes, preferences).
-    let (state, events) = AppState::new(TagMapping::default());
+    // every command sees the saved settings (devices, volumes, preferences,
+    // tag mapping).
+    let (state, events) = AppState::new();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
@@ -44,6 +44,9 @@ pub fn run() {
             commands::preferences_set,
             commands::cortina_folder,
             commands::cortina_folder_choose,
+            commands::tag_mapping,
+            commands::tag_mapping_set,
+            commands::track_tags,
             commands::milonga_new,
             commands::milonga_open,
             commands::milonga_save,
