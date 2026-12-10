@@ -48,7 +48,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. Rust coverage needs `rustup
   - Its look (background color, an image fitted inside it and how far it fades into that color, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display). The fonts are bundled, so they work offline.
 - **Preview:** a second audio output (headphones), independent of the main output.
 - **No library:** tracks are dragged from Finder (files or folders) straight onto the milonga. There is no separate track library or index.
-- **Track references:** absolute file paths. Missing files are flagged and can't be played. Repairing missing paths (searching a chosen folder) is planned for milestone 7.
+- **Track references:** absolute file paths. Missing files are flagged and can't be played. Repairing missing paths (searching a chosen folder) is planned for later (see "Later" in `docs/PLAN.md`).
 
 ## Architecture
 
