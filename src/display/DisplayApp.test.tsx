@@ -2,10 +2,11 @@ import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DisplayView } from "../ipc/bindings/DisplayView";
 import type { TandaInfo } from "../ipc/bindings/TandaInfo";
 import { LOOK } from "../test/display";
+import displayCapability from "../../src-tauri/capabilities/display.json";
 import { fakeBackend } from "../test/milonga";
 import { DisplayApp, SETTLE_MS } from "./DisplayApp";
 
@@ -41,8 +42,26 @@ const cortina: DisplayView = {
 
 type Handlers = Parameters<typeof fakeBackend>[0];
 
+/**
+ * The commands the display window may call: its capability allows only
+ * these (as `allow-<command>`), and Tauri refuses any other. Events aren't
+ * in `calls`: the fake backend handles them itself, so this wouldn't notice
+ * the page sending one (which `display.json` doesn't allow either).
+ */
+const ALLOWED = displayCapability.permissions
+  .filter((p) => p.startsWith("allow-"))
+  .map((p) => p.slice("allow-".length).replace(/-/g, "_"));
+
+/** The last test's calls, checked against `ALLOWED` after it. */
+let calls: ReturnType<typeof fakeBackend> = [];
+
+afterEach(() => {
+  expect(calls.map((c) => c.cmd).filter((cmd) => !ALLOWED.includes(cmd))).toEqual([]);
+  calls = [];
+});
+
 function setup(initial: DisplayView, handlers: Handlers = {}) {
-  const calls = fakeBackend({
+  calls = fakeBackend({
     display_view: () => initial,
     display_look: () => LOOK,
     display_is_fullscreen: () => true,

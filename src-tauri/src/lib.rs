@@ -74,7 +74,7 @@ pub fn run() {
             if let tauri::WindowEvent::Destroyed = event {
                 let app = window.app_handle();
                 if window.label() == commands::DISPLAY_WINDOW {
-                    let _ = app.emit_to("main", commands::DISPLAY_OPEN_EVENT, false);
+                    let _ = app.emit_to(commands::MAIN_WINDOW, commands::DISPLAY_OPEN_EVENT, false);
                 } else if let Some(display) = app.get_webview_window(commands::DISPLAY_WINDOW) {
                     // The main window closed: the display goes with it, so the app quits.
                     let _ = display.destroy();

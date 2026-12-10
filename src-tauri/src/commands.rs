@@ -45,8 +45,7 @@ pub const DISPLAY_LOOK_EVENT: &str = "display-look";
 #[cfg(target_os = "macos")]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
 /// The main window's label.
-#[cfg(target_os = "macos")]
-const MAIN_WINDOW: &str = "main";
+pub const MAIN_WINDOW: &str = "main";
 /// The display window's label (Tauri's name for a window).
 pub const DISPLAY_WINDOW: &str = "display";
 
@@ -407,9 +406,11 @@ fn close_display(app: &AppHandle) {
     }
 }
 
+/// Sends an event to the main window only: the display window needn't (and
+/// mustn't) hear about playback.
 fn emit<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: &T) {
     // Fails only if the window is gone, e.g. while the app quits.
-    let _ = app.emit(event, payload.clone());
+    let _ = app.emit_to(MAIN_WINDOW, event, payload.clone());
 }
 
 /// Receives the decks' events (position, started, finished) and keeps the
@@ -895,7 +896,7 @@ pub async fn display_open(
             if let Err(err) = saved {
                 eprintln!("could not save the display monitor: {err}");
             }
-            let _ = handle.emit(DISPLAY_OPEN_EVENT, true);
+            let _ = handle.emit_to(MAIN_WINDOW, DISPLAY_OPEN_EVENT, true);
         }
         display_setup_of(&handle, state)
     })

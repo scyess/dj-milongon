@@ -1,7 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "display",
-  "description": "Capability for the display window (app commands aren't restricted per window yet: see milestone 7)",
+  "description": "The display window (the dancers' screen): only listening for what to show, and the commands it uses (what it shows, going full screen). Not core:default, which would also let it replace the app menu or send events to the main window.",
   "windows": ["display"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:webview:allow-internal-toggle-devtools",
+    "allow-display-view",
+    "allow-display-look",
+    "allow-display-is-fullscreen",
+    "allow-display-fullscreen"
+  ]
 }
