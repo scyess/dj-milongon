@@ -1,0 +1,177 @@
+import { spawnSync } from "child_process";
+import { readFileSync } from "fs";
+import { describe, expect, it } from "vitest";
+import { atLeast, checks, report, versionParts } from "./setup-checks.mjs";
+
+/** A Mac with everything installed; `overrides` change it. */
+function mac(overrides = {}) {
+  const outputs = {
+    "xcode-select": "/Library/Developer/CommandLineTools",
+    rustup: "rustup 1.29.3 (edbc831ce 2026-11-02)",
+    "rustup component": "cargo\nllvm-tools-aarch64-apple-darwin\nrustc",
+    cargo: "cargo 1.100.1",
+    "cargo llvm-cov": "cargo-llvm-cov 0.6.0",
+    rustc: "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "rustc --print": "/Users/dj/.rustup/toolchains/1.100-aarch64-apple-darwin",
+    ffmpeg: "ffmpeg version 8.0",
+    vswhere: "C:\\BuildTools",
+    ...overrides.outputs,
+  };
+  return {
+    platform: "darwin",
+    arch: "arm64",
+    nodeVersion: "v26.13.1",
+    nodeNeeded: ">=26",
+    rustChannel: "1.100",
+    run: (command, args) => {
+      const sub = `${command} ${args[0]}`;
+      const out = sub in outputs ? outputs[sub] : outputs[command];
+      return out === undefined ? null : out;
+    },
+    exists: () => true,
+    ...overrides,
+  };
+}
+
+const named = (list, name) => list.find((check) => check.name === name);
+
+describe("versions", () => {
+  it("reads the numbers of a version", () => {
+    expect(versionParts("v26.13.1")).toEqual([26, 13, 1]);
+    expect(versionParts(">=26")).toEqual([26, 0, 0]);
+    expect(versionParts("rustc 1.100.1 (20ddd0171)")).toEqual([1, 100, 1]);
+    expect(versionParts("none")).toBeNull();
+  });
+
+  it("compares them", () => {
+    expect(atLeast([26, 13, 1], [26, 0, 0])).toBe(true);
+    expect(atLeast([1, 100, 0], [1, 100, 0])).toBe(true);
+    expect(atLeast([22, 12, 0], [26, 0, 0])).toBe(false);
+    expect(atLeast([1, 88, 0], [1, 100, 0])).toBe(false);
+  });
+});
+
+describe("npm run check-setup", () => {
+  it("finds a Mac with everything ready", () => {
+    const { text, ready } = report(checks(mac()));
+    expect(ready).toBe(true);
+    expect(text).not.toContain("✗");
+    expect(text).toContain("Ready. Run the app with `npm run tauri dev`");
+  });
+
+  it("says when Node is too old", () => {
+    const node = named(checks(mac({ nodeVersion: "v20.11.0" })), "Node.js");
+    expect(node.ok).toBe(false);
+    expect(node.fix).toContain("brew install node");
+  });
+
+  it("asks for rustup when Rust came from elsewhere, and for anything else missing", () => {
+    const list = checks(mac({ outputs: { rustup: undefined, "xcode-select": undefined } }));
+    expect(named(list, "rustup").detail).toBe("Rust is installed without rustup");
+    expect(named(list, "rustup").fix).toContain("brew uninstall rust");
+    expect(named(list, "Xcode Command Line Tools").fix).toContain("xcode-select --install");
+    // Rust's version can't be checked without rustup.
+    expect(named(list, "Rust")).toBeUndefined();
+
+    const none = checks(mac({ outputs: { rustup: undefined, cargo: undefined } }));
+    expect(named(none, "rustup").fix).toContain("https://rustup.rs");
+  });
+
+  it("recognises rustup installed but not on the PATH", () => {
+    const offPath = { rustupInHome: true, outputs: { rustup: undefined, cargo: undefined } };
+    const onMac = named(checks(mac(offPath)), "rustup");
+    expect(onMac.ok).toBe(false);
+    expect(onMac.detail).toBe("installed in ~/.cargo/bin, but not on your PATH");
+    expect(onMac.fix).toContain('. "$HOME/.cargo/env"');
+    const onWindows = named(checks(mac({ ...offPath, platform: "win32" })), "rustup");
+    expect(onWindows.fix).toBe(
+      "Open a new terminal (the installer added it to the PATH for new ones).",
+    );
+  });
+
+  it("says when the pinned Rust isn't there, or is older", () => {
+    expect(named(checks(mac({ outputs: { rustc: undefined } })), "Rust").ok).toBe(false);
+    const old = named(checks(mac({ outputs: { rustc: "rustc 1.88.0" } })), "Rust");
+    expect(old.ok).toBe(false);
+    expect(old.fix).toContain("rustup toolchain install 1.100");
+    const newer = named(checks(mac({ outputs: { rustc: "rustc 1.101.0" } })), "Rust");
+    expect(newer.ok).toBe(true);
+  });
+
+  it("says when another Rust (Homebrew's) comes first on the PATH", () => {
+    const brew = named(
+      checks(mac({ outputs: { "rustc --print": "/opt/homebrew/Cellar/rust/1.100.0" } })),
+      "Rust",
+    );
+    expect(brew.ok).toBe(false);
+    expect(brew.detail).toContain("another Rust comes first on your PATH");
+    expect(brew.fix).toContain("brew uninstall rust");
+    const windows = checks(
+      mac({
+        platform: "win32",
+        outputs: {
+          "rustc --print": "C:\\Users\\dj\\.rustup\\toolchains\\1.100-x86_64-pc-windows-msvc",
+        },
+      }),
+    );
+    expect(named(windows, "Rust").ok).toBe(true);
+  });
+
+  it("tells an Intel build of Node on an Apple Silicon Mac apart from an Intel Mac", () => {
+    const rosetta = named(checks(mac({ arch: "x64", appleSilicon: true })), "Apple Silicon Mac");
+    expect(rosetta.detail).toContain("this Node is the Intel build");
+    expect(rosetta.fix).toContain("Apple Silicon Node.js");
+    expect(rosetta.required).toBe(false);
+  });
+
+  it("asks for `npm install` before the packages are there", () => {
+    const { text, ready } = report(checks(mac({ exists: () => false })));
+    expect(ready).toBe(false);
+    expect(text).toContain("✗ npm packages");
+    expect(text).toContain("Run `npm install`");
+  });
+
+  it("only mentions the tools for developing, and an Intel Mac", () => {
+    const list = checks(
+      mac({ arch: "x64", outputs: { ffmpeg: undefined, "rustup component": "cargo" } }),
+    );
+    const { text, ready } = report(list);
+    expect(ready).toBe(true);
+    expect(text).toContain("– Apple Silicon Mac: x64");
+    expect(text).toContain("– ffmpeg (developing only)");
+    expect(text).toContain("– cargo-llvm-cov (developing only)");
+  });
+
+  it("checks Windows for the Visual Studio build tools", () => {
+    const ready = checks(mac({ platform: "win32", arch: "x64" }));
+    expect(named(ready, "Visual Studio C++ Build Tools").ok).toBe(true);
+    expect(named(ready, "Xcode Command Line Tools")).toBeUndefined();
+    const missing = checks(mac({ platform: "win32", outputs: { vswhere: undefined } }));
+    expect(named(missing, "Visual Studio C++ Build Tools").fix).toContain(
+      "Desktop development with C++",
+    );
+    expect(named(missing, "Node.js").fix).not.toContain("brew");
+  });
+
+  it("says plainly that Linux isn't supported", () => {
+    const { text, ready } = report(checks(mac({ platform: "linux" })));
+    expect(ready).toBe(false);
+    expect(text).toContain("Only macOS and Windows are supported");
+  });
+});
+
+describe("the check-setup command", () => {
+  it("runs and reports, whatever this machine has", () => {
+    const result = spawnSync(process.execPath, ["scripts/check-setup.mjs"], { encoding: "utf8" });
+    expect(result.stdout).toMatch(/^[✓✗] Node\.js: /m);
+    expect(result.stdout).toMatch(/^(Ready|Not ready)/m);
+  });
+
+  it("pins the same Rust in rust-toolchain.toml and Cargo.toml", () => {
+    const channel = /channel\s*=\s*"([^"]+)"/.exec(readFileSync("rust-toolchain.toml", "utf8"));
+    const minimum = /rust-version\s*=\s*"([^"]+)"/.exec(
+      readFileSync("src-tauri/Cargo.toml", "utf8"),
+    );
+    expect(minimum?.[1]).toBe(channel?.[1]);
+  });
+});

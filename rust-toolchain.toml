@@ -1,0 +1,6 @@
+# The Rust this project is built and tested with. In this folder, rustup
+# uses it (and installs it, with these components, the first time).
+[toolchain]
+channel = "1.100"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

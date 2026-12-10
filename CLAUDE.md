@@ -15,6 +15,7 @@ The owner is an experienced Java developer who is learning Rust and TypeScript. 
 
 | Task           | Command                                                                       |
 | -------------- | ----------------------------------------------------------------------------- |
+| Check setup    | `npm run check-setup` (prerequisites, with how to fix each)                   |
 | Run app (dev)  | `npm run tauri dev`                                                           |
 | Frontend tests | `npm test` (Vitest), `npm run test:watch`                                     |
 | Rust tests     | `npm run test:rust` (= `cargo test --manifest-path src-tauri/Cargo.toml`)     |
@@ -24,7 +25,7 @@ The owner is an experienced Java developer who is learning Rust and TypeScript. 
 | Typecheck      | `npx tsc --noEmit`                                                            |
 | Release build  | `npm run tauri build`                                                         |
 
-If `cargo` is not found, run `. "$HOME/.cargo/env"`. Rust coverage needs `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --locked`.
+If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned in `rust-toolchain.toml` (rustup installs it), Node's in `.nvmrc` and `engines` (npm refuses an older one: `.npmrc`). Rust coverage needs `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --locked`, run in the project folder (the component belongs to the pinned toolchain). Changing the pinned Rust makes rustup install it at the next cargo run: stop `npm run tauri dev` first, or two installs can collide.
 
 ## Domain glossary
 

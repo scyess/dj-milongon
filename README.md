@@ -6,9 +6,9 @@ DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
 - Play the milonga on your speakers while previewing tracks on headphones.
 - Show the current tanda (orchestra, singer, years, genre and style) on a second screen for the dancers.
 
-It runs on macOS first, with Windows support planned. Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
+It runs on macOS (Apple Silicon, macOS 27 or later); Windows support is in progress, and Linux isn't supported. Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
 
-> Status: early development, built milestone by milestone (see `CLAUDE.md`). Working so far: drag tracks from Finder into tandas, edit the milonga and its metadata, save and open milongas, play them (with headphone preview and cortina fade).
+> Status: early development, built milestone by milestone (see `docs/PLAN.md`). Working so far: drag tracks from Finder into tandas, edit the milonga and its metadata, save and open milongas, play them (with headphone preview and cortina fade), show the tanda on a second screen, and settings (cortina folder, default fade, tag mapping).
 
 ## Concepts
 
@@ -19,31 +19,78 @@ It runs on macOS first, with Windows support planned. Built with [Tauri 2](https
 | **Cortina** | A short interlude between tandas. It plays in full, or the DJ fades it early, followed by 1 second of silence.                                                                                                                           |
 | **Display** | A second window for a projector or TV showing the current tanda and its tracks                                                                                                                                                           |
 
-## Prerequisites (macOS)
+## Install it (if you were given an installer)
 
-- Xcode Command Line Tools: `xcode-select --install`
-- Rust (stable): <https://rustup.rs>
-- Node.js LTS: `brew install node`
+> Installers aren't published yet; this is how they'll work.
 
-## Development
+The installers aren't signed with a paid Apple or Microsoft certificate, so the first time you open the app, your computer warns you. That's expected.
+
+**macOS** (Apple Silicon, macOS 27 or later): open the `.dmg` and drag **DJ Milongón** to **Applications**. Open it once: macOS says "Apple could not verify…" and offers **Done** or **Move to Trash**. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about DJ Milongón, and click **Open Anyway** (soon after, within about an hour). Confirm, and enter your password or use Touch ID. After that it opens normally.
+
+**Windows**: run the installer. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. (On a PC with Smart App Control turned on, Windows blocks unsigned apps with no way to run them; it can only be turned off in Windows Security, for good.)
+
+## Run it from source
+
+You need a few tools. `npm run check-setup` (step 1 below) checks them all and tells you how to fix anything missing.
+
+|            | macOS                                                     | Windows                                                                                                                          |
+| ---------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| C compiler | Xcode Command Line Tools: `xcode-select --install`        | [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/), with "Desktop development with C++" |
+| Rust       | **rustup**, from <https://rustup.rs>                      | **rustup**, from <https://rustup.rs>                                                                                             |
+| Node.js    | 26 or later: `brew install node`, or <https://nodejs.org> | 26 or later, from <https://nodejs.org>                                                                                           |
+| Git        | comes with the Command Line Tools                         | <https://git-scm.com>                                                                                                            |
+
+Use **rustup**, not a Rust from Homebrew: the project pins its Rust version (`rust-toolchain.toml`), and rustup downloads that version (`npm run check-setup` does it, showing the progress). After installing rustup, open a new terminal so `cargo` is found. Leave a few GB of disk free: the first build writes about that much under `src-tauri/target/`.
+
+Then, in a terminal:
 
 ```sh
-npm install
-npm run tauri dev      # run the app with hot reload
+git clone https://github.com/scyess/dj-milongon.git
+cd dj-milongon
+npm run check-setup    # 1. checks your setup, fetches the pinned Rust, says what's missing
+npm install            # 2. the JavaScript packages
+npm run tauri dev      # 3. builds and opens the app
 ```
 
-## Tests and checks
+Run `npm run check-setup` again after fixing anything it lists. The first build takes a few minutes; later ones are quick. Always start the app this way, from the project folder: `cargo run` (in `src-tauri/`) opens an empty window, because the page is served by `npm run tauri dev`.
+
+## Develop it
 
 ```sh
 npm test               # frontend tests (Vitest)
 npm run test:rust      # Rust tests
 npm run lint           # ESLint
 npm run lint:rust      # Clippy
+npx tsc --noEmit       # type check
 npm run format         # Prettier
+npm run coverage       # frontend coverage
+npm run coverage:rust  # Rust coverage (needs cargo-llvm-cov, below)
 ```
 
-## Build
+Only for developing (`npm run check-setup` lists them as optional):
+
+- **cargo-llvm-cov**, for Rust coverage: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --locked`, in the project folder.
+- **ffmpeg**, only to make the test audio files again (`src-tauri/tests/fixtures/make-fixtures.sh`): `brew install ffmpeg`, or from <https://ffmpeg.org>.
+- **rust-src**, for code navigation into Rust's standard library in your editor (rust-analyzer): `rustup component add rust-src`, in the project folder.
+
+The project is developed with [Claude Code](https://claude.com/claude-code): `CLAUDE.md` describes the architecture and conventions, and `docs/PLAN.md` the plan and its decisions. Its hooks (`.claude/hooks/`) format each edited file and, before a commit, run the checks above (with coverage); they need nothing beyond the tools listed here.
+
+## Build an installer
 
 ```sh
-npm run tauri build    # produces a .app and .dmg under src-tauri/target/release/bundle/
+npm run tauri build    # under src-tauri/target/release/bundle/: a .app and a .dmg on macOS,
+                       # an .msi and a setup .exe on Windows
 ```
+
+## Troubleshooting
+
+- **`cargo: command not found`** (or `rustup`): open a new terminal after installing rustup. If that doesn't help: on macOS, add `. "$HOME/.cargo/env"` to `~/.zshrc`; on Windows, add `%USERPROFILE%\.cargo\bin` to your `PATH`.
+- **`npm doctor` says to use a newer Node or npm**: that's npm's own health check (note: no `run`), which compares with the newest releases. This project's check is `npm run check-setup`; any Node from 26 on is fine.
+- **`npm install` fails with "Unsupported engine"**: your Node is older than 26. Install Node 26 or later (see above), then run `npm install` again.
+- **Rust errors about the edition, `let` chains, or "requires rustc 1.100"**: the Rust in use isn't rustup's. Run `npm run check-setup`; if it says "Rust is installed without rustup", remove the other Rust (e.g. `brew uninstall rust`) and install rustup.
+- **`xcrun: error: invalid active developer path`**: the Xcode Command Line Tools are missing: `xcode-select --install`.
+- **The build stops saying you must agree to the Xcode license**: run `sudo xcodebuild -license accept`.
+- **"toolchain '1.100' is not installed"**: run `npm run check-setup` (it installs it), or `rustup toolchain install 1.100`.
+- **npm warns that it skipped `fsevents`'s install script**: harmless; nothing to do.
+- **An empty window, or "could not connect to localhost:1420"**: start the app with `npm run tauri dev` from the project folder, not with `cargo run`. If port 1420 is taken by another program, close it.
+- **Linux**: not supported. It would need the WebKitGTK and ALSA development libraries, and hasn't been tried.

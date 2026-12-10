@@ -8,15 +8,16 @@ export default mergeConfig(
       environment: "jsdom",
       globals: true,
       setupFiles: ["./src/test/setup.ts"],
-      include: ["src/**/*.test.{ts,tsx}"],
+      include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"],
       // `npm run coverage`. The build fails below these numbers.
       coverage: {
         provider: "v8",
-        include: ["src/**/*.{ts,tsx}"],
+        include: ["src/**/*.{ts,tsx}", "scripts/**/*.mjs"],
         exclude: [
           "src/ipc/bindings/**",
           "src/test/**",
           "src/**/*.test.{ts,tsx}",
+          "scripts/**/*.test.mjs",
           "src/main.tsx",
           "src/display/main.tsx",
         ],

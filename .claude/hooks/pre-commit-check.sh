@@ -5,7 +5,13 @@
 # commit and shows the errors to Claude.
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
-cmd=$(jq -r '.tool_input.command // empty')
+input=$(cat)
+if command -v node >/dev/null 2>&1; then
+  cmd=$(printf '%s' "$input" | node "$CLAUDE_PROJECT_DIR/.claude/hooks/tool-input.mjs" command)
+else
+  # Without Node, look at the whole call: never let a commit through unchecked.
+  cmd=$input
+fi
 case "$cmd" in
   *"git commit"*) ;;
   *) exit 0 ;;
