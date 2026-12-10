@@ -3,12 +3,17 @@ import type { TandaOverrides } from "../../ipc/bindings/TandaOverrides";
 import { usePlayerStore } from "../../player/playerStore";
 import { useMilongaStore } from "../milongaStore";
 import { textOverride } from "../overrides";
-import { OverrideField, StyleField } from "./fields";
+import { StyleField, TextField } from "./fields";
 import { useOverrideEditor } from "./useOverrideEditor";
 
 type TandaKey = "orchestra" | "singer" | "years" | "genre";
 
-/** A tanda: play it, and edit its header (derived from its tracks unless overridden). */
+/**
+ * A tanda: play it, and edit its header. The header comes from its tracks
+ * until the DJ changes a field; that's saved in the milonga only (never in
+ * the tracks' files), so unlike a track's fields there's nothing to mark,
+ * and no going back: the DJ just types what the header should say.
+ */
 export function TandaPanel({ view, index }: { view: MilongaView; index: number }) {
   const { edit, removeSelected } = useMilongaStore.getState();
   const { playFrom } = usePlayerStore.getState();
@@ -19,17 +24,14 @@ export function TandaPanel({ view, index }: { view: MilongaView; index: number }
   );
 
   const field = (name: TandaKey, label: string) => (
-    <OverrideField
+    <TextField
       key={`tanda:${index}:${name}:${info[name]}`}
       label={label}
       shown={info[name] ?? ""}
-      original={derived[name] ?? ""}
-      overridden={overrides[name] != null}
-      origin="From tracks"
+      // The tracks' value again is no override: the header follows them.
       onCommit={(typed) =>
         setOverrides({ ...overrides, [name]: textOverride(typed, derived[name]) })
       }
-      onReset={() => setOverrides({ ...overrides, [name]: null })}
     />
   );
 
@@ -56,7 +58,6 @@ export function TandaPanel({ view, index }: { view: MilongaView; index: number }
       <StyleField
         key={`tanda:${index}:style:${info.style}`}
         value={info.style ?? ""}
-        standard={derived.style ?? ""}
         onChange={(style) =>
           setOverrides({ ...overrides, style: style === derived.style ? null : style })
         }

@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 // The input fields the panels are built from.
 
@@ -7,23 +7,20 @@ const STYLES = ["Traditional", "Nuevo", "Alternative"];
 
 /**
  * A tanda's style: a choice, not read from tags. The default is Traditional;
- * "None" (an empty override) shows no style at all, here or on the display.
+ * "None" (an empty value) shows no style at all, here or on the display.
  */
 export function StyleField({
   value,
-  standard,
   onChange,
 }: {
   value: string;
-  /** The style when the DJ hasn't chosen one (from Rust: Traditional). */
-  standard: string;
   /** `""` for None. */
   onChange: (style: string) => void;
 }) {
   // Keep an unusual value (e.g. from an older file) selectable rather than lose it.
   const options = STYLES.includes(value) || value === "" ? STYLES : [...STYLES, value];
   return (
-    <div className={`panel-field${value !== standard ? " overridden" : ""}`}>
+    <div className="panel-field">
       <label htmlFor="field-style">Style</label>
       <select id="field-style" value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((style) => (
@@ -37,38 +34,40 @@ export function StyleField({
   );
 }
 
-type FieldProps = {
+type TextFieldProps = {
   label: string;
   /** The value the DJ sees now. */
   shown: string;
-  /** The value without the override: from the file, or derived. */
-  original: string;
-  overridden: boolean;
-  /** Where `original` comes from, e.g. "File". */
-  origin: string;
-  /** More about where `original` comes from (which tag), in a tooltip on an ⓘ by the label. */
+  /** More about where the value comes from (which tag), in a tooltip on an ⓘ by the label. */
   info?: string;
   onCommit: (typed: string) => void;
-  onReset: () => void;
   /** An error message for invalid input, or null. */
   validate?: (typed: string) => string | null;
+  /** Shown while the field is empty. */
+  placeholder?: string;
+  /** Added to the field's classes. */
+  className?: string;
+  /** After the input, on its row. */
+  after?: ReactNode;
+  /** Under the input, unless there's an error to show. */
+  below?: ReactNode;
 };
 
 /**
- * One editable field. Changes are committed on Enter or when leaving the
- * field; Escape puts the value back.
+ * One editable text field. Changes are committed on Enter or when leaving
+ * the field; Escape puts the value back.
  */
-export function OverrideField({
+export function TextField({
   label,
   shown,
-  original,
-  overridden,
-  origin,
   info,
   onCommit,
-  onReset,
   validate,
-}: FieldProps) {
+  placeholder = "(none)",
+  className,
+  after,
+  below,
+}: TextFieldProps) {
   const [draft, setDraft] = useState(shown);
   // Set when Escape is pressed, so the blur that follows doesn't commit.
   // A ref is a mutable box that survives re-renders without causing one.
@@ -93,7 +92,7 @@ export function OverrideField({
   };
 
   return (
-    <div className={`panel-field${overridden ? " overridden" : ""}`}>
+    <div className={className ? `panel-field ${className}` : "panel-field"}>
       <div className="panel-field-head">
         <label htmlFor={id}>{label}</label>
         {info && (
@@ -114,13 +113,49 @@ export function OverrideField({
           id={id}
           aria-describedby={info ? `${id}-info` : undefined}
           value={draft}
-          placeholder={overridden ? "(hidden)" : "(none)"}
+          placeholder={placeholder}
           aria-invalid={error ? true : undefined}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={onKeyDown}
         />
-        {overridden && (
+        {after}
+      </div>
+      {error ? <p className="panel-error">{error}</p> : below}
+    </div>
+  );
+}
+
+type OverrideFieldProps = Omit<TextFieldProps, "placeholder" | "className" | "after" | "below"> & {
+  /** The value without the DJ's edit: from the file. */
+  original: string;
+  overridden: boolean;
+  /** Where `original` comes from, e.g. "File". */
+  origin: string;
+  onReset: () => void;
+};
+
+/**
+ * A track's field, whose edits can be written to its audio file (outside
+ * the app): an edited one is marked, says what the file has, and has ↺ to
+ * go back to it. (A tanda's fields are the milonga's own: plain `TextField`s.)
+ */
+export function OverrideField({
+  original,
+  overridden,
+  origin,
+  onReset,
+  label,
+  ...field
+}: OverrideFieldProps) {
+  return (
+    <TextField
+      {...field}
+      label={label}
+      placeholder={overridden ? "(hidden)" : "(none)"}
+      className={overridden ? "overridden" : undefined}
+      after={
+        overridden && (
           <button
             type="button"
             className="reset"
@@ -130,14 +165,15 @@ export function OverrideField({
           >
             ↺
           </button>
-        )}
-      </div>
-      {error && <p className="panel-error">{error}</p>}
-      {overridden && !error && (
-        <p className="panel-origin">
-          {origin}: {original || "(none)"}
-        </p>
-      )}
-    </div>
+        )
+      }
+      below={
+        overridden && (
+          <p className="panel-origin">
+            {origin}: {original || "(none)"}
+          </p>
+        )
+      }
+    />
   );
 }

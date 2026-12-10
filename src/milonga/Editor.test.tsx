@@ -213,6 +213,42 @@ describe("the side panel", () => {
   });
 });
 
+describe("an edited tanda field", () => {
+  beforeEach(() => useMilongaStore.setState(initialMilongaState));
+
+  it("isn't marked and has no way back: it's the milonga's own", async () => {
+    const view = milonga();
+    const tanda = view.tandas[0];
+    tanda.info = { ...tanda.info, years: "1940s", style: "Nuevo" };
+    tanda.overrides = { years: "1940s", style: "Nuevo" };
+    const { user } = await setup(view);
+    await user.click(screen.getByRole("heading", { name: "Tanda 1" }));
+    const details = within(panel());
+    expect(details.getByLabelText("Years")).toHaveValue("1940s");
+    expect(details.queryByRole("button", { name: /Reset/ })).not.toBeInTheDocument();
+    expect(details.queryByText(/From tracks/)).not.toBeInTheDocument();
+    expect(panel().querySelector(".overridden")).toBeNull();
+  });
+
+  it("follows the tracks again once their value is typed back", async () => {
+    const view = milonga();
+    const tanda = view.tandas[0];
+    tanda.info = { ...tanda.info, years: "1940s" };
+    tanda.overrides = { years: "1940s" };
+    const { user, calls } = await setup(view);
+    await user.click(screen.getByRole("heading", { name: "Tanda 1" }));
+    const years = within(panel()).getByLabelText("Years");
+    await user.clear(years);
+    await user.type(years, "1944{Enter}");
+    await waitFor(() => expect(edits(calls)).toHaveLength(1));
+    expect(edits(calls)[0]).toEqual({
+      kind: "setTandaOverrides",
+      index: 0,
+      overrides: { years: null },
+    });
+  });
+});
+
 describe("year and style", () => {
   beforeEach(() => useMilongaStore.setState(initialMilongaState));
 
@@ -235,6 +271,16 @@ describe("year and style", () => {
       ).toBeEnabled(),
     );
     expect(within(panel()).getByText("File: 1944")).toBeInTheDocument();
+    // Marked as edited, with ↺, and shown as hidden rather than missing.
+    const year = within(panel()).getByLabelText("Year");
+    expect(year).toHaveAttribute("placeholder", "(hidden)");
+    expect(year.closest(".panel-field")).toHaveClass("overridden");
+    expect(within(panel()).getByRole("button", { name: "Reset Year" })).toBeInTheDocument();
+
+    // A wrong year in its place: the error replaces the note on the file's.
+    await user.type(year, "46");
+    expect(within(panel()).getByText("Enter a four-digit year.")).toBeInTheDocument();
+    expect(within(panel()).queryByText("File: 1944")).not.toBeInTheDocument();
   });
 
   it("has no style on tracks", async () => {

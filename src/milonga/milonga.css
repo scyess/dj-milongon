@@ -437,8 +437,7 @@
   font-size: 12px;
 }
 
-/* An edited value (the shared field styles are in src/shared/fields.css). */
-.panel-field.overridden select,
+/* A track's edited value (the shared field styles are in src/shared/fields.css). */
 .panel-field.overridden input {
   border-color: var(--accent);
 }
