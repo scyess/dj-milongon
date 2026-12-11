@@ -95,5 +95,5 @@ export function publishAction(taggedCommit, commit) {
 
 /** The download page's text: each system's installer is added as it's built. */
 export function releaseNotes(version, commit) {
-  return `Installers for version ${version} (commit ${commit.slice(0, 7)}): each system's is added as it's built. They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see "Install it" in the README.`;
+  return `Installers for version ${version} (commit ${commit.slice(0, 7)}). If yours isn't here yet, it's still to come. They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see "Install it" in the README.`;
 }

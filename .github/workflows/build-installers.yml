@@ -123,6 +123,12 @@ jobs:
   publish:
     name: Publish the download page
     needs: [version, build]
+    # Publishes whatever was built, even if one system's build failed (e.g.
+    # GitHub had no Apple Silicon machine free): publishing only adds to the
+    # version's page, so re-running the failed build later ("Re-run failed
+    # jobs", which runs this job again) adds the missing installer. Not if
+    # the run was cancelled, or the version couldn't be read.
+    if: ${{ !cancelled() && needs.version.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Creating a download page (a GitHub Release, and its tag) needs this.
@@ -138,6 +144,30 @@ jobs:
           merge-multiple: true
           path: out
 
+      # Which were built: none at all is a failure; one is published, and the
+      # run's summary says which is missing.
+      - name: Check what was built
+        run: |
+          mkdir -p out publish
+          ls -l out
+          # Only the expected installers are published (never a stray file).
+          found=0
+          for kind in mac-27-apple-silicon.dmg windows-11-setup.exe; do
+            file="DJ-Milongon-$VERSION-$kind"
+            if [ -f "out/$file" ]; then
+              mv "out/$file" publish/
+              found=$((found + 1))
+              echo "- ✓ $file" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::Not built this time: $file. Re-run the failed job to add it to the page."
+              echo "- ✗ $file: not built; re-run the failed job to add it" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "::error::No installer was built: nothing to publish."
+            exit 1
+          fi
+
       # The page for this version: made at this commit, or its files replaced
       # if it was made from this same commit. A version is never moved to
       # another commit.
@@ -146,7 +176,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          ls -l out
+          ls -l publish
           # The tag first, page or not: GitHub would put a new page on an
           # existing tag, wherever it points. (The same rule as
           # scripts/installer-plan.mjs's publishAction.)
@@ -156,10 +186,10 @@ jobs:
             exit 1
           fi
           if gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release upload "v$VERSION" out/* --clobber
+            gh release upload "v$VERSION" publish/* --clobber
           else
-            gh release create "v$VERSION" out/* \
+            gh release create "v$VERSION" publish/* \
               --target "$GITHUB_SHA" \
               --title "DJ Milongón $VERSION" \
-              --notes "Installers for version $VERSION (commit ${GITHUB_SHA::7}): each system's is added as it's built. They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see \"Install it\" in the README."
+              --notes "Installers for version $VERSION (commit ${GITHUB_SHA::7}). If yours isn't here yet, it's still to come. They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see \"Install it\" in the README."
           fi
