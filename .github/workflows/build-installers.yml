@@ -1,0 +1,162 @@
+# Builds the installers for the current version, only when the owner asks:
+# Actions tab → "Build installers" → Run workflow (or `npm run installers`).
+# Commits never start it. Run it once the commit's "Build" checks have
+# passed: this workflow doesn't run the tests.
+#
+# It builds the Mac .dmg (Apple Silicon) and the Windows installer from the
+# latest commit on main, then puts them on a download page named after the
+# version (a GitHub Release, tagged v<version>), e.g.
+#   DJ-Milongon-1.3.64-mac-27-apple-silicon.dmg
+#   DJ-Milongon-1.3.64-windows-11-setup.exe
+# Anyone can download them without logging in. Building a version again
+# from the same commit replaces that page's files; from another commit
+# (which shouldn't happen: every commit bumps the version) it refuses.
+
+name: Build installers
+
+on:
+  workflow_dispatch:
+
+# Read-only, except the last job (publish), which writes the download page.
+# The jobs that install packages and build never hold write permission.
+permissions:
+  contents: read
+
+# One build at a time: a second request waits for the first (and a third
+# replaces the waiting second).
+concurrency:
+  group: installers
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Read the version
+    # Only main is published: "Run workflow" offers any branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: read
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json's version, '$version', isn't x.y.z."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            bundle: dmg
+            built: src-tauri/target/release/bundle/dmg/*.dmg
+            file: mac-27-apple-silicon.dmg
+          - name: Windows
+            os: windows-latest
+            bundle: nsis
+            built: src-tauri/target/release/bundle/nsis/*-setup.exe
+            file: windows-11-setup.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js (the version in .nvmrc)
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install the JavaScript packages
+        run: npm ci
+
+      - name: Check the setup (and install the pinned Rust)
+        run: npm run check-setup
+
+      # Reuses the "Build" workflow's Rust build, but never saves one: it
+      # would share that workflow's cache key, and a release-only build saved
+      # there would leave the Build workflow without its test build.
+      # (Pinned to a commit, v2.9.3: it runs where the installer is made.)
+      - name: Reuse the last Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: src-tauri
+          save-if: false
+
+      # `npx tauri` rather than `npm run tauri --`: on Windows, PowerShell's npm
+      # can drop the `--`, and the flag with it.
+      - name: Build the installer
+        run: npx tauri build --bundles ${{ matrix.bundle }}
+
+      # A plain file name, with the version and system (the product name's
+      # accent and space make awkward download names).
+      - name: Name it
+        shell: bash
+        run: |
+          mkdir out
+          cp ${{ matrix.built }} "out/DJ-Milongon-$VERSION-${{ matrix.file }}"
+          ls -l out
+
+      - name: Keep it for the download page
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.bundle }}
+          path: out/
+          retention-days: 1
+
+  publish:
+    name: Publish the download page
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Creating a download page (a GitHub Release, and its tag) needs this.
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Get the installers
+        uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: out
+
+      # The page for this version: made at this commit, or its files replaced
+      # if it was made from this same commit. A version is never moved to
+      # another commit.
+      - name: Create or update the page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l out
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            tagged=$(gh api "repos/$GH_REPO/commits/v$VERSION" --jq .sha)
+            if [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::v$VERSION was published from ${tagged::7}, not ${GITHUB_SHA::7}. Bump the version (every commit should), or delete that page first: gh release delete v$VERSION --cleanup-tag --yes"
+              exit 1
+            fi
+            gh release upload "v$VERSION" out/* --clobber
+          else
+            gh release create "v$VERSION" out/* \
+              --target "$GITHUB_SHA" \
+              --title "DJ Milongón $VERSION" \
+              --notes "Installers for version $VERSION (commit ${GITHUB_SHA::7}). They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see \"Install it\" in the README."
+          fi

@@ -14,6 +14,7 @@ function mac(overrides = {}) {
     rustc: "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "rustc --print": "/Users/dj/.rustup/toolchains/1.100-aarch64-apple-darwin",
     ffmpeg: "ffmpeg version 8.0",
+    gh: "gh version 2.80.0",
     vswhere: "C:\\BuildTools",
     ...overrides.outputs,
   };
@@ -139,6 +140,9 @@ describe("npm run check-setup", () => {
     expect(ready).toBe(true);
     expect(text).toContain("– Apple Silicon Mac: x64");
     expect(text).toContain("– ffmpeg (developing only)");
+    const noGh = report(checks(mac({ outputs: { gh: undefined } })));
+    expect(noGh.ready).toBe(true);
+    expect(noGh.text).toContain("– GitHub CLI (developing only)");
     expect(text).toContain("– cargo-llvm-cov (developing only)");
   });
 

@@ -175,6 +175,15 @@ export function checks(facts) {
     "In the project folder: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --locked`",
   );
   add(
+    "GitHub CLI (developing only)",
+    facts.run("gh", ["--version"]) !== null,
+    false,
+    "only to start the installer build from the terminal (`npm run installers`)",
+    facts.platform === "darwin"
+      ? "`brew install gh`, then `gh auth login`"
+      : "Install it from https://cli.github.com, then `gh auth login`",
+  );
+  add(
     "ffmpeg (developing only)",
     facts.run("ffmpeg", ["-version"]) !== null,
     false,

@@ -23,8 +23,6 @@ It runs on macOS (Apple Silicon, macOS 27 or later); Windows support is in progr
 
 ## Install it (if you were given an installer)
 
-> Installers aren't published yet; this is how they'll work.
-
 The installers aren't signed with a paid Apple or Microsoft certificate, so the first time you open the app, your computer warns you. That's expected.
 
 **macOS** (Apple Silicon, macOS 27 or later): open the `.dmg` and drag **DJ Milongón** to **Applications**. Open it once: macOS says "Apple could not verify…" and offers **Done** or **Move to Trash**. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about DJ Milongón, and click **Open Anyway** (soon after, within about an hour). Confirm, and enter your password or use Touch ID. After that it opens normally.
@@ -91,12 +89,18 @@ Only for developing (`npm run check-setup` lists them as optional):
 
 The project is developed with [Claude Code](https://claude.com/claude-code): `CLAUDE.md` describes the architecture and conventions, and `docs/PLAN.md` the plan and its decisions. Its hooks (`.claude/hooks/`) format each edited file and, before a commit, run the checks above (with coverage); they need nothing beyond the tools listed here.
 
-## Build an installer
+## Build the installers
+
+The installers for the current version are built on GitHub, only when asked: on the repository's **Actions** tab, choose **Build installers**, then **Run workflow** (or run `npm run installers`, which needs the [GitHub command line](https://cli.github.com), logged in with `gh auth login`). It builds `main` as it is on GitHub, so push first, and wait for that commit's **Build** checks to pass: this doesn't run the tests. About 15 minutes later, the **Releases** page has a page for that version with `DJ-Milongon-<version>-mac-27-apple-silicon.dmg` and `DJ-Milongon-<version>-windows-11-setup.exe`, which anyone can download. Building a version again (from the same commit) replaces its files.
+
+To build one on your own machine instead:
 
 ```sh
 npm run tauri build    # under src-tauri/target/release/bundle/: a .app and a .dmg on macOS,
                        # an .msi and a setup .exe on Windows
 ```
+
+On macOS, making the `.dmg` asks to control Finder (to arrange its window); without that permission it fails. `CI=true npm run tauri build` skips that step.
 
 ## Troubleshooting
 
