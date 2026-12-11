@@ -180,7 +180,18 @@ jobs:
           # The tag first, page or not: GitHub would put a new page on an
           # existing tag, wherever it points. (The same rule as
           # scripts/installer-plan.mjs's publishAction.)
-          tagged=$(gh api "repos/$GH_REPO/commits/v$VERSION" --jq .sha 2>/dev/null || true)
+          # On an error, gh prints GitHub's message (not a commit): only its
+          # exit status tells. "No such tag" is a 404 or 422; anything else
+          # (GitHub unreachable...) stops here.
+          if tagged=$(gh api "repos/$GH_REPO/commits/v$VERSION" --jq .sha 2>gh-error.txt); then
+            :
+          elif grep -qE "HTTP (404|422)" gh-error.txt; then
+            tagged=""
+          else
+            cat gh-error.txt
+            echo "::error::Couldn't ask GitHub about v$VERSION."
+            exit 1
+          fi
           if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
             echo "::error::v$VERSION is tagged at ${tagged::7}, not ${GITHUB_SHA::7}. Bump the version (every commit should), or delete that page and tag first: gh release delete v$VERSION --cleanup-tag --yes"
             exit 1

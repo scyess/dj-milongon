@@ -212,7 +212,12 @@ if (publish) {
     stop("This commit isn't on GitHub's main: push it there first.");
   }
   const tag = `v${version}`;
+  // On an error, gh prints GitHub's message, not a commit: only its exit
+  // status tells. "No such tag" is a 404 or 422; anything else stops here.
   const tagged = gh(["api", `repos/${repo}/commits/${tag}`, "--jq", ".sha"]);
+  if (tagged.status !== 0 && !/HTTP (404|422)/.test(tagged.stderr || "")) {
+    stop(`Couldn't ask GitHub about ${tag}: ${(tagged.stderr || "").trim()}`);
+  }
   const action = publishAction(tagged.status === 0 ? tagged.stdout.trim() : null, commit);
   if (action === "refuse") {
     stop(
