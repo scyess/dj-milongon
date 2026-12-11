@@ -1,0 +1,18 @@
+# Text files are checked out with LF line endings everywhere, Windows too:
+# the tools (Rust, Prettier, the tests that read source files) expect LF, and
+# a Windows checkout would otherwise turn them into CRLF.
+* text=auto eol=lf
+
+# Never touched as text.
+*.mp3 binary
+*.m4a binary
+*.aac binary
+*.flac binary
+*.ogg binary
+*.wav binary
+*.aiff binary
+*.png binary
+*.icns binary
+*.ico binary
+*.woff binary
+*.woff2 binary

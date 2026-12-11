@@ -175,7 +175,9 @@ mod tests {
             image: Some(path.to_owned()),
             ..look.clone()
         };
-        assert!(image("/Users/dj/Pictures/Salon.JPG").checked().is_ok());
+        // An absolute path on this system (Windows' have a drive letter).
+        let salon = std::env::temp_dir().join("Salon.JPG");
+        assert!(image(&salon.to_string_lossy()).checked().is_ok());
         for bad in [
             "/Users/dj/.ssh/id_rsa",
             "Pictures/salon.jpg",

@@ -1,7 +1,7 @@
 import { spawnSync } from "child_process";
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { atLeast, checks, report, versionParts } from "./setup-checks.mjs";
+import { atLeast, checks, probeEnv, report, versionParts } from "./setup-checks.mjs";
 
 /** A Mac with everything installed; `overrides` change it. */
 function mac(overrides = {}) {
@@ -161,7 +161,13 @@ describe("npm run check-setup", () => {
 });
 
 describe("the check-setup command", () => {
-  it("runs and reports, whatever this machine has", () => {
+  it("never lets rustup install anything while checking", () => {
+    const env = probeEnv({ PATH: "/bin", RUSTUP_AUTO_INSTALL: "1" });
+    expect(env).toEqual({ PATH: "/bin", RUSTUP_AUTO_INSTALL: "0" });
+  });
+
+  // Starts a dozen programs: slow on Windows machines, so a longer time limit.
+  it("runs and reports, whatever this machine has", { timeout: 30000 }, () => {
     const result = spawnSync(process.execPath, ["scripts/check-setup.mjs"], { encoding: "utf8" });
     expect(result.stdout).toMatch(/^[✓✗] Node\.js: /m);
     expect(result.stdout).toMatch(/^(Ready|Not ready)/m);

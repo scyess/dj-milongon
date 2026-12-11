@@ -1,0 +1,108 @@
+# Builds and tests DJ Milongón on fresh macOS and Windows machines, following
+# the README's "Run it from source" steps. If this passes, the README works
+# on a machine with nothing set up beyond what GitHub's machines come with.
+#
+# Runs on every push to main, on pull requests, and by hand (Actions tab →
+# Build → Run workflow). The repo is public, so it costs nothing.
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Only read the code: this workflow publishes nothing.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels a run still going.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      # One system failing doesn't stop the other: both results are useful.
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+          - name: Windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    # A hung run stops after an hour, not GitHub's default six.
+    timeout-minutes: 60
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          # Nothing here pushes, so the packages npm installs don't get the token.
+          persist-credentials: false
+
+      - name: Install Node.js (the version in .nvmrc)
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install the JavaScript packages
+        run: npm ci
+
+      # GitHub's machines come with rustup. As in the README, the setup check
+      # installs the pinned Rust (rust-toolchain.toml) and checks the rest.
+      - name: Check the setup (and install the pinned Rust)
+        run: npm run check-setup
+
+      # Keeps Rust's build output between runs, so later runs are faster.
+      - name: Reuse the last Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          # Saved even from a failed run, so the next one doesn't rebuild everything.
+          cache-on-failure: true
+
+      # From here, each step runs even if one before it failed (unless the
+      # run was cancelled), so one run reports on all of them.
+
+      - name: Lint (ESLint)
+        if: ${{ !cancelled() }}
+        run: npm run lint
+
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: npx tsc --noEmit
+
+      - name: Frontend tests
+        if: ${{ !cancelled() }}
+        run: npm test
+
+      - name: Lint (Clippy)
+        if: ${{ !cancelled() }}
+        run: npm run lint:rust
+
+      - name: Rust tests
+        if: ${{ !cancelled() }}
+        run: npm run test:rust
+
+      # The Rust tests write the TypeScript bindings; they must match what's
+      # committed, new files included. (macOS only: the files are the same.)
+      - name: The committed TypeScript bindings are up to date
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          changed=$(git status --porcelain -- src/ipc/bindings)
+          if [ -n "$changed" ]; then
+            echo "These bindings differ from what's committed (commit them):"
+            echo "$changed"
+            exit 1
+          fi
+
+      # The whole app, as a release build (installers come later).
+      - name: Build the app
+        if: ${{ !cancelled() }}
+        run: npm run tauri build -- --no-bundle

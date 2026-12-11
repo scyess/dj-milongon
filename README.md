@@ -1,5 +1,7 @@
 # DJ Milongón
 
+[![Build](https://github.com/scyess/dj-milongon/actions/workflows/build.yml/badge.svg)](https://github.com/scyess/dj-milongon/actions/workflows/build.yml)
+
 DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
 
 - Organize your music into **tandas**, with **cortinas** between them.

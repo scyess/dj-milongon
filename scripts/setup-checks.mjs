@@ -207,6 +207,16 @@ export function report(list) {
   return { text: lines.join("\n"), ready };
 }
 
+/**
+ * The environment for the checks' commands: rustup told not to install the
+ * pinned Rust by itself. Otherwise even `rustup --version`, in this folder,
+ * would start downloading it, silently and against the checks' time limit;
+ * `installPinnedRust` does it instead, showing the progress.
+ */
+export function probeEnv(env) {
+  return Object.assign({}, env, { RUSTUP_AUTO_INSTALL: "0" });
+}
+
 /** Runs a command; its trimmed output, or null if it failed, isn't installed, or hangs. */
 export function run(command, args) {
   let program = command;
@@ -214,7 +224,12 @@ export function run(command, args) {
     const base = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
     program = join(base, "Microsoft Visual Studio", "Installer", "vswhere.exe");
   }
-  const result = spawnSync(program, args, { cwd: ROOT, encoding: "utf8", timeout: 60000 });
+  const result = spawnSync(program, args, {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: probeEnv(process.env),
+    timeout: 60000,
+  });
   if (result.error || result.status !== 0) return null;
   const output = (result.stdout || "").trim();
   // vswhere succeeds with no output when nothing matches.
@@ -232,14 +247,13 @@ function installPinnedRust(channel) {
   console.log(
     `Installing Rust ${channel}, which this project uses (a few minutes, the first time)…`,
   );
-  spawnSync(
-    "rustup",
-    ["toolchain", "install", channel, "--component", "clippy", "--component", "rustfmt"],
-    {
-      cwd: ROOT,
-      stdio: "inherit",
-    },
-  );
+  // As rust-toolchain.toml says: the minimal profile (no docs: many small
+  // files, slow to unpack on Windows), plus clippy and rustfmt.
+  const args = ["toolchain", "install", channel, "--profile", "minimal"];
+  spawnSync("rustup", args.concat(["--component", "clippy", "--component", "rustfmt"]), {
+    cwd: ROOT,
+    stdio: "inherit",
+  });
   console.log("");
 }
 

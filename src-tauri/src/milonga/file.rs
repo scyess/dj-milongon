@@ -532,14 +532,19 @@ items:
             "the default look isn't written: {text}"
         );
 
+        // An absolute path on this system (Windows' have a drive letter).
+        let salon = std::env::temp_dir().join("salon.jpg");
         milonga.set_display(DisplayLook {
-            image: Some("/Pictures/salon.jpg".into()),
+            image: Some(salon.to_string_lossy().into_owned()),
             image_fade: 40,
             font: "Cinzel".into(),
             ..DisplayLook::default()
         });
         let text = to_text(&milonga).unwrap();
-        assert!(text.contains("image: /Pictures/salon.jpg"), "{text}");
+        assert!(
+            text.contains("image: ") && text.contains("salon.jpg"),
+            "{text}"
+        );
         assert!(text.contains("imageFade: 40"), "{text}");
         assert_eq!(from_text(&text).unwrap(), milonga);
     }

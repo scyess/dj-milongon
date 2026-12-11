@@ -629,8 +629,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let err =
             write_fields(&dir.path().join("gone.mp3"), &TagMapping::default(), &[]).unwrap_err();
-        assert!(matches!(err, WriteError::Io(_)), "{err}");
-        assert!(err.to_string().contains("No such file"), "{err}");
+        // By its kind: the message differs between systems.
+        assert!(
+            matches!(&err, WriteError::Io(e) if e.kind() == io::ErrorKind::NotFound),
+            "{err}"
+        );
     }
 
     #[test]
