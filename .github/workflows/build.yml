@@ -3,9 +3,12 @@
 # on a machine with nothing set up beyond what GitHub's machines come with.
 #
 # Runs on every push to main, on pull requests, and by hand (Actions tab →
-# Build → Run workflow). The repo is public, so it costs nothing.
+# Checks → Run workflow). The repo is public, so it costs nothing. Named
+# "Checks", not "Build": GitHub titles each run with its commit's message,
+# and the workflow's name under it must not be confused with "Build
+# installers" (which only runs by hand).
 
-name: Build
+name: Checks
 
 on:
   push:

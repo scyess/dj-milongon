@@ -1,6 +1,6 @@
 # DJ Milongón
 
-[![Build](https://github.com/scyess/dj-milongon/actions/workflows/build.yml/badge.svg)](https://github.com/scyess/dj-milongon/actions/workflows/build.yml)
+[![Checks](https://github.com/scyess/dj-milongon/actions/workflows/build.yml/badge.svg)](https://github.com/scyess/dj-milongon/actions/workflows/build.yml)
 
 DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
 
@@ -91,7 +91,7 @@ The project is developed with [Claude Code](https://claude.com/claude-code): `CL
 
 ## Build the installers
 
-The installers for the current version are built on GitHub, only when asked: on the repository's **Actions** tab, choose **Build installers**, then **Run workflow** (or run `npm run installers`, which needs the [GitHub command line](https://cli.github.com), logged in with `gh auth login`). It builds `main` as it is on GitHub, so push first, and wait for that commit's **Build** checks to pass: this doesn't run the tests. About 15 minutes later, the **Releases** page has a page for that version with `DJ-Milongon-<version>-mac-27-apple-silicon.dmg` and `DJ-Milongon-<version>-windows-11-setup.exe`, which anyone can download. Building a version again (from the same commit) replaces its files.
+The installers for the current version are built on GitHub, only when asked: on the repository's **Actions** tab, choose **Build installers**, then **Run workflow** (or run `npm run installers`, which needs the [GitHub command line](https://cli.github.com), logged in with `gh auth login`). It builds `main` as it is on GitHub, so push first, and wait for that commit's **Checks** to pass: this doesn't run the tests. About 15 minutes later, the **Releases** page has a page for that version with `DJ-Milongon-<version>-mac-27-apple-silicon.dmg` and `DJ-Milongon-<version>-windows-11-setup.exe`, which anyone can download. Building a version again (from the same commit) replaces its files.
 
 To build one on your own machine instead:
 

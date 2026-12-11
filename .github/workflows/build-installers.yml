@@ -1,6 +1,6 @@
 # Builds the installers for the current version, only when the owner asks:
 # Actions tab → "Build installers" → Run workflow (or `npm run installers`).
-# Commits never start it. Run it once the commit's "Build" checks have
+# Commits never start it. Run it once the commit's "Checks" have
 # passed: this workflow doesn't run the tests.
 #
 # It builds the Mac .dmg (Apple Silicon) and the Windows installer from the
@@ -89,9 +89,9 @@ jobs:
       - name: Check the setup (and install the pinned Rust)
         run: npm run check-setup
 
-      # Reuses the "Build" workflow's Rust build, but never saves one: it
+      # Reuses the "Checks" workflow's Rust build, but never saves one: it
       # would share that workflow's cache key, and a release-only build saved
-      # there would leave the Build workflow without its test build.
+      # there would leave the Checks workflow without its test build.
       # (Pinned to a commit, v2.9.3: it runs where the installer is made.)
       - name: Reuse the last Rust build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
