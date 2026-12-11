@@ -23,6 +23,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every pushed commit says how it bumps the version ("Version: minor" on a
+  # line by itself) and does, as the commit-msg hook checks before a commit;
+  # this catches commits made without the hook. See scripts/commit-version.mjs.
+  versions:
+    name: Commit versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the code, with its history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Node.js (the version in .nvmrc)
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      # Every commit since the rule began (quick, and nothing is missed when
+      # a run is cancelled or history is rewritten).
+      - name: Check every commit since the rule began
+        run: node scripts/commit-version.mjs ci
+
   build:
     name: ${{ matrix.name }}
     strategy:

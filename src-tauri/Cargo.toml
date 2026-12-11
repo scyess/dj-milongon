@@ -1,6 +1,7 @@
 [package]
 name = "dj-milongon"
-version = "0.1.0"
+# No version here: the app's version is in package.json, its one source
+# (tauri.conf.json reads it from there). Cargo then uses 0.0.0.
 description = "Organize and play tango tandas for milongas"
 authors = []
 edition = "2024"

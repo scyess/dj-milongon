@@ -173,6 +173,13 @@ describe("the check-setup command", () => {
     expect(result.stdout).toMatch(/^(Ready|Not ready)/m);
   });
 
+  it("keeps the app's version in package.json only", () => {
+    const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
+    expect(conf.version).toBe("../package.json");
+    expect(readFileSync("src-tauri/Cargo.toml", "utf8")).not.toMatch(/^version\s*=/m);
+    expect(JSON.parse(readFileSync("package.json", "utf8")).version).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
   it("pins the same Rust in rust-toolchain.toml and Cargo.toml", () => {
     const channel = /channel\s*=\s*"([^"]+)"/.exec(readFileSync("rust-toolchain.toml", "utf8"));
     const minimum = /rust-version\s*=\s*"([^"]+)"/.exec(

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Notes whether this commit amends the last one, for the commit-msg hook.
+command -v node >/dev/null 2>&1 || exit 0
+exec node "$(git rev-parse --show-toplevel)/scripts/commit-version.mjs" prepare "$1" "$2" "$3"

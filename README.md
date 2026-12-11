@@ -69,6 +69,20 @@ npm run coverage       # frontend coverage
 npm run coverage:rust  # Rust coverage (needs cargo-llvm-cov, below)
 ```
 
+**Every commit bumps the version.** Its message needs one line, by itself, saying how: `Version: major`, `Version: minor` or `Version: patch`. The commit must also set the version that gives (in `package.json` and `package-lock.json`). `npm run bump -- minor` (or `patch`, or `major`) sets and stages it. A Git hook, turned on by `npm install` for this project only, refuses a commit that breaks the rule and says why; GitHub checks pushed commits again. For example:
+
+```sh
+npm run bump -- patch
+git commit -m "Fix the fade time" -m "Version: patch"
+```
+
+Undoing and rewriting under the rule:
+
+- **Amending the last commit**: the hook knows it's an amend, and checks against the commit before. To change its bump, `npm run bump -- patch --amend` (counting from the commit before), then amend.
+- **Undoing a commit**: `git revert --no-commit <commit>`, then `npm run bump -- patch`, then commit with `Version: patch`. (A plain `git revert` commits without the hook, and puts the version back.)
+- **Rebasing, squashing, cherry-picking**: Git doesn't run the hook for these, and each commit after a dropped or moved one conflicts in `package.json`: set each to its bump again (`npm run bump`). GitHub's check catches anything left.
+- **Commits made on GitHub's website** have no version line: GitHub's check fails, and the next `git pull --rebase` conflicts. Better avoided.
+
 Only for developing (`npm run check-setup` lists them as optional):
 
 - **cargo-llvm-cov**, for Rust coverage: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --locked`, in the project folder.

@@ -178,10 +178,11 @@ where
         .map_err(|err| CommandError::Task(err.to_string()))?
 }
 
-/// Returns the app version from Cargo.toml, so the UI can show it.
+/// The app's version, so the UI can show it: from package.json, its one
+/// source (tauri.conf.json's `version` points there).
 #[tauri::command]
-pub fn app_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+pub fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
 }
 
 /// The open milonga.
@@ -1023,11 +1024,6 @@ pub async fn display_close(app: AppHandle) -> Result<(), CommandError> {
 mod tests {
     use super::*;
     use crate::milonga::model::EditError;
-
-    #[test]
-    fn app_version_matches_cargo_manifest() {
-        assert_eq!(app_version(), "0.1.0");
-    }
 
     #[test]
     fn errors_serialize_as_their_message() {

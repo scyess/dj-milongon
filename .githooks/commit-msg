@@ -1,0 +1,10 @@
+#!/bin/sh
+# Refuses a commit whose message doesn't have exactly one line
+# "Version: major|minor|patch" (by itself, anywhere), or whose package.json
+# version doesn't follow it. See scripts/commit-version.mjs. (Turned on by
+# `npm install`, for this clone only: scripts/install-git-hooks.mjs.)
+command -v node >/dev/null 2>&1 || {
+  echo "✗ This project's commit check needs Node.js on the PATH (see the README)." >&2
+  exit 1
+}
+exec node "$(git rev-parse --show-toplevel)/scripts/commit-version.mjs" hook "$1"

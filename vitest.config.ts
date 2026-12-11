@@ -18,6 +18,11 @@ export default mergeConfig(
           "src/test/**",
           "src/**/*.test.{ts,tsx}",
           "scripts/**/*.test.mjs",
+          // Tested by running them as programs (Git hooks, a throwaway
+          // repository), which coverage can't see.
+          "scripts/check-setup.mjs",
+          "scripts/commit-version.mjs",
+          "scripts/install-git-hooks.mjs",
           "src/main.tsx",
           "src/display/main.tsx",
         ],
