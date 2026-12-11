@@ -178,7 +178,7 @@ export function checks(facts) {
     "GitHub CLI (developing only)",
     facts.run("gh", ["--version"]) !== null,
     false,
-    "only to start the installer build from the terminal (`npm run installers`)",
+    "only to start the installer build from the terminal (`npm run build-installers-on-github`)",
     facts.platform === "darwin"
       ? "`brew install gh`, then `gh auth login`"
       : "Install it from https://cli.github.com, then `gh auth login`",

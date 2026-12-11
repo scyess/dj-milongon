@@ -31,3 +31,6 @@ coverage/
 
 # Scratch files shared with Claude (screenshots etc.)
 .claude/temp/
+
+# Installers built locally (`npm run build-installer`): never committed.
+installers/

@@ -23,6 +23,7 @@ export default mergeConfig(
           "scripts/check-setup.mjs",
           "scripts/commit-version.mjs",
           "scripts/install-git-hooks.mjs",
+          "scripts/build-installer.mjs",
           "src/main.tsx",
           "src/display/main.tsx",
         ],

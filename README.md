@@ -91,16 +91,16 @@ The project is developed with [Claude Code](https://claude.com/claude-code): `CL
 
 ## Build the installers
 
-The installers for the current version are built on GitHub, only when asked: on the repository's **Actions** tab, choose **Build installers**, then **Run workflow** (or run `npm run installers`, which needs the [GitHub command line](https://cli.github.com), logged in with `gh auth login`). It builds `main` as it is on GitHub, so push first, and wait for that commit's **Checks** to pass: this doesn't run the tests. About 15 minutes later, the **Releases** page has a page for that version with `DJ-Milongon-<version>-mac-27-apple-silicon.dmg` and `DJ-Milongon-<version>-windows-11-setup.exe`, which anyone can download. Building a version again (from the same commit) replaces its files.
+The installers for the current version are built on GitHub, only when asked: on the repository's **Actions** tab, choose **Build installers**, then **Run workflow** (or run `npm run build-installers-on-github`, which needs the [GitHub command line](https://cli.github.com), logged in with `gh auth login`). It builds `main` as it is on GitHub, so push first, and wait for that commit's **Checks** to pass: this doesn't run the tests. About 15 minutes later, the **Releases** page has a page for that version with `DJ-Milongon-<version>-mac-27-apple-silicon.dmg` and `DJ-Milongon-<version>-windows-11-setup.exe`, which anyone can download. Building a version again (from the same commit) replaces its files.
 
-To build one on your own machine instead:
+To build this machine's installer yourself instead (the `.dmg` on an Apple Silicon Mac, the setup `.exe` on Windows; neither can build the other's):
 
 ```sh
-npm run tauri build    # under src-tauri/target/release/bundle/: a .app and a .dmg on macOS,
-                       # an .msi and a setup .exe on Windows
+npm run build-installer                 # → installers/<version>/DJ-Milongon-<version>-…
+npm run build-installer -- --publish    # and put it on the version's download page (needs gh)
 ```
 
-On macOS, making the `.dmg` asks to control Finder (to arrange its window); without that permission it fails. `CI=true npm run tauri build` skips that step.
+It builds only committed code, since the installer is labelled with that commit's version (`-- --force` builds anyway, to test), with the packages `package-lock.json` says (else: `npm ci`). On a Mac it checks the app inside is signed. The `installers/` folder isn't committed. `--publish` adds only this system's installer to the page; the other is added by its own `--publish` or the workflow. On Windows, write `node scripts/build-installer.mjs --publish` (PowerShell's npm can drop the `--`, and the option with it).
 
 ## Troubleshooting
 

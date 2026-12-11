@@ -1,7 +1,7 @@
 {
   "name": "dj-milongon",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "engines": {
     "node": ">=26"
@@ -10,7 +10,8 @@
     "check-setup": "node scripts/check-setup.mjs",
     "prepare": "node scripts/install-git-hooks.mjs",
     "bump": "node scripts/commit-version.mjs bump",
-    "installers": "gh workflow run build-installers.yml --ref main",
+    "build-installers-on-github": "gh workflow run build-installers.yml --ref main",
+    "build-installer": "node scripts/build-installer.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",

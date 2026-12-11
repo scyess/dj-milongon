@@ -1,5 +1,5 @@
 # Builds the installers for the current version, only when the owner asks:
-# Actions tab → "Build installers" → Run workflow (or `npm run installers`).
+# Actions tab → "Build installers" → Run workflow (or `npm run build-installers-on-github`).
 # Commits never start it. Run it once the commit's "Checks" have
 # passed: this workflow doesn't run the tests.
 #
@@ -147,16 +147,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l out
+          # The tag first, page or not: GitHub would put a new page on an
+          # existing tag, wherever it points. (The same rule as
+          # scripts/installer-plan.mjs's publishAction.)
+          tagged=$(gh api "repos/$GH_REPO/commits/v$VERSION" --jq .sha 2>/dev/null || true)
+          if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::v$VERSION is tagged at ${tagged::7}, not ${GITHUB_SHA::7}. Bump the version (every commit should), or delete that page and tag first: gh release delete v$VERSION --cleanup-tag --yes"
+            exit 1
+          fi
           if gh release view "v$VERSION" >/dev/null 2>&1; then
-            tagged=$(gh api "repos/$GH_REPO/commits/v$VERSION" --jq .sha)
-            if [ "$tagged" != "$GITHUB_SHA" ]; then
-              echo "::error::v$VERSION was published from ${tagged::7}, not ${GITHUB_SHA::7}. Bump the version (every commit should), or delete that page first: gh release delete v$VERSION --cleanup-tag --yes"
-              exit 1
-            fi
             gh release upload "v$VERSION" out/* --clobber
           else
             gh release create "v$VERSION" out/* \
               --target "$GITHUB_SHA" \
               --title "DJ Milongón $VERSION" \
-              --notes "Installers for version $VERSION (commit ${GITHUB_SHA::7}). They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see \"Install it\" in the README."
+              --notes "Installers for version $VERSION (commit ${GITHUB_SHA::7}): each system's is added as it's built. They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see \"Install it\" in the README."
           fi
