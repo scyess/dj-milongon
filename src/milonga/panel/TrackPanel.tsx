@@ -9,6 +9,7 @@ import { useMilongaStore } from "../milongaStore";
 import { countOverrides, textOverride, titleOverride, yearOverride } from "../overrides";
 import { OverrideField } from "./fields";
 import { useOverrideEditor } from "./useOverrideEditor";
+import { fileName } from "../../shared/path";
 
 type TextKey = "orchestra" | "singer" | "genre";
 
@@ -59,7 +60,7 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
     <>
       <h3 className="panel-title">{track.title}</h3>
       <p className="panel-subtitle" title={track.path}>
-        Tanda {at.tanda + 1}, track {at.index + 1} · {track.path.split("/").pop()}
+        Tanda {at.tanda + 1}, track {at.index + 1} · {fileName(track.path)}
       </p>
       {missing && (
         <p className="panel-warning">The file is missing, so it can't be played or written to.</p>

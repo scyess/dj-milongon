@@ -1,6 +1,7 @@
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { NowPlaying } from "../ipc/bindings/NowPlaying";
 import type { PlayPos } from "../ipc/bindings/PlayPos";
+import { fileName } from "../shared/path";
 
 /** What the player bar says about a playing (or next) item. */
 export type Described = {
@@ -14,11 +15,11 @@ export type Described = {
 /** Names an item as the milonga shows it (with the DJ's overrides). */
 export function describeItem(view: MilongaView | null, item: NowPlaying): Described {
   const { at } = item;
-  const fileName = item.path.split(/[/\\]/).pop() ?? item.path;
+  const name = fileName(item.path);
   if (at?.kind === "track") {
     const track = view?.tandas[at.tanda]?.tracks[at.index]?.track;
     return {
-      title: track?.title ?? fileName,
+      title: track?.title ?? name,
       detail: track?.orchestra ?? null,
       place: `Tanda ${at.tanda + 1}, track ${at.index + 1}`,
     };
@@ -26,12 +27,12 @@ export function describeItem(view: MilongaView | null, item: NowPlaying): Descri
   if (at?.kind === "cortina") {
     const track = view?.cortinas[at.slot]?.track;
     return {
-      title: track?.title ?? fileName,
+      title: track?.title ?? name,
       detail: track?.orchestra ?? null,
       place: `Cortina ${at.slot + 1}`,
     };
   }
-  return { title: fileName, detail: null, place: "No longer in the milonga" };
+  return { title: name, detail: null, place: "No longer in the milonga" };
 }
 
 export function samePos(a: PlayPos | null | undefined, b: PlayPos): boolean {
@@ -45,5 +46,5 @@ export function samePos(a: PlayPos | null | undefined, b: PlayPos): boolean {
 export function titleForPath(view: MilongaView | null, path: string): string {
   const all = [...(view?.tandas.flatMap((t) => t.tracks) ?? []), ...(view?.cortinas ?? [])];
   const found = all.find((item) => item?.track.path === path);
-  return found?.track.title ?? path.split(/[/\\]/).pop() ?? path;
+  return found?.track.title ?? fileName(path);
 }

@@ -8,6 +8,7 @@ import { usePreferencesStore } from "./preferencesStore";
 import { useTagMappingStore } from "./tagMappingStore";
 import { TagMappingEditor } from "./TagMappingEditor";
 import { TrackTags } from "./TrackTags";
+import { fileName } from "../shared/path";
 
 /**
  * The Settings window, opened from the app's menu (Settings…, ⌘,). The DJ's
@@ -179,11 +180,6 @@ export function SettingsDialog({
   );
 }
 
-/** The last part of a path: a folder's name. */
-function folderName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
-
 /** Where the cortinas are: chosen with the system's folder dialog. */
 function CortinaFolderField({
   folder,
@@ -200,7 +196,7 @@ function CortinaFolderField({
       <span id={labelId} className="panel-field-label">
         Cortina folder
       </span>
-      <p className="setting-folder-name">{folder ? folderName(folder) : "None"}</p>
+      <p className="setting-folder-name">{folder ? fileName(folder) : "None"}</p>
       {folder && <p className="setting-folder-path">{folder}</p>}
       <div className="panel-actions">
         <button type="button" onClick={onChoose}>

@@ -8,6 +8,7 @@ import {
   getDisplayLook,
   imageUrl,
   isDisplayFullscreen,
+  leaveDisplayFullscreen,
   makeDisplayFullscreen,
   onDisplay,
   onDisplayLook,
@@ -90,6 +91,24 @@ function useFullscreen(): boolean | null {
 }
 
 /**
+ * Esc takes the window out of full screen, as on macOS, where the page
+ * handles it too (so the system doesn't act on it as well). Windows has no
+ * key of its own for it.
+ */
+function useEscapeLeavesFullscreen(fullscreen: boolean) {
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.repeat) return;
+      event.preventDefault();
+      void leaveDisplayFullscreen().catch(() => {});
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [fullscreen]);
+}
+
+/**
  * The display window, for the dancers: usually full screen on a second
  * monitor or a projector. It shows only what Rust sends it (see
  * `src-tauri/src/display.rs`): the playing tanda or cortina, with the
@@ -99,6 +118,7 @@ export function DisplayApp() {
   const view = useFromRust<DisplayView>({ kind: "idle" }, getDisplay, onDisplay);
   const look = useFromRust<DisplayLook | null>(null, getDisplayLook, onDisplayLook);
   const fullscreen = useFullscreen();
+  useEscapeLeavesFullscreen(fullscreen === true);
 
   const style = look ? lookStyle(look, look.image ? imageUrl(look.image) : null) : undefined;
   const windowed = fullscreen === false;

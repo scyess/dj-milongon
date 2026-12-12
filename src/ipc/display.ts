@@ -49,6 +49,11 @@ export function makeDisplayFullscreen(): Promise<void> {
   return invoke<void>("display_fullscreen");
 }
 
+/** Takes the display window out of full screen (Esc). */
+export function leaveDisplayFullscreen(): Promise<void> {
+  return invoke<void>("display_leave_fullscreen");
+}
+
 /** How the display looks: the open milonga's look. */
 export function getDisplayLook(): Promise<DisplayLook> {
   return invoke<DisplayLook>("display_look");

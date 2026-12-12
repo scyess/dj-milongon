@@ -4,6 +4,7 @@ import { usePlayerStore } from "../../player/playerStore";
 import { formatDuration } from "../../shared/duration";
 import { useMilongaStore } from "../milongaStore";
 import { CortinaPicker } from "./CortinaPicker";
+import { fileName } from "../../shared/path";
 
 /** A cortina slot: what's in it (read-only), and playing or previewing it. */
 export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }) {
@@ -47,7 +48,7 @@ export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }
             <dd>{formatDuration(cortina.track.durationMs)}</dd>
             <dt>File</dt>
             <dd className="panel-path" title={cortina.track.path}>
-              {cortina.track.path.split("/").pop()}
+              {fileName(cortina.track.path)}
             </dd>
           </dl>
           <div className="panel-actions">

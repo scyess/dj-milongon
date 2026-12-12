@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DisplayView } from "../ipc/bindings/DisplayView";
@@ -213,6 +213,47 @@ describe("the display window", () => {
     await act(async () => fireEvent(window, new Event("resize")));
     expect(screen.queryByRole("button", { name: "Full screen" })).not.toBeInTheDocument();
     expect(screen.getByRole("main")).not.toHaveClass("windowed");
+  });
+
+  it("leaves full screen on Esc", async () => {
+    const user = userEvent.setup();
+    let fullscreen = true;
+    const calls = setup(diSarli, {
+      display_is_fullscreen: () => fullscreen,
+      display_leave_fullscreen: () => {
+        fullscreen = false;
+        return null;
+      },
+    });
+    await screen.findByRole("region", { name: "Now playing" });
+    await act(async () => {});
+
+    await user.keyboard("{Escape}");
+    expect(calls.filter((c) => c.cmd === "display_leave_fullscreen")).toHaveLength(1);
+    await act(async () => fireEvent(window, new Event("resize")));
+    expect(screen.getByRole("button", { name: "Full screen" })).toBeInTheDocument();
+
+    // Out of full screen, Esc does nothing.
+    await user.keyboard("{Escape}");
+    expect(calls.filter((c) => c.cmd === "display_leave_fullscreen")).toHaveLength(1);
+  });
+
+  it("ignores other keys, and Esc held down", async () => {
+    const calls = setup(diSarli);
+    await screen.findByRole("region", { name: "Now playing" });
+    await act(async () => {});
+    fireEvent.keyDown(window, { key: "Enter" });
+    fireEvent.keyDown(window, { key: "Escape", repeat: true });
+    expect(calls.some((c) => c.cmd === "display_leave_fullscreen")).toBe(false);
+  });
+
+  it("keeps Esc from the system, so macOS doesn't leave full screen as well", async () => {
+    setup(diSarli);
+    await screen.findByRole("region", { name: "Now playing" });
+    await act(async () => {});
+    const esc = createEvent.keyDown(window, { key: "Escape" });
+    fireEvent(window, esc);
+    expect(esc.defaultPrevented).toBe(true);
   });
 
   it("shows the button once leaving full screen has settled", async () => {

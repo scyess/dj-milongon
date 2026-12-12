@@ -3,14 +3,10 @@ import type { DisplayLook } from "../ipc/bindings/DisplayLook";
 import { imageUrl, pickDisplayImage } from "../ipc/display";
 import { DISPLAY_FONTS } from "./fonts";
 import { IN_A_WINDOW, useDisplayWindow } from "./useDisplayWindow";
+import { fileName } from "../shared/path";
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-/** The last part of a path, for showing a file without its folders. */
-function fileName(path: string): string {
-  return path.split(/[\\/]/).pop() ?? path;
 }
 
 interface Props {

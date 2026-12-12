@@ -31,7 +31,6 @@ pub fn run() {
                     .use_settings(settings::settings_path(&dir))?;
             }
             commands::run_event_loops(app.handle(), events);
-            #[cfg(target_os = "macos")]
             commands::install_menu(app.handle())?;
             Ok(())
         })
@@ -68,6 +67,7 @@ pub fn run() {
             commands::display_close,
             commands::display_fullscreen,
             commands::display_is_fullscreen,
+            commands::display_leave_fullscreen,
             commands::display_look,
         ])
         .on_window_event(|window, event| {

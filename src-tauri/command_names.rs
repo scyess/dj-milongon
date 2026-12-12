@@ -41,5 +41,6 @@ pub const COMMANDS: &[&str] = &[
     "display_close",
     "display_fullscreen",
     "display_is_fullscreen",
+    "display_leave_fullscreen",
     "display_look",
 ];

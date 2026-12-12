@@ -9,6 +9,7 @@ import { usePlayerStore } from "../player/playerStore";
 import { describeDrop } from "./format";
 import { countOverrides } from "./overrides";
 import { selectionAfter, type Selection } from "./selection";
+import { fileName } from "../shared/path";
 
 /**
  * UI state for the open milonga. A Zustand store is a module-level singleton
@@ -239,16 +240,16 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
         const track = get().view?.tandas[at.tanda]?.tracks[at.index];
         if (!track) return;
         const changes = countOverrides(track.overrides);
-        const fileName = track.track.path.split("/").pop() ?? track.track.path;
-        if (changes === 0 || !(await ipc.confirmWriteTags(fileName, changes))) return;
+        const name = fileName(track.track.path);
+        if (changes === 0 || !(await ipc.confirmWriteTags(name, changes))) return;
         const view = await ipc.writeTags(at);
         const kept = countOverrides(view.tandas[at.tanda]?.tracks[at.index]?.overrides ?? {});
         set({
           view,
           notice:
             kept === 0
-              ? `Written to the tags of “${fileName}”.`
-              : `Written to “${fileName}”. ${kept === 1 ? "1 edit" : `${kept} edits`} the file's tags can't show stayed in the milonga.`,
+              ? `Written to the tags of “${name}”.`
+              : `Written to “${name}”. ${kept === 1 ? "1 edit" : `${kept} edits`} the file's tags can't show stayed in the milonga.`,
         });
       }),
 

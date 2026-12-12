@@ -42,7 +42,6 @@ pub const DISPLAY_OPEN_EVENT: &str = "display-open";
 /// The event carrying a [`DisplayLook`] to the display window when the milonga's look changes.
 pub const DISPLAY_LOOK_EVENT: &str = "display-look";
 /// The event asking the main window to show the Settings window.
-#[cfg(target_os = "macos")]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
 /// The main window's label.
 pub const MAIN_WINDOW: &str = "main";
@@ -648,20 +647,21 @@ pub async fn cortina_folder_choose(app: AppHandle) -> Result<Preferences, Comman
     .await
 }
 
-/// The app's menus (macOS only): the default ones, with "Settings…" (⌘,)
-/// in the "DJ Milongón" menu after About, as macOS apps do. Choosing it
-/// brings the main window forward (⌘, also works from the display window)
-/// and asks it to show the Settings window.
-///
-/// Not on Windows: there Tauri adds no default menu, and an app-wide one
-/// would put a menu bar on the dancers' display window too. The Windows
-/// build needs another way into Settings (see the plan).
-#[cfg(target_os = "macos")]
-pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+const SETTINGS_MENU_ID: &str = "settings";
+#[cfg(not(target_os = "macos"))]
+const EXIT_MENU_ID: &str = "exit";
 
-    const SETTINGS_MENU_ID: &str = "settings";
-    let menu = Menu::default(app)?;
+/// The app's menus, with "Settings…" (Ctrl+, or ⌘,), which brings the main
+/// window forward and asks it to show the Settings window.
+///
+/// - macOS: the default menus, with Settings… in the "DJ Milongón" menu
+///   after About, as macOS apps do (⌘, also works from the display window).
+/// - Windows: a menu bar on the main window only (an app-wide one would put
+///   it on the dancers' display window too): File (Settings…, Exit) and
+///   Help (About DJ Milongón).
+pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{MenuItem, PredefinedMenuItem};
+
     let settings = MenuItem::with_id(
         app,
         SETTINGS_MENU_ID,
@@ -670,6 +670,34 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         Some("CmdOrCtrl+,"),
     )?;
     let separator = PredefinedMenuItem::separator(app)?;
+    attach_menu(app, &settings, &separator)?;
+    app.on_menu_event(|app, event| {
+        let Some(main) = app.get_webview_window(MAIN_WINDOW) else {
+            return;
+        };
+        if event.id() == SETTINGS_MENU_ID {
+            let _ = main.set_focus();
+            let _ = app.emit_to(MAIN_WINDOW, OPEN_SETTINGS_EVENT, ());
+        }
+        // Exit closes the main window as its × does: the page first asks
+        // about unsaved changes, and the display window goes with it.
+        #[cfg(not(target_os = "macos"))]
+        if event.id() == EXIT_MENU_ID {
+            let _ = main.close();
+        }
+    });
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn attach_menu(
+    app: &AppHandle,
+    settings: &tauri::menu::MenuItem<tauri::Wry>,
+    separator: &tauri::menu::PredefinedMenuItem<tauri::Wry>,
+) -> tauri::Result<()> {
+    use tauri::menu::Menu;
+
+    let menu = Menu::default(app)?;
     if let Some(first) = menu
         .items()?
         .first()
@@ -677,17 +705,38 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     {
         // After "About DJ Milongón" and its separator.
         let at = first.items()?.len().min(2);
-        first.insert_items(&[&settings, &separator], at)?;
+        first.insert_items(&[settings, separator], at)?;
     }
     app.set_menu(menu)?;
-    app.on_menu_event(|app, event| {
-        if event.id() == SETTINGS_MENU_ID
-            && let Some(main) = app.get_webview_window(MAIN_WINDOW)
-        {
-            let _ = main.set_focus();
-            let _ = app.emit_to(MAIN_WINDOW, OPEN_SETTINGS_EVENT, ());
-        }
-    });
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn attach_menu(
+    app: &AppHandle,
+    settings: &tauri::menu::MenuItem<tauri::Wry>,
+    separator: &tauri::menu::PredefinedMenuItem<tauri::Wry>,
+) -> tauri::Result<()> {
+    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+    let Some(main) = app.get_webview_window(MAIN_WINDOW) else {
+        return Ok(());
+    };
+    // "&": the letter Alt underlines (Alt+F opens File).
+    let exit = MenuItem::with_id(app, EXIT_MENU_ID, "E&xit", true, None::<&str>)?;
+    let file = Submenu::with_items(app, "&File", true, &[settings, separator, &exit])?;
+    let info = app.package_info();
+    let about = PredefinedMenuItem::about(
+        app,
+        Some("&About DJ Milongón"),
+        Some(AboutMetadata {
+            name: Some(info.name.clone()),
+            version: Some(info.version.to_string()),
+            ..Default::default()
+        }),
+    )?;
+    let help = Submenu::with_items(app, "&Help", true, &[&about])?;
+    main.set_menu(Menu::with_items(app, &[&file, &help])?)?;
     Ok(())
 }
 
@@ -964,6 +1013,23 @@ pub async fn display_fullscreen(app: AppHandle) -> Result<(), CommandError> {
             if let Err(err) = saved {
                 eprintln!("could not save the display monitor: {err}");
             }
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Takes the display window out of full screen: Esc on the display page.
+/// (Windows has no key for it; the page handles Esc on macOS too, so both
+/// behave alike.)
+#[tauri::command]
+pub async fn display_leave_fullscreen(app: AppHandle) -> Result<(), CommandError> {
+    let handle = app.clone();
+    blocking(app, move |_| {
+        if let Some(window) = handle.get_webview_window(DISPLAY_WINDOW)
+            && window.is_fullscreen().map_err(window_error)?
+        {
+            window.set_fullscreen(false).map_err(window_error)?;
         }
         Ok(())
     })

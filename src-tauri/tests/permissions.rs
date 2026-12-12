@@ -12,7 +12,7 @@ use std::path::Path;
 include!("../command_names.rs");
 
 /// What the display window may do: listen for what to show (the devtools
-/// shortcut too, in development), and its four commands.
+/// shortcut too, in development), and its five commands.
 const DISPLAY_PERMISSIONS: &[&str] = &[
     "core:event:allow-listen",
     "core:event:allow-unlisten",
@@ -21,6 +21,7 @@ const DISPLAY_PERMISSIONS: &[&str] = &[
     "allow-display-look",
     "allow-display-is-fullscreen",
     "allow-display-fullscreen",
+    "allow-display-leave-fullscreen",
 ];
 
 fn read(path: &Path) -> String {
