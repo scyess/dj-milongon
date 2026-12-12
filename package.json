@@ -1,7 +1,8 @@
 {
   "name": "dj-milongon",
   "private": true,
-  "version": "0.3.5",
+  "version": "1.0.0",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "engines": {
     "node": ">=26"
@@ -10,6 +11,7 @@
     "check-setup": "node scripts/check-setup.mjs",
     "prepare": "node scripts/install-git-hooks.mjs",
     "bump": "node scripts/commit-version.mjs bump",
+    "font-licenses": "node scripts/font-licenses.mjs",
     "build-installers-on-github": "gh workflow run build-installers.yml --ref main",
     "build-installer": "node scripts/build-installer.mjs",
     "dev": "vite",

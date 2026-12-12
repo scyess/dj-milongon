@@ -381,3 +381,50 @@ body {
 .track-tag-uses {
   margin-right: 6px;
 }
+
+/* The About window: wide enough for the license's lines (about 80 characters). */
+.modal.about {
+  width: min(720px, 100%);
+}
+
+.modal.about p {
+  margin: 0 0 8px;
+}
+
+.about-version,
+.about-url {
+  color: var(--muted);
+  user-select: text;
+}
+
+.modal.about h3 {
+  margin: 12px 0 6px;
+  font-size: 13px;
+}
+
+/* The license in full: about 20 lines at a time (fewer in a small window), scrolled. */
+.about-license {
+  --line: 1.35em;
+  height: calc(20 * var(--line));
+  max-height: calc(100vh - 340px);
+  min-height: calc(6 * var(--line));
+  margin: 0;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font:
+    11px/1.35 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+/* The fonts' notices and license: about 10 lines, under the GPL's. */
+.about-license.about-fonts {
+  height: calc(10 * var(--line));
+  min-height: calc(6 * var(--line));
+}

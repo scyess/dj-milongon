@@ -9,6 +9,7 @@ import { playStart, selectedFile } from "./milonga/selection";
 import { PlayerBar } from "./player/PlayerBar";
 import { modalOpen } from "./shared/modal";
 import { usePreferencesStore } from "./settings/preferencesStore";
+import { AboutDialog } from "./about/AboutDialog";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import "./shared/fields.css";
 import "./App.css";
@@ -105,6 +106,7 @@ function App() {
       </main>
       <PlayerBar view={view} startAt={playStart(selection)} />
       <SettingsDialog file={selectedFile(view, selection)} onTagsReread={tagsReread} />
+      <AboutDialog />
     </div>
   );
 }

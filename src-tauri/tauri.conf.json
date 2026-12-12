@@ -29,6 +29,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "copyright": "Copyright © 2026 Andrew Thalheimer",
+    "license": "GPL-3.0-or-later",
     "macOS": {
       "signingIdentity": "-"
     },

@@ -9,6 +9,15 @@ if (!document.elementFromPoint) {
   document.elementFromPoint = () => null;
 }
 
+// jsdom lets an element inside an `inert` subtree take the focus; browsers
+// (and the app's webviews) don't. Behave like them, so tests notice focusing
+// something behind a modal.
+const focus = HTMLElement.prototype.focus;
+HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
+  if (this.closest("[inert]")) return;
+  focus.call(this, options);
+};
+
 afterEach(() => {
   cleanup();
   // Reset any mocked Tauri IPC handlers between tests.

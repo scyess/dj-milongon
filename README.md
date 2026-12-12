@@ -114,3 +114,15 @@ It builds only committed code, since the installer is labelled with that commit'
 - **npm warns that it skipped `fsevents`'s install script**: harmless; nothing to do.
 - **An empty window, or "could not connect to localhost:1420"**: start the app with `npm run tauri dev` from the project folder, not with `cargo run`. If port 1420 is taken by another program, close it.
 - **Linux**: not supported. It would need the WebKitGTK and ALSA development libraries, and hasn't been tried.
+
+## License
+
+Copyright © 2026 Andrew Thalheimer
+
+DJ Milongón is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License in [`LICENSE`](LICENSE) for more details.
+
+The app shows the license under **About DJ Milongón** (in the DJ Milongón menu on macOS, the Help menu on Windows).
+
+The display's fonts (Cinzel, Cormorant Garamond, Great Vibes, Josefin Sans, Lobster and Playfair Display, from [Fontsource](https://fontsource.org)) come with the app under the SIL Open Font License 1.1: their notices and license are in [`licenses/fonts.txt`](licenses/fonts.txt), and in the About window. After adding or updating a font, run `npm run font-licenses` (a test checks that file is up to date).

@@ -72,7 +72,8 @@ src-tauri/src/
   display.rs            PURE: what the display window shows (DisplayFeed follows playback and the look), monitor names and choice
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
-  shared/               helpers used by several features
+  shared/               helpers used by several features (modal.ts and ModalDialog.tsx: the modal windows, Settings and About)
+  about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
   milonga/ (panel/: one file per side-panel view) player/
   settings/             the Settings window (Settings… in the app menu; in the File menu on Windows) and the preferences store
   display/              the display window's page (display.html → main.tsx), and the main window's Display section
@@ -102,6 +103,7 @@ Rules:
 - Installers are built only when the owner asks: the "Build installers" workflow (`.github/workflows/build-installers.yml`, started by hand or `npm run build-installers-on-github`) builds the Apple Silicon `.dmg` and the Windows setup `.exe` for the current version and puts them on a GitHub Release page named after it (tag `v<version>`). Only its publishing job may write to the repository. The Mac app is ad-hoc signed (`signingIdentity: "-"`): no paid certificate.
 - `npm run build-installer` builds this machine's installer locally (Apple Silicon `.dmg`, or Windows setup `.exe`) into `installers/<version>/` (ignored by Git), only from committed code (`--force` to test), checking the Mac app's signature; `--publish` also puts it on the version's download page, with the workflow's rules.
 - The app's version is in `package.json` only: `tauri.conf.json` reads it from there (`"version": "../package.json"`), the app shows it (`app_version`), and Cargo.toml has none.
+- License: GPL-3.0-or-later (owner's call, 2026-12-11), copyright Andrew Thalheimer. `LICENSE` is the GPL's official text, shown in full by the About window (imported with `?raw`), and named in `package.json`, `Cargo.toml` and `tauri.conf.json`. The bundled fonts' notices and license (OFL 1.1) are in `licenses/fonts.txt`, also shown in About; regenerate it with `npm run font-licenses` after adding or updating a font (a test fails otherwise).
 - Git: in this early phase, work on `main`. Ask the owner before switching to feature branches, as development matures. Commit or push only when asked.
 
 ## Agents (`.claude/agents/`)
