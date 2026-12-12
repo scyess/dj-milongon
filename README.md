@@ -126,3 +126,5 @@ It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; 
 The app shows the license under **About DJ Milongón** (in the DJ Milongón menu on macOS, the Help menu on Windows).
 
 The display's fonts (Cinzel, Cormorant Garamond, Great Vibes, Josefin Sans, Lobster and Playfair Display, from [Fontsource](https://fontsource.org)) come with the app under the SIL Open Font License 1.1: their notices and license are in [`licenses/fonts.txt`](licenses/fonts.txt), and in the About window. After adding or updating a font, run `npm run font-licenses` (a test checks that file is up to date).
+
+The open-source libraries compiled into the app (Rust crates and JavaScript packages) are listed with their licenses and notices in [`licenses/third-party.txt`](licenses/third-party.txt), also in the About window. After adding or updating a dependency, run `npm run third-party-licenses` (a test checks that file is up to date, and that every library's license is compatible with the GPL).

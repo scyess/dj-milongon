@@ -10,6 +10,10 @@ export default defineConfig(() => ({
 
   // Two pages: the main window, and the display window for the dancers.
   build: {
+    // No module-preload polyfill: the app's webviews support preloading,
+    // and it would put Vite's own code in the app, which
+    // licenses/third-party.txt doesn't list (Vite is a build tool).
+    modulePreload: { polyfill: false },
     rollupOptions: {
       input: { main: "index.html", display: "display.html" },
     },

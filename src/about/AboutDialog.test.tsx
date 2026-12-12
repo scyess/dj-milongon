@@ -62,6 +62,15 @@ describe("the About window", () => {
     expect(fonts.textContent).toContain("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007");
   });
 
+  it("shows the libraries' notices and licenses", async () => {
+    setup();
+    await openFromMenu();
+    const libraries = screen.getByRole("region", { name: "Open-source libraries" });
+    expect(libraries).toHaveAttribute("tabindex", "0");
+    expect(libraries.textContent).toMatch(/^ {2}symphonia \S+ \(MPL-2\.0/m);
+    expect(libraries.textContent).toMatch(/^ {2}react \S+ \(MIT\)/m);
+  });
+
   it("still opens if the version can't be read", async () => {
     setup({
       app_version: () => {

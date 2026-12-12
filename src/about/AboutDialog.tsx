@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import fontLicensesText from "../../licenses/fonts.txt?raw";
+import thirdPartyLicensesText from "../../licenses/third-party.txt?raw";
 import licenseText from "../../LICENSE?raw";
 import { onOpenAbout } from "../ipc/about";
 import { getAppVersion } from "../ipc/commands";
@@ -14,7 +15,7 @@ export const SOURCE_URL = "https://github.com/scyess/dj-milongon";
  * version, the copyright, the GPL's notice, and the license in full, in a
  * box that scrolls (about 20 lines at a time: the owner's call); then the
  * bundled fonts' notices and license (`licenses/fonts.txt`), which the OFL
- * asks to go with them. The page
+ * asks to go with them, and the libraries' (`licenses/third-party.txt`). The page
  * shows it rather than the system's About box, which can't show a license
  * that long.
  */
@@ -71,6 +72,16 @@ export function AboutDialog() {
         aria-labelledby="about-fonts-title"
       >
         {fontLicensesText}
+      </pre>
+      <h3 id="about-libraries-title">Open-source libraries</h3>
+      <p>DJ Milongón is built with these libraries, under their own licenses.</p>
+      <pre
+        className="about-license about-libraries"
+        role="region"
+        tabIndex={0}
+        aria-labelledby="about-libraries-title"
+      >
+        {thirdPartyLicensesText}
       </pre>
       <div className="modal-actions">
         {/* The dialog opens with the focus here, so Escape and Enter work at once. */}

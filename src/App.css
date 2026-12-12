@@ -423,8 +423,9 @@ body {
   user-select: text;
 }
 
-/* The fonts' notices and license: about 10 lines, under the GPL's. */
-.about-license.about-fonts {
+/* The fonts' and the libraries' notices and licenses: about 10 lines each, under the GPL's. */
+.about-license.about-fonts,
+.about-license.about-libraries {
   height: calc(10 * var(--line));
   min-height: calc(6 * var(--line));
 }
