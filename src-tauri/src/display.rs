@@ -428,6 +428,7 @@ mod tests {
             }),
             next: None,
             notice: None,
+            behind: false,
         }
     }
 

@@ -11,13 +11,18 @@ export function modalOpen(): boolean {
 }
 
 /**
- * Opens a modal window when Rust asks (a menu item: Settings…, About), and
- * closes it giving the keyboard's focus back to where it was.
+ * Opens a modal window when Rust asks (a menu item: Settings…, About), or
+ * the page does (with a `detail`: what to show), and closes it giving the
+ * keyboard's focus back to where it was.
  * `subscribe` listens for Rust's request, like `onOpenSettings`: pass a
  * module-level function (a new one each render would listen again each time).
  */
-export function useModalOpener(subscribe: (handler: () => void) => Promise<UnlistenFn>) {
+export function useModalOpener<D = undefined>(
+  subscribe: (handler: (detail?: D) => void) => Promise<UnlistenFn>,
+) {
   const [open, setOpen] = useState(false);
+  /** What it was opened for (e.g. Settings' "problem-log"), if anything. */
+  const [detail, setDetail] = useState<D | undefined>(undefined);
   /** `open` for the listener, which is set up once. */
   const openRef = useRef(false);
   /** Where the keyboard's focus was, to give it back on closing. */
@@ -27,11 +32,12 @@ export function useModalOpener(subscribe: (handler: () => void) => Promise<Unlis
     // Subscribing is async: unsubscribe even if unmounted before it's done.
     let cancelled = false;
     let unlisten: UnlistenFn | undefined;
-    subscribe(() => {
+    subscribe((wanted) => {
       // Chosen again while open: keep where the focus was before.
       if (openRef.current) return;
       returnTo.current = document.activeElement;
       openRef.current = true;
+      setDetail(wanted);
       setOpen(true);
     }).then((fn) => {
       if (cancelled) fn();
@@ -62,5 +68,5 @@ export function useModalOpener(subscribe: (handler: () => void) => Promise<Unlis
     if (target instanceof HTMLElement) target.focus();
   }, [open]);
 
-  return { open, close };
+  return { open, close, detail };
 }

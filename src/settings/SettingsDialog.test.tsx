@@ -192,6 +192,20 @@ describe("the Settings window", () => {
     expect(checkbox()).toBeChecked();
   });
 
+  it("says where the problem log is", async () => {
+    await setup();
+    await openFromMenu();
+    const section = screen.getByRole("region", { name: "Problem log" });
+    expect(await within(section).findByText("/logs/dj-milongon/problems.log")).toBeInTheDocument();
+  });
+
+  it("says when the app has no problem log", async () => {
+    await setup({ problem_log: () => null });
+    await openFromMenu();
+    const section = screen.getByRole("region", { name: "Problem log" });
+    expect(await within(section).findByText("Not available")).toBeInTheDocument();
+  });
+
   it("says why the preferences couldn't be read", async () => {
     await setup({ preferences: () => Promise.reject("no settings") });
     await openFromMenu();

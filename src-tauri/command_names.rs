@@ -10,6 +10,7 @@
 /// (`include!` pastes a file's code in, like a shared constants class).
 pub const COMMANDS: &[&str] = &[
     "app_version",
+    "problem_log",
     "milonga_view",
     "milonga_new",
     "milonga_open",

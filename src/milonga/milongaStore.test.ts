@@ -8,7 +8,15 @@ import { initialMilongaState, useMilongaStore } from "./milongaStore";
 /** What Rust last said about the main output. */
 function playerIs(state: PlayState) {
   usePlayerStore.setState({
-    playback: { state, fading: false, fadeMs: 3000, current: null, next: null, notice: null },
+    playback: {
+      state,
+      fading: false,
+      fadeMs: 3000,
+      current: null,
+      next: null,
+      notice: null,
+      behind: false,
+    },
   });
 }
 

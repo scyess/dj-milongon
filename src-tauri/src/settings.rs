@@ -120,15 +120,27 @@ impl Settings {
     /// Reads the settings, or the defaults if there are none yet or they
     /// can't be read. (Losing a device choice isn't worth stopping for.)
     pub fn load(path: &Path) -> Self {
-        let settings: Self = fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
-        Self {
+        Self::read(path).0
+    }
+
+    /// As [`Settings::load`], and why the file couldn't be read, if it's
+    /// there but couldn't be (for the problem log: the DJ's devices and
+    /// preferences went back to the defaults).
+    pub fn read(path: &Path) -> (Self, Option<String>) {
+        let (settings, problem): (Self, _) = match fs::read_to_string(path) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(settings) => (settings, None),
+                Err(err) => (Self::default(), Some(err.to_string())),
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Self::default(), None),
+            Err(err) => (Self::default(), Some(err.to_string())),
+        };
+        let settings = Self {
             preferences: settings.preferences.tidy(),
             tag_mapping: settings.tag_mapping.tidy(),
             ..settings
-        }
+        };
+        (settings, problem)
     }
 
     /// Saves atomically: to a temporary file next to it, then renamed over
@@ -151,15 +163,25 @@ impl Settings {
 pub struct SettingsStore {
     settings: Settings,
     path: Option<PathBuf>,
+    /// Why the file couldn't be read when opened, if it couldn't.
+    read_problem: Option<String>,
 }
 
 impl SettingsStore {
     /// Reads the settings at `path`, and keeps them there from now on.
     pub fn open(path: PathBuf) -> Self {
+        let (settings, read_problem) = Settings::read(&path);
         Self {
-            settings: Settings::load(&path),
+            settings,
             path: Some(path),
+            read_problem,
         }
+    }
+
+    /// Why the settings file couldn't be read when opened (its defaults are
+    /// in use), if it couldn't.
+    pub fn read_problem(&self) -> Option<&str> {
+        self.read_problem.as_deref()
     }
 
     pub fn get(&self) -> &Settings {
@@ -182,9 +204,80 @@ pub fn settings_path(config_dir: &Path) -> PathBuf {
     config_dir.join("settings.json")
 }
 
+/// The app's identifier until 1.0.1, which named its folders. Finder takes
+/// a folder ending in `.app` for an application, so it couldn't be opened.
+pub const EARLIER_IDENTIFIER: &str = "com.djmilongon.app";
+
+/// Copies the settings from the folder the app used before its identifier
+/// changed (a sibling of `config_dir` named [`EARLIER_IDENTIFIER`]), if
+/// `config_dir` has none yet. True if it did. The earlier file is left as
+/// it was.
+pub fn adopt_earlier_settings(config_dir: &Path) -> std::io::Result<bool> {
+    let current = settings_path(config_dir);
+    let Some(parent) = config_dir.parent() else {
+        return Ok(false);
+    };
+    let earlier = settings_path(&parent.join(EARLIER_IDENTIFIER));
+    if current.exists() || !earlier.is_file() {
+        return Ok(false);
+    }
+    // Copied whole or not at all, as `save` does: a half-copied file would
+    // count as settings, and the copy would never be tried again.
+    std::fs::create_dir_all(config_dir)?;
+    let temp = current.with_extension("json.tmp");
+    std::fs::copy(&earlier, &temp)?;
+    std::fs::rename(&temp, &current)?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod earlier_settings {
+        use super::*;
+        use std::fs;
+
+        /// The two folders, side by side as the system has them: the
+        /// earlier one, and the current one (`com.djmilongon`).
+        fn folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
+            let root = tempfile::tempdir().unwrap();
+            let earlier = root.path().join(EARLIER_IDENTIFIER);
+            let current = root.path().join("com.djmilongon");
+            (root, earlier, current)
+        }
+
+        #[test]
+        fn are_copied_to_the_new_folder_once() {
+            let (_root, earlier, current) = folders();
+            fs::create_dir_all(&earlier).unwrap();
+            fs::write(earlier.join("settings.json"), r#"{"mainDevice":"usb"}"#).unwrap();
+
+            assert!(adopt_earlier_settings(&current).unwrap());
+            assert_eq!(
+                fs::read_to_string(settings_path(&current)).unwrap(),
+                r#"{"mainDevice":"usb"}"#
+            );
+            // The earlier file stays, as a backup.
+            assert!(earlier.join("settings.json").exists());
+            // Copied whole: no temporary file left beside it.
+            assert!(!current.join("settings.json.tmp").exists());
+            // Once there are settings in the new folder, they're the ones kept.
+            fs::write(earlier.join("settings.json"), "{}").unwrap();
+            assert!(!adopt_earlier_settings(&current).unwrap());
+            assert_eq!(
+                fs::read_to_string(settings_path(&current)).unwrap(),
+                r#"{"mainDevice":"usb"}"#
+            );
+        }
+
+        #[test]
+        fn are_left_alone_when_there_were_none() {
+            let (_root, _earlier, current) = folders();
+            assert!(!adopt_earlier_settings(&current).unwrap());
+            assert!(!current.exists());
+        }
+    }
     use crate::tracks::tags::TagField;
 
     #[test]
@@ -239,6 +332,26 @@ mod tests {
 
         fs::write(&path, "not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default(), "unreadable");
+    }
+
+    #[test]
+    fn an_unreadable_settings_file_says_why_the_defaults_are_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = settings_path(dir.path());
+        // None yet: nothing to say.
+        assert_eq!(Settings::read(&path), (Settings::default(), None));
+        fs::write(&path, "not json").unwrap();
+        let (settings, problem) = Settings::read(&path);
+        assert_eq!(settings, Settings::default());
+        assert!(
+            problem.unwrap().starts_with("expected"),
+            "serde_json's reason"
+        );
+        // A store opened on it keeps the reason, for the problem log.
+        let store = SettingsStore::open(path.clone());
+        assert!(store.read_problem().is_some());
+        fs::write(&path, "{}").unwrap();
+        assert_eq!(SettingsStore::open(path).read_problem(), None);
     }
 
     #[test]

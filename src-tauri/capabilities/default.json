@@ -10,6 +10,7 @@
     "dialog:allow-save",
     "dialog:allow-message",
     "allow-app-version",
+    "allow-problem-log",
     "allow-milonga-view",
     "allow-milonga-new",
     "allow-milonga-open",

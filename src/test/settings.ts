@@ -35,6 +35,7 @@ export function settingsHandlers(
       return mapping;
     },
     track_tags: () => tags,
+    problem_log: () => "/logs/dj-milongon/problems.log",
     preferences: () => current,
     cortina_folder: (args: Record<string, unknown>) => ({
       folder: args.folder ?? null,

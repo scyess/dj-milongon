@@ -1,7 +1,7 @@
-import { useEffect, useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { TagMapping } from "../ipc/bindings/TagMapping";
 import type { TrackView } from "../ipc/bindings/TrackView";
-import { onOpenSettings } from "../ipc/settings";
+import { getProblemLog, onOpenSettings } from "../ipc/settings";
 import { useModalOpener } from "../shared/modal";
 import { ModalDialog } from "../shared/ModalDialog";
 import { SecondsField } from "../shared/SecondsField";
@@ -31,7 +31,7 @@ export function SettingsDialog({
   file?: TrackView | null;
   onTagsReread?: () => void;
 }) {
-  const { open, close } = useModalOpener(onOpenSettings);
+  const { open, close, detail } = useModalOpener(onOpenSettings);
   const preferences = usePreferencesStore((s) => s.preferences);
   const error = usePreferencesStore((s) => s.error);
   const change = usePreferencesStore((s) => s.change);
@@ -81,6 +81,7 @@ export function SettingsDialog({
           {error}
         </p>
       )}
+      <ProblemLogField show={detail === "problem-log"} />
       <section className="setting-section" aria-labelledby="tag-mapping-title">
         <h3 id="tag-mapping-title">Tag mapping</h3>
         <p className="setting-hint under-field">
@@ -117,6 +118,52 @@ export function SettingsDialog({
  */
 function draggingTag(): boolean {
   return document.querySelector('[aria-roledescription="sortable"][aria-pressed="true"]') !== null;
+}
+
+/**
+ * Where the app records what went wrong (`problems.log`), so the DJ can
+ * find it without a terminal. Asked for each time Settings opens (it's
+ * only there while Settings is open). `show`: opened to show it.
+ */
+function ProblemLogField({ show }: { show: boolean }) {
+  const [path, setPath] = useState<string | null | undefined>(undefined);
+  const section = useRef<HTMLElement>(null);
+  // Opened to show it (the problem banner's "Where's the log?", and only
+  // then): highlighted, and brought into the middle of the window, with the
+  // focus, once its path is there.
+  useEffect(() => {
+    if (show && path !== undefined) {
+      section.current?.scrollIntoView?.({ block: "center" });
+      section.current?.focus();
+    }
+  }, [show, path]);
+  useEffect(() => {
+    let cancelled = false;
+    getProblemLog()
+      .then((p) => {
+        if (!cancelled) setPath(p);
+      })
+      .catch(() => {
+        if (!cancelled) setPath(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return (
+    <section
+      ref={section}
+      className={show ? "setting-section highlighted" : "setting-section"}
+      aria-labelledby="problem-log-title"
+      tabIndex={-1}
+    >
+      <h3 id="problem-log-title">Problem log</h3>
+      <p className="setting-hint under-field">
+        If something goes wrong, the app notes it in this file, with the date and time (UTC).
+      </p>
+      {path !== undefined && <p className="setting-folder-path">{path ?? "Not available"}</p>}
+    </section>
+  );
 }
 
 /** Where the cortinas are: chosen with the system's folder dialog. */

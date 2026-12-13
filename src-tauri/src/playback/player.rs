@@ -50,6 +50,9 @@ pub struct PlaybackView {
     pub next: Option<NowPlaying>,
     /// Something the DJ should know, e.g. a track that was skipped.
     pub notice: Option<String>,
+    /// The app couldn't handle an event from the audio (see the problem
+    /// log): what it shows may no longer follow what plays.
+    pub behind: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -431,7 +434,9 @@ impl Player {
         }
     }
 
-    pub fn view(&self, milonga: &Milonga) -> PlaybackView {
+    /// What the UI shows. `behind`: the app couldn't handle an event from
+    /// the audio (`commands` knows; required, so no caller can forget it).
+    pub fn view(&self, milonga: &Milonga, behind: bool) -> PlaybackView {
         let order = play_order(milonga);
         let now_playing = |item: &Item| NowPlaying {
             at: order.iter().find(|e| e.id == item.entry.id).map(|e| e.at),
@@ -446,6 +451,7 @@ impl Player {
             current: self.current.as_ref().map(now_playing),
             next: self.queued.as_ref().map(now_playing),
             notice: self.notice.clone(),
+            behind,
         }
     }
 }
@@ -489,7 +495,7 @@ mod tests {
     }
 
     fn next_path(player: &Player, m: &Milonga) -> Option<String> {
-        player.view(m).next.map(|n| n.path)
+        player.view(m, false).next.map(|n| n.path)
     }
 
     #[test]
@@ -499,7 +505,7 @@ mod tests {
         player.play_from(&m, track(0, 0)).unwrap();
         assert_eq!(sent(&deck), ["play 1", "queue 2 gap 0"]);
 
-        let view = player.view(&m);
+        let view = player.view(&m, false);
         assert_eq!(view.state, PlayState::Playing);
         assert_eq!(view.current.unwrap().at, Some(track(0, 0)));
         assert_eq!(view.next.unwrap().at, Some(track(0, 1)));
@@ -513,9 +519,9 @@ mod tests {
         sent(&deck);
 
         assert!(player.on_event(&m, DeckEvent::Finished { token: 1 }));
-        assert!(player.view(&m).current.is_none(), "between items");
+        assert!(player.view(&m, false).current.is_none(), "between items");
         assert!(player.on_event(&m, DeckEvent::Started { token: 2 }));
-        let view = player.view(&m);
+        let view = player.view(&m, false);
         assert_eq!(view.current.unwrap().path, "cortina");
         assert_eq!(view.next.unwrap().path, "b1");
         assert_eq!(sent(&deck), ["queue 3 gap 0"]);
@@ -589,7 +595,7 @@ mod tests {
         // But the deck had already moved on to a2.
         player.on_event(&m, DeckEvent::Finished { token: 1 });
         assert!(player.on_event(&m, DeckEvent::Started { token: 2 }));
-        let view = player.view(&m);
+        let view = player.view(&m, false);
         assert_eq!(view.current.unwrap().path, "a2");
         assert_eq!(view.state, PlayState::Playing);
         // a2 is last in the order now (a1, a3, a2), so nothing follows it.
@@ -604,7 +610,7 @@ mod tests {
         player.play_from(&m, track(0, 0)).unwrap();
         m.move_tanda(0, 1).unwrap();
         player.refresh(&m);
-        let view = player.view(&m);
+        let view = player.view(&m, false);
         assert_eq!(view.current.unwrap().at, Some(track(1, 0)));
         assert_eq!(view.next.unwrap().at, Some(track(1, 1)));
     }
@@ -616,7 +622,7 @@ mod tests {
         player.play_from(&m, track(0, 1)).unwrap();
         m.remove_track(0, 1).unwrap();
         player.refresh(&m);
-        let view = player.view(&m);
+        let view = player.view(&m, false);
         assert_eq!(view.current.unwrap().at, None, "no longer in the milonga");
         assert_eq!(view.next.unwrap().path, "a3");
     }
@@ -626,7 +632,7 @@ mod tests {
         let (mut player, _deck) = player();
         let m = milonga(&[&["a1", "/x/missing.mp3", "a3"]], &[]);
         player.play_from(&m, track(0, 0)).unwrap();
-        let view = player.view(&m);
+        let view = player.view(&m, false);
         assert_eq!(view.next.unwrap().path, "a3");
         assert_eq!(
             view.notice.as_deref(),
@@ -669,7 +675,7 @@ mod tests {
         player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
         sent(&deck);
         player.fade(&m).unwrap();
-        assert!(player.view(&m).fading);
+        assert!(player.view(&m, false).fading);
         assert_eq!(sent(&deck), ["fade 4000 then 1000"]);
 
         player.fade(&m).unwrap();
@@ -691,7 +697,7 @@ mod tests {
         player.resume();
         player.stop();
         assert_eq!(sent(&deck), ["pause", "resume", "stop"]);
-        let view = player.view(&m);
+        let view = player.view(&m, false);
         assert_eq!(view.state, PlayState::Stopped);
         assert!(view.current.is_none() && view.next.is_none());
     }
@@ -709,7 +715,7 @@ mod tests {
 
         assert!(player.replaced(true));
         assert_eq!(sent(&deck), ["stop"]);
-        let view = player.view(&milonga(&[&["x1"]], &[]));
+        let view = player.view(&milonga(&[&["x1"]], &[]), false);
         assert_eq!(view.state, PlayState::Stopped);
         assert!(view.current.is_none() && view.next.is_none());
     }
@@ -765,7 +771,7 @@ mod tests {
             sent(&new_deck),
             ["play 3", "seek 60000", "pause", "queue 4 gap 0"]
         );
-        let view = player.view(&m);
+        let view = player.view(&m, false);
         assert_eq!(view.state, PlayState::Paused);
         assert_eq!(view.current.unwrap().position_ms, 60_000);
 
@@ -789,7 +795,7 @@ mod tests {
             ["seek 60000", "seek 180000"],
             "not past the end"
         );
-        assert_eq!(player.view(&m).current.unwrap().position_ms, 180_000);
+        assert_eq!(player.view(&m, false).current.unwrap().position_ms, 180_000);
     }
 
     #[test]
@@ -799,7 +805,7 @@ mod tests {
         player.play_from(&m, track(0, 0)).unwrap();
         assert!(player.on_event(&m, DeckEvent::Position { token: 1, ms: 1500 }));
         assert!(!player.on_event(&m, DeckEvent::Position { token: 99, ms: 5 }));
-        let current = player.view(&m).current.unwrap();
+        let current = player.view(&m, false).current.unwrap();
         assert_eq!(current.position_ms, 1500);
         assert_eq!(current.duration_ms, Some(180_000));
     }
@@ -856,7 +862,7 @@ mod tests {
 
         unplugged.store(true, std::sync::atomic::Ordering::SeqCst);
         player.switch_deck(&m, fake_deck().0).unwrap();
-        let view = player.view(&m);
+        let view = player.view(&m, false);
         assert_eq!(view.state, PlayState::Stopped);
         assert_eq!(
             view.notice.as_deref(),

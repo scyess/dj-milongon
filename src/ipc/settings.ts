@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CortinaFolder } from "./bindings/CortinaFolder";
 import type { FoundTag } from "./bindings/FoundTag";
 import type { Preferences } from "./bindings/Preferences";
@@ -56,7 +56,24 @@ export function getTrackTags(path: string): Promise<FoundTag[]> {
   return invoke<FoundTag[]>("track_tags", { path });
 }
 
+/** Where the app records what went wrong (`problems.log`); null if it can't. */
+export function getProblemLog(): Promise<string | null> {
+  return invoke<string | null>("problem_log");
+}
+
 /** The DJ chose Settings… in the app's menu (or pressed ⌘,). */
-export function onOpenSettings(handler: () => void): Promise<UnlistenFn> {
-  return listen("open-settings", () => handler());
+export function onOpenSettings(handler: (section?: SettingsSection) => void): Promise<UnlistenFn> {
+  return listen<SettingsSection | null>("open-settings", (event) =>
+    handler(event.payload ?? undefined),
+  );
+}
+
+/** A part of the Settings window the page can open it at. */
+export type SettingsSection = "problem-log";
+
+/** Opens Settings at its Problem log section (from the page, as the menu does). */
+export function showProblemLog(): Promise<void> {
+  // To every window, as `emit` does: only the main window listens for it.
+  // (Not `emitTo("main", …)`: Tauri's test mocks don't support it.)
+  return emit("open-settings", "problem-log" satisfies SettingsSection);
 }

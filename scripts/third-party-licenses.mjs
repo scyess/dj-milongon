@@ -180,7 +180,10 @@ export function fillStandard(text, holders) {
 
 /** A license text as written: LF line endings, no byte-order mark, no trailing blank lines. */
 export function normalize(text) {
-  return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\s+$/, "");
+  return text
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/\s+$/, "");
 }
 
 /** A repository URL a person can open: "git+https://x.git" → "https://x". */

@@ -179,6 +179,77 @@ describe("the player bar", () => {
     expect(now).toHaveTextContent("Silence before the next track");
   });
 
+  it("warns across the window when the app stopped following playback, saying what to do", async () => {
+    await setup();
+    await rustSends(playing({ current: nowPlaying({ kind: "track", tanda: 0, index: 0 }) }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await rustSends(playing({ behind: true }));
+    const banner = screen.getByRole("alert");
+    expect(banner).toHaveTextContent("Something went wrong inside DJ Milongón.");
+    expect(banner).toHaveTextContent("if it doesn't, press Play");
+    expect(banner).toHaveTextContent("save your milonga and restart the app");
+    // Not squeezed into the player bar: above the milonga.
+    expect(bar().queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("hides the warning when asked, until the app falls behind again after a restart", async () => {
+    const { user } = await setup();
+    await rustSends(playing({ behind: true }));
+    await user.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // Rust keeps saying so (until a restart): it stays hidden.
+    await rustSends(playing({ behind: true }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("warns across the window when a command failed inside the app, saying what to do", async () => {
+    const { user } = await setup();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(() => emit("problem"));
+    const banner = screen.getByRole("alert");
+    expect(banner).toHaveTextContent(
+      "Something went wrong inside DJ Milongón, and what you just did may not have worked.",
+    );
+    expect(banner).toHaveTextContent("Save your milonga if you can, then restart the app.");
+    // Hidden, then a new failure: shown again, as it's news.
+    await user.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(() => emit("problem"));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("gives the playback warning when playback fell behind too", async () => {
+    const { user } = await setup();
+    await act(() => emit("problem"));
+    await rustSends(playing({ behind: true }));
+    expect(screen.getByRole("alert")).toHaveTextContent("if it doesn't, press Play");
+    // Hiding it hides both; the playback warning stays hidden.
+    await user.click(screen.getByRole("button", { name: "Hide" }));
+    await rustSends(playing({ behind: true }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows where the problem log is, in Settings", async () => {
+    const { user } = await setup();
+    await rustSends(playing({ behind: true }));
+    await user.click(screen.getByRole("button", { name: "Where's the log?" }));
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    const section = within(settings).getByRole("region", { name: "Problem log" });
+    expect(await within(section).findByText("/logs/dj-milongon/problems.log")).toBeInTheDocument();
+    expect(section).toHaveFocus();
+    expect(section).toHaveClass("highlighted");
+
+    // Opened any other way (the menu, ⌘,): as usual, nothing highlighted.
+    await user.click(within(settings).getByRole("button", { name: "Done" }));
+    await act(() => emit("open-settings"));
+    const again = within(await screen.findByRole("dialog", { name: "Settings" }));
+    const plain = again.getByRole("region", { name: "Problem log" });
+    expect(await within(plain).findByText("/logs/dj-milongon/problems.log")).toBeInTheDocument();
+    expect(plain).not.toHaveClass("highlighted");
+    expect(plain).not.toHaveFocus();
+    expect(again.getByRole("button", { name: "Done" })).toHaveFocus();
+  });
+
   it("moves within the track by dragging the position slider", async () => {
     const { calls } = await setup({
       playback_seek: (args) =>

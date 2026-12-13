@@ -21,4 +21,9 @@ current: NowPlaying | null, next: NowPlaying | null,
 /**
  * Something the DJ should know, e.g. a track that was skipped.
  */
-notice: string | null, };
+notice: string | null, 
+/**
+ * The app couldn't handle an event from the audio (see the problem
+ * log): what it shows may no longer follow what plays.
+ */
+behind: boolean, };

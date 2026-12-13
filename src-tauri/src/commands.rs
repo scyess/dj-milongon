@@ -4,6 +4,7 @@
 //! convert errors to strings the UI can show.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize, Serializer};
@@ -14,7 +15,7 @@ use ts_rs::TS;
 
 use crate::display::{DisplayFeed, DisplaySetup, DisplayView, Screen, screen_choice, screen_names};
 use crate::milonga::look::DisplayLook;
-use crate::milonga::model::DEFAULT_FADE_MS;
+use crate::milonga::model::{DEFAULT_FADE_MS, Milonga};
 use crate::playback::device::SystemDevices;
 use crate::playback::loader::FileLoader;
 use crate::playback::order::PlayPos;
@@ -24,6 +25,7 @@ use crate::playback::outputs::{
 use crate::playback::player::{PlaybackError, PlaybackView, Player};
 use crate::playback::preview::{Preview, PreviewView};
 use crate::playback::silence::FileSilence;
+use crate::problems::{self, ProblemLog};
 use crate::session::{
     DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos, read_files,
 };
@@ -43,6 +45,9 @@ pub const DISPLAY_OPEN_EVENT: &str = "display-open";
 pub const DISPLAY_LOOK_EVENT: &str = "display-look";
 /// The event asking the main window to show the Settings window.
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
+/// The event telling the main window a command failed inside the app (it's
+/// in the problem log): the page asks the DJ to restart.
+const PROBLEM_EVENT: &str = "problem";
 /// The event asking the main window to show the About window.
 const OPEN_ABOUT_EVENT: &str = "open-about";
 /// The main window's label.
@@ -63,6 +68,19 @@ pub struct AppState {
     outputs: Mutex<Outputs>,
     settings: Mutex<SettingsStore>,
     display: Mutex<DisplayFeed>,
+    /// The app's record of what went wrong (`problems.log`).
+    problems: ProblemLog,
+    /// An event from the main deck couldn't be handled: playback views say
+    /// so from then on (`PlaybackView::behind`). Not a lock: it's read
+    /// while others are held, and set when a lock itself failed.
+    behind: AtomicBool,
+    /// Development builds only, for checking the problem log by hand:
+    /// `DJ_MILONGON_TEST_PROBLEM=1 npm run tauri dev` makes every event
+    /// from the main deck fail after it's handled (the music plays on, the
+    /// display follows), so the log records it and the player bar says the
+    /// app fell behind.
+    #[cfg(debug_assertions)]
+    test_problem: bool,
 }
 
 impl AppState {
@@ -79,6 +97,10 @@ impl AppState {
             outputs: Mutex::new(outputs),
             settings: Mutex::new(SettingsStore::default()),
             display: Mutex::new(DisplayFeed::default()),
+            problems: ProblemLog::start(),
+            behind: AtomicBool::new(false),
+            #[cfg(debug_assertions)]
+            test_problem: std::env::var_os("DJ_MILONGON_TEST_PROBLEM").is_some(),
         };
         (state, events)
     }
@@ -95,6 +117,12 @@ impl AppState {
         let mut outputs = self.outputs()?;
         let mut settings = self.settings()?;
         *settings = SettingsStore::open(path);
+        if let Some(problem) = settings.read_problem() {
+            self.problems.record(
+                "reading the settings",
+                format!("{problem}; the defaults are used instead"),
+            );
+        }
         let saved = settings.get();
         outputs.choose(saved.main_device.clone(), saved.preview_device.clone());
         player.set_volume(saved.volumes.main);
@@ -130,6 +158,16 @@ impl AppState {
         self.display.lock().map_err(|_| CommandError::Poisoned)
     }
 
+    /// The app's record of what went wrong.
+    pub fn problems(&self) -> &ProblemLog {
+        &self.problems
+    }
+
+    /// The player's view, saying whether the app fell behind playback.
+    fn playback_view(&self, player: &Player, milonga: &Milonga) -> PlaybackView {
+        player.view(milonga, self.behind.load(Ordering::Relaxed))
+    }
+
     /// The DJ's tag mapping, as it is now (a copy: the settings aren't
     /// held while files are read).
     fn tag_mapping(&self) -> Result<TagMapping, CommandError> {
@@ -159,11 +197,26 @@ pub enum CommandError {
     Task(String),
 }
 
+impl CommandError {
+    /// A failure of the app itself, not of what the DJ asked for: it's
+    /// recorded in the problem log, and the DJ is told where that is.
+    fn is_internal(&self) -> bool {
+        matches!(self, Self::Poisoned | Self::Task(_))
+    }
+}
+
 /// Tauri sends command errors to the UI as JSON. We send the message string,
-/// which the UI shows as-is; `invoke()` rejects its promise with it.
+/// which the UI shows as-is; `invoke()` rejects its promise with it. An
+/// internal error also says where its details are.
 impl Serialize for CommandError {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_string())
+        if self.is_internal() {
+            serializer.serialize_str(&format!(
+                "{self}. Restarting the app should help; Settings → Problem log says where the details are."
+            ))
+        } else {
+            serializer.serialize_str(&self.to_string())
+        }
     }
 }
 
@@ -174,9 +227,40 @@ where
     T: Send + 'static,
     F: FnOnce(&AppState) -> Result<T, CommandError> + Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(move || work(app.state::<AppState>().inner()))
-        .await
-        .map_err(|err| CommandError::Task(err.to_string()))?
+    let worker = app.clone();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || work(worker.state::<AppState>().inner()))
+            .await
+            .unwrap_or_else(|err| Err(CommandError::Task(err.to_string())));
+    if let Err(err) = &result
+        && err.is_internal()
+    {
+        app.state::<AppState>()
+            .problems()
+            .record(command_name::<F>(), err);
+        // To the main window, whichever window asked: the DJ is there.
+        let _ = app.emit_to(MAIN_WINDOW, PROBLEM_EVENT, ());
+    }
+    result
+}
+
+/// The command a `blocking` closure belongs to, from its type's name:
+/// "dj_milongon::commands::milonga_open::{{closure}}::{{closure}}" →
+/// "milonga_open".
+fn command_name<F>() -> &'static str {
+    std::any::type_name::<F>()
+        .split("::")
+        .take_while(|part| !part.starts_with('{'))
+        .last()
+        .unwrap_or("a command")
+}
+
+/// Where the problem log is (`problems.log`), for the DJ to find it;
+/// `None` if the app has no folder for it.
+#[tauri::command]
+pub fn problem_log(app: AppHandle) -> Option<String> {
+    let path = app.state::<AppState>().problems().path()?;
+    Some(path.to_string_lossy().into_owned())
 }
 
 /// The app's version, so the UI can show it: from package.json, its one
@@ -332,7 +416,7 @@ fn milonga_changed(
 ) -> Result<(), CommandError> {
     let mut player = state.player()?;
     player.refresh(session.milonga());
-    let view = player.view(session.milonga());
+    let view = state.playback_view(&player, session.milonga());
     emit(app, PLAYBACK_EVENT, &view);
     follow_display(app, state, session, &view, true)
 }
@@ -404,7 +488,9 @@ fn close_display(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(DISPLAY_WINDOW)
         && let Err(err) = window.destroy()
     {
-        eprintln!("could not close the display: {err}");
+        app.state::<AppState>()
+            .problems()
+            .record("closing the display", err);
     }
 }
 
@@ -417,36 +503,69 @@ fn emit<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: &T) {
 
 /// Receives the decks' events (position, started, finished) and keeps the
 /// controllers and the UI up to date. Runs for the life of the app, on two
-/// plain threads that sleep until an event arrives.
+/// plain threads that sleep until an event arrives. An event that can't be
+/// handled is recorded in the problem log; for the main deck, the DJ is
+/// also told playback may no longer be followed (`PlaybackView::behind`).
 pub fn run_event_loops(app: &AppHandle, events: DeckEvents) {
     let main_app = app.clone();
     std::thread::spawn(move || {
-        for event in events.main {
-            let state = main_app.state::<AppState>();
-            let _ = (|| -> Result<(), CommandError> {
+        let state = main_app.state::<AppState>();
+        problems::follow(
+            events.main,
+            "playback events",
+            state.problems(),
+            |event| {
                 let session = state.session()?;
                 let mut player = state.player()?;
                 if player.on_event(session.milonga(), event) {
-                    let view = player.view(session.milonga());
+                    let view = state.playback_view(&player, session.milonga());
                     emit(&main_app, PLAYBACK_EVENT, &view);
                     follow_display(&main_app, state.inner(), &session, &view, false)?;
                 }
-                Ok(())
-            })();
-        }
+                #[cfg(debug_assertions)]
+                if state.test_problem {
+                    return Err(CommandError::Task(
+                        "DJ_MILONGON_TEST_PROBLEM: this event failed on purpose".into(),
+                    ));
+                }
+                Ok::<_, CommandError>(())
+            },
+            || fell_behind(&main_app, state.inner()),
+        );
     });
 
     let preview_app = app.clone();
     std::thread::spawn(move || {
-        for event in events.preview {
-            let state = preview_app.state::<AppState>();
-            if let Ok(mut preview) = state.preview()
-                && preview.on_event(event)
-            {
-                emit(&preview_app, PREVIEW_EVENT, &preview.view());
-            }
-        }
+        let state = preview_app.state::<AppState>();
+        problems::follow(
+            events.preview,
+            "preview events",
+            state.problems(),
+            |event| {
+                let mut preview = state.preview()?;
+                if preview.on_event(event) {
+                    emit(&preview_app, PREVIEW_EVENT, &preview.view());
+                }
+                Ok::<_, CommandError>(())
+            },
+            || {},
+        );
     });
+}
+
+/// The app couldn't handle an event from the main deck: from now on its
+/// playback views say so, starting with one sent now (if the locks allow).
+fn fell_behind(app: &AppHandle, state: &AppState) {
+    state.behind.store(true, Ordering::Relaxed);
+    if let Ok(session) = state.session()
+        && let Ok(player) = state.player()
+    {
+        emit(
+            app,
+            PLAYBACK_EVENT,
+            &state.playback_view(&player, session.milonga()),
+        );
+    }
 }
 
 /// The main output's state.
@@ -454,7 +573,7 @@ pub fn run_event_loops(app: &AppHandle, events: DeckEvents) {
 pub async fn playback_view(app: AppHandle) -> Result<PlaybackView, CommandError> {
     blocking(app, |state| {
         let session = state.session()?;
-        Ok(state.player()?.view(session.milonga()))
+        Ok(state.playback_view(&*state.player()?, session.milonga()))
     })
     .await
 }
@@ -468,7 +587,7 @@ pub async fn playback_play_from(app: AppHandle, at: PlayPos) -> Result<PlaybackV
         let mut player = state.player()?;
         state.outputs()?.ensure_main(&mut player)?;
         player.play_from(session.milonga(), at)?;
-        let view = player.view(session.milonga());
+        let view = state.playback_view(&player, session.milonga());
         follow_display(&handle, state, &session, &view, false)?;
         Ok(view)
     })
@@ -512,7 +631,7 @@ pub async fn audio_set_volume(
         }; // The player and preview are free again before the disk is touched.
         // Not worth failing over: the volume just isn't remembered.
         if let Err(err) = state.settings()?.update(|s| s.volumes = volumes) {
-            eprintln!("could not save the settings: {err}");
+            state.problems().record("saving the settings", err);
         }
         Ok(volumes)
     })
@@ -538,7 +657,7 @@ pub async fn preferences_set(
         let mut settings = state.settings()?;
         // Not worth failing over: the change holds until the app quits.
         if let Err(err) = settings.update(|s| s.preferences = preferences) {
-            eprintln!("could not save the settings: {err}");
+            state.problems().record("saving the settings", err);
         }
         Ok(settings.get().preferences.clone())
     })
@@ -567,7 +686,7 @@ pub async fn tag_mapping_set(
             let mut settings = state.settings()?;
             // Not worth failing over: the change holds until the app quits.
             if let Err(err) = settings.update(|s| s.tag_mapping = mapping.clone()) {
-                eprintln!("could not save the settings: {err}");
+                state.problems().record("saving the settings", err);
             }
         }
         // Reading every file is the slow part: done without the lock, so
@@ -641,7 +760,7 @@ pub async fn cortina_folder_choose(app: AppHandle) -> Result<Preferences, Comman
         if let Some(folder) = chosen {
             // Not worth failing over: the change holds until the app quits.
             if let Err(err) = settings.update(|s| s.preferences.cortina_folder = Some(folder)) {
-                eprintln!("could not save the settings: {err}");
+                state.problems().record("saving the settings", err);
             }
         }
         Ok(settings.get().preferences.clone())
@@ -785,7 +904,7 @@ pub async fn playback_seek(app: AppHandle, ms: u32) -> Result<PlaybackView, Comm
         let session = state.session()?;
         let mut player = state.player()?;
         player.seek(ms);
-        Ok(player.view(session.milonga()))
+        Ok(state.playback_view(&player, session.milonga()))
     })
     .await
 }
@@ -815,7 +934,7 @@ pub async fn playback_transport(
             Transport::Resume => player.resume(),
             Transport::FadeCortina => player.fade(session.milonga())?,
         }
-        let view = player.view(session.milonga());
+        let view = state.playback_view(&player, session.milonga());
         follow_display(&handle, state, &session, &view, false)?;
         Ok(view)
     })
@@ -902,9 +1021,13 @@ pub async fn audio_set_device(
         });
         // Not worth failing the switch over: the choice just isn't remembered.
         if let Err(err) = saved {
-            eprintln!("could not save the settings: {err}");
+            state.problems().record("saving the settings", err);
         }
-        emit(&handle, PLAYBACK_EVENT, &player.view(session.milonga()));
+        emit(
+            &handle,
+            PLAYBACK_EVENT,
+            &state.playback_view(&player, session.milonga()),
+        );
         emit(&handle, PREVIEW_EVENT, &preview.view());
         Ok(outputs.view())
     })
@@ -982,7 +1105,7 @@ pub async fn display_open(
                 .settings()?
                 .update(|settings| settings.display_screen = screen);
             if let Err(err) = saved {
-                eprintln!("could not save the display monitor: {err}");
+                state.problems().record("saving the display monitor", err);
             }
             let _ = handle.emit_to(MAIN_WINDOW, DISPLAY_OPEN_EVENT, true);
         }
@@ -1021,7 +1144,9 @@ fn open_display_window(app: &AppHandle, screen: Option<&str>) -> Result<(), Comm
         && let Err(err) = window.set_fullscreen(true)
     {
         // The window is open all the same: the DJ can still make it full screen.
-        eprintln!("could not make the display full screen: {err}");
+        app.state::<AppState>()
+            .problems()
+            .record("making the display full screen", err);
     }
     Ok(())
 }
@@ -1049,7 +1174,7 @@ pub async fn display_fullscreen(app: AppHandle) -> Result<(), CommandError> {
                 .settings()?
                 .update(|settings| settings.display_screen = Some(name));
             if let Err(err) = saved {
-                eprintln!("could not save the display monitor: {err}");
+                state.problems().record("saving the display monitor", err);
             }
         }
         Ok(())
@@ -1111,7 +1236,11 @@ fn allow_image(app: &AppHandle, look: &DisplayLook) {
     if let Some(path) = &look.image
         && let Err(err) = app.asset_protocol_scope().allow_file(path)
     {
-        eprintln!("could not let the display read {path}: {err}");
+        // Not its path: the log never names the DJ's files.
+        let reason = err.to_string().replace(path.as_str(), "(the image)");
+        app.state::<AppState>()
+            .problems()
+            .record("letting the display read its background image", reason);
     }
 }
 
@@ -1136,5 +1265,28 @@ mod tests {
             serde_json::to_string(&err).unwrap(),
             r#""there is no tanda 3""#
         );
+    }
+
+    #[test]
+    fn an_internal_error_says_where_its_details_are() {
+        let message = serde_json::to_string(&CommandError::Poisoned).unwrap();
+        assert!(message.starts_with(r#""internal error: a lock was poisoned"#));
+        assert!(message.ends_with(r#"Settings → Problem log says where the details are.""#));
+        let task = serde_json::to_string(&CommandError::Task("cancelled".into())).unwrap();
+        assert!(task.contains("cancelled. Restarting the app"));
+        // What the DJ asked for that couldn't be done isn't the app's own failure.
+        assert!(!CommandError::NotInMilonga.is_internal());
+    }
+
+    #[test]
+    fn a_blocking_closure_is_named_after_its_command() {
+        fn name_of<F>(_: F) -> &'static str {
+            command_name::<F>()
+        }
+        assert_eq!(
+            name_of(|| ()),
+            "a_blocking_closure_is_named_after_its_command"
+        );
+        assert_eq!(command_name::<u8>(), "u8");
     }
 }

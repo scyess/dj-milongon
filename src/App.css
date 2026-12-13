@@ -6,6 +6,9 @@
   --border: #d4d4d8;
   --accent: #2563eb;
   --error: #b91c1c;
+  --warning-bg: #fef3c7;
+  --warning-text: #78350f;
+  --warning-border: #f59e0b;
   --row-alt: #f8f8f9;
   --row-hover: #eef2ff;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
@@ -23,6 +26,9 @@
     --border: #3a3a40;
     --accent: #60a5fa;
     --error: #f87171;
+    --warning-bg: #422006;
+    --warning-text: #fde68a;
+    --warning-border: #b45309;
     --row-alt: #29292d;
     --row-hover: #2e3448;
   }
@@ -57,6 +63,46 @@ body {
 
 .app-version {
   color: var(--muted);
+}
+
+/* The problem banner: across the window, above the milonga; its text wraps. */
+.problem-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  border-bottom: 2px solid var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.problem-banner p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+
+.problem-banner-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Settings' Problem log section, when the banner's "Where's the log?" opened it. */
+.setting-section.highlighted {
+  padding: 4px 8px 8px;
+  margin-inline: -8px;
+  border: 2px solid var(--warning-border);
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  outline: none;
+}
+
+.setting-section.highlighted .setting-hint,
+.setting-section.highlighted .setting-folder-path {
+  color: inherit;
 }
 
 .app-panes {

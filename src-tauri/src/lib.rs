@@ -7,6 +7,7 @@ pub mod display;
 pub mod metadata;
 pub mod milonga;
 pub mod playback;
+pub mod problems;
 pub mod session;
 pub mod settings;
 pub mod tracks;
@@ -22,11 +23,27 @@ pub fn run() {
     // every command sees the saved settings (devices, volumes, preferences,
     // tag mapping).
     let (state, events) = AppState::new();
+    // A crash is recorded in the problem log (once its folder is known,
+    // below; one before that waits for it, unless the app ends first).
+    state.problems().record_crashes();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(move |app| {
+            // The system's place for app logs: ~/Library/Logs/<identifier>
+            // on macOS, the app's folder in AppData\Local on Windows.
+            match app.path().app_log_dir() {
+                Ok(dir) => app.state::<AppState>().problems().use_dir(dir),
+                Err(err) => eprintln!("no folder for the problem log: {err}"),
+            }
             if let Ok(dir) = app.path().app_config_dir() {
+                // Once, after the identifier changed (1.0.1 → 1.1.0): the
+                // settings move to the new folder.
+                if let Err(err) = settings::adopt_earlier_settings(&dir) {
+                    app.state::<AppState>()
+                        .problems()
+                        .record("copying the settings from the earlier folder", err);
+                }
                 app.state::<AppState>()
                     .use_settings(settings::settings_path(&dir))?;
             }
@@ -36,6 +53,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
+            commands::problem_log,
             commands::milonga_view,
             commands::preferences,
             commands::audio_volumes,

@@ -12,6 +12,7 @@ export function makePlayback(overrides: Partial<PlaybackView> = {}): PlaybackVie
     current: null,
     next: null,
     notice: null,
+    behind: false,
     ...overrides,
   };
 }

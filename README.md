@@ -104,6 +104,7 @@ It builds only committed code, since the installer is labelled with that commit'
 
 ## Troubleshooting
 
+- **Something went wrong during a milonga**: the app notes problems it couldn't show you at the time in a problem log, `problems.log`, with the date and time (UTC). **Settings → Problem log** says where it is: on macOS `~/Library/Logs/com.djmilongon/`, on Windows `%LOCALAPPDATA%\com.djmilongon\logs\`. It never names your music files. It stays small: past 1 MB it becomes `problems.old.log`. If a warning appears across the top of the window, it says what to do; restarting the app clears it.
 - **`cargo: command not found`** (or `rustup`): open a new terminal after installing rustup. If that doesn't help: on macOS, add `. "$HOME/.cargo/env"` to `~/.zshrc`; on Windows, add `%USERPROFILE%\.cargo\bin` to your `PATH`.
 - **`npm doctor` says to use a newer Node or npm**: that's npm's own health check (note: no `run`), which compares with the newest releases. This project's check is `npm run check-setup`; any Node from 26 on is fine.
 - **`npm install` fails with "Unsupported engine"**: your Node is older than 26. Install Node 26 or later (see above), then run `npm install` again.

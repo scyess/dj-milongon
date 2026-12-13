@@ -10,6 +10,8 @@ import { PlayerBar } from "./player/PlayerBar";
 import { modalOpen } from "./shared/modal";
 import { usePreferencesStore } from "./settings/preferencesStore";
 import { AboutDialog } from "./about/AboutDialog";
+import { usePlayerStore } from "./player/playerStore";
+import { ProblemBanner } from "./shared/ProblemBanner";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import "./shared/fields.css";
 import "./App.css";
@@ -53,6 +55,7 @@ function tagsReread() {
 function App() {
   const [version, setVersion] = useState<string | null>(null);
   const view = useMilongaStore((s) => s.view);
+  const behind = usePlayerStore((s) => s.playback?.behind ?? false);
   const selection = useMilongaStore((s) => s.selection);
   const generation = useMilongaStore((s) => s.generation);
 
@@ -91,6 +94,7 @@ function App() {
         <h1>DJ Milongón</h1>
         {version && <span className="app-version">v{version}</span>}
       </header>
+      <ProblemBanner behind={behind} />
       <main className="app-panes">
         <MilongaPane
           belowDetails={

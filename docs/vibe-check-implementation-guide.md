@@ -965,17 +965,17 @@ Check or an independent determination that the system is suitable for release.
 
 | Task | Related findings | Status | Verification and change references |
 |---|---|---|---|
-| IMP-01 | REL-01 | Pending | |
+| IMP-01 | REL-01 | Verified complete | Built 2026-12-13 (version 1.1.0): `src-tauri/src/problems.rs` (problem log, `follow` for both deck-event loops, crash hook), `PlaybackView::behind` and the player bar's note, Settings → Problem log. RED: `a_recorded_problem_is_a_dated_line_naming_the_operation` and `a_failing_event_handler_is_recorded_and_reported_and_the_rest_handled` failed against an empty implementation (no file; failure not reported); GREEN after. Bounded: `a_long_session_keeps_the_log_small`. clippy (debug and release), cargo fmt, both coverage gates pass (problems.rs 99.2% lines; Rust total 98.5%). Manual (owner, 2026-12-13, `DJ_MILONGON_TEST_PROBLEM=1 npm run tauri dev`): the log held a dated `crash:` line and one `playback events: … failed on purpose` line a minute, each later one `(it also happened 597–601 more times after the previous entry)`, about 10 events a second collapsed; the banner appeared across the window, its "Where's the log?" opened Settings at the Problem log section. From that check: the note moved from the player bar (cut off at the owner's window width) to a banner saying what to do; command internal errors are recorded and shown in it too; the identifier became `com.djmilongon` (Finder took the `com.djmilongon.app` log folder for an application), settings copied over once (checked: byte-identical on the owner's Mac). Code review: repeat counts are now written when a burst stops (each minute, and on a flush) and the log restarts if it can't be rotated, with tests; the home folder is written `~`; an unreadable settings file is recorded. Final checks: Rust tests 294 passed, clippy (debug and release), formatting, Rust coverage 98.45% lines, frontend 327 tests and all four thresholds. |
 | IMP-02 | REL-02 | Pending | |
 | IMP-11 | DATA-04 | Pending | |
 | EXT-01 | REL-02, REL-03, DATA-04 | Pending | |
-| IMP-03 | TEST-01, REL-03 | Pending | |
+| IMP-03 | TEST-01, REL-03 | Partially complete | Before this work: `rust-toolchain.toml`, `.nvmrc` and `engines` pin the toolchain, and the "Checks" workflow builds every push on macOS and Windows (lint, type check, both test suites, clippy, bindings, release build). Missing: formatting checks and coverage gates in CI; a gate on commits made outside Claude Code (the repository's Git hooks check only the version line). |
 | INV-01 | TEST-01, REL-03 evidence gap | Pending | |
 | IMP-04 | TEST-02 | Pending | |
-| IMP-05 | TEST-03 | Pending | |
+| IMP-05 | TEST-03 | Partially complete | Before this work: the Checks workflow fails a push whose bindings are stale (macOS job). Missing: the same check locally. |
 | IMP-06 | MAINT-01 | Pending | |
-| IMP-07 | DOC-01, DOC-02 | Pending | |
-| IMP-09 | SEC-01 | Pending | |
+| IMP-07 | DOC-01, DOC-02 | Partially complete | DOC-01 already satisfied: milestone 7 built the cortina folder, default fade time and tag mapping that CLAUDE.md describes. DOC-02 still open: CLAUDE.md's coverage sentence omits exclusions and three frontend thresholds. |
+| IMP-09 | SEC-01 | Partially complete | Before this work (2026-12-10): the display window may call only its 4 (now 5) display commands, checked by `tests/permissions.rs` and the display page's tests. Missing: a content policy (`"csp": null`). |
 | INV-02 | MAINT-02 | Pending | |
 | IMP-08 | MAINT-02 | Pending, conditional on INV-02 | |
 | INV-03 | Correctness and Reliability open questions | Pending | |
@@ -997,9 +997,9 @@ Use these task statuses consistently:
 Record the actual checks and outcomes below. Do not overwrite the original Vibe Check report or change
 its severity ratings to reflect implementation progress.
 
-**Starting revision:** To be recorded by the implementer at the start of work. The report baseline was
-`main` at `de79837f3d551141e4f1c2031acbc95fe77010a8`, a clean tree of 22 commits; later work has already
-landed on that branch, so re-verify before starting.
+**Starting revision:** `main` at `8fa2ce0` (version 1.0.1), 44 commits, clean tree, recorded 2026-12-13.
+The report baseline `de79837` is 22 commits earlier. Work stays on `main` (owner's call), one commit per
+task, each bumping the version.
 
 **Final revision or change set:** To be recorded.
 
@@ -1009,6 +1009,13 @@ gate (lines 97.75, branches 89.98, functions 97.29, statements 99.14), eslint, p
 formatting all passed; the Rust test suite, clippy and the Rust coverage gate could not run because the
 host lacked the required system libraries, so their baseline is unknown rather than passing. Record the
 implementer's own baseline separately.
+
+Implementer's baseline (2026-12-13, `8fa2ce0`, macOS on Apple Silicon; Node 26.13.1, npm 11.20.0, Rust
+1.100.1): type check, eslint, `cargo fmt --check` and clippy pass; frontend tests 320 passed (29 files);
+frontend coverage lines 97.41, branches 89.73, functions 97.66, statements 96.37; Rust tests 274 passed, 0
+failed; Rust coverage 98.44% lines (gate 95, excluding main.rs, lib.rs, commands.rs, device.rs,
+testing.rs, tests/). `prettier --check .` failed on two files: this guide, and
+`scripts/third-party-licenses.mjs` (edited after formatting; nothing gates formatting, see TEST-01).
 
 **Review results:** To be recorded, including whether the review was independent.
 
