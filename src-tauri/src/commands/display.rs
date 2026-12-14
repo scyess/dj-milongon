@@ -5,8 +5,8 @@ use super::*;
 
 /// Moves the display along with playback (what changes: `DisplayFeed::follow`),
 /// and sends the display window what's new.
-pub(super) fn follow_display(
-    app: &AppHandle,
+pub(super) fn follow_display<R: Runtime>(
+    app: &AppHandle<R>,
     state: &AppState,
     session: &Session,
     playback: &PlaybackView,
@@ -30,7 +30,7 @@ pub(super) fn follow_display(
 
 /// Closes the display window if it's open. Best effort: the milonga has
 /// already changed, so a failure here mustn't fail the command.
-pub(super) fn close_display(app: &AppHandle) {
+pub(super) fn close_display<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(DISPLAY_WINDOW)
         && let Err(err) = window.destroy()
     {
@@ -43,18 +43,21 @@ pub(super) fn close_display(app: &AppHandle) {
 /// What the display window shows now (it asks once when it opens, then
 /// follows the `display` event).
 #[tauri::command]
-pub async fn display_view(app: AppHandle) -> Result<DisplayView, CommandError> {
+pub async fn display_view<R: Runtime>(app: AppHandle<R>) -> Result<DisplayView, CommandError> {
     blocking(app, |state| Ok(state.display()?.shown())).await
 }
 
 /// The connected monitors, which one to offer, and whether the display is open.
 #[tauri::command]
-pub async fn display_setup(app: AppHandle) -> Result<DisplaySetup, CommandError> {
+pub async fn display_setup<R: Runtime>(app: AppHandle<R>) -> Result<DisplaySetup, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| display_setup_of(&handle, state)).await
 }
 
-fn display_setup_of(app: &AppHandle, state: &AppState) -> Result<DisplaySetup, CommandError> {
+fn display_setup_of<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+) -> Result<DisplaySetup, CommandError> {
     let screens = screens(app)?;
     let remembered = state.settings()?.get().display_screen.clone();
     Ok(DisplaySetup {
@@ -65,13 +68,15 @@ fn display_setup_of(app: &AppHandle, state: &AppState) -> Result<DisplaySetup, C
 }
 
 /// The connected monitors, each with a name that picks it out alone.
-fn named_monitors(app: &AppHandle) -> Result<Vec<(String, tauri::Monitor)>, CommandError> {
+fn named_monitors<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<Vec<(String, tauri::Monitor)>, CommandError> {
     let monitors = app.available_monitors().map_err(window_error)?;
     let names: Vec<Option<String>> = monitors.iter().map(|m| m.name().cloned()).collect();
     Ok(screen_names(&names).into_iter().zip(monitors).collect())
 }
 
-fn screens(app: &AppHandle) -> Result<Vec<Screen>, CommandError> {
+fn screens<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<Screen>, CommandError> {
     // Monitors are told apart by position: names can be shared or missing.
     let main = app
         .get_webview_window(MAIN_WINDOW)
@@ -95,8 +100,8 @@ fn screens(app: &AppHandle) -> Result<Vec<Screen>, CommandError> {
 /// in an ordinary window if `None`. It doesn't take the keyboard focus, so
 /// the DJ's shortcuts keep working. If it's already open, nothing changes.
 #[tauri::command]
-pub async fn display_open(
-    app: AppHandle,
+pub async fn display_open<R: Runtime>(
+    app: AppHandle<R>,
     screen: Option<String>,
 ) -> Result<DisplaySetup, CommandError> {
     let handle = app.clone();
@@ -113,7 +118,10 @@ pub async fn display_open(
     .await
 }
 
-fn open_display_window(app: &AppHandle, screen: Option<&str>) -> Result<(), CommandError> {
+fn open_display_window<R: Runtime>(
+    app: &AppHandle<R>,
+    screen: Option<&str>,
+) -> Result<(), CommandError> {
     let monitor = screen
         .map(|name| {
             named_monitors(app)?
@@ -153,7 +161,7 @@ fn open_display_window(app: &AppHandle, screen: Option<&str>) -> Result<(), Comm
 /// Makes the display window full screen on the monitor it's on now (the DJ
 /// may have left full screen and moved it), and remembers that monitor.
 #[tauri::command]
-pub async fn display_fullscreen(app: AppHandle) -> Result<(), CommandError> {
+pub async fn display_fullscreen<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         let Some(window) = handle.get_webview_window(DISPLAY_WINDOW) else {
@@ -182,7 +190,7 @@ pub async fn display_fullscreen(app: AppHandle) -> Result<(), CommandError> {
 /// (Windows has no key for it; the page handles Esc on macOS too, so both
 /// behave alike.)
 #[tauri::command]
-pub async fn display_leave_fullscreen(app: AppHandle) -> Result<(), CommandError> {
+pub async fn display_leave_fullscreen<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> {
     let handle = app.clone();
     blocking(app, move |_| {
         if let Some(window) = handle.get_webview_window(DISPLAY_WINDOW)
@@ -198,7 +206,7 @@ pub async fn display_leave_fullscreen(app: AppHandle) -> Result<(), CommandError
 /// Whether the display window is full screen (it shows a Full screen button
 /// when it isn't).
 #[tauri::command]
-pub async fn display_is_fullscreen(app: AppHandle) -> Result<bool, CommandError> {
+pub async fn display_is_fullscreen<R: Runtime>(app: AppHandle<R>) -> Result<bool, CommandError> {
     let handle = app.clone();
     // The window answers on the main thread: wait for it off the async runtime.
     blocking(app, move |_| {
@@ -213,7 +221,7 @@ pub async fn display_is_fullscreen(app: AppHandle) -> Result<bool, CommandError>
 /// How the display looks: the open milonga's look. (Asking for it also lets
 /// the display window read the image, through the asset protocol.)
 #[tauri::command]
-pub async fn display_look(app: AppHandle) -> Result<DisplayLook, CommandError> {
+pub async fn display_look<R: Runtime>(app: AppHandle<R>) -> Result<DisplayLook, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         let session = state.session()?;
@@ -228,7 +236,7 @@ pub async fn display_look(app: AppHandle) -> Result<DisplayLook, CommandError> {
 
 /// Lets the display window (and the main window's preview) load the look's
 /// image through the asset protocol: that one file, not its folder.
-fn allow_image(app: &AppHandle, look: &DisplayLook) {
+fn allow_image<R: Runtime>(app: &AppHandle<R>, look: &DisplayLook) {
     if let Some(path) = &look.image
         && let Err(err) = app.asset_protocol_scope().allow_file(path)
     {
@@ -242,7 +250,7 @@ fn allow_image(app: &AppHandle, look: &DisplayLook) {
 
 /// Closes the display window, if it's open.
 #[tauri::command]
-pub async fn display_close(app: AppHandle) -> Result<(), CommandError> {
+pub async fn display_close<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> {
     if let Some(window) = app.get_webview_window(DISPLAY_WINDOW) {
         window.destroy().map_err(window_error)?;
     }

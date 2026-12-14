@@ -47,5 +47,16 @@ opt-level = 3
 panic = "abort"
 strip = true
 
+[features]
+# The fake devices and files (`playback::testing`), for the integration
+# tests in `tests/` (a separate program, which sees only what's public).
+# Never in the app: only the dev-dependency below turns it on.
+test-support = []
+
 [dev-dependencies]
 tempfile = "3.27.0"
+# Tauri's test runtime (no window, no webview), for the integration tests.
+tauri = { version = "2", features = ["test"] }
+# This package itself, with its test support: dev-dependencies apply to the
+# tests only, so the app is built without it.
+dj-milongon = { path = ".", features = ["test-support"] }

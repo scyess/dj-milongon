@@ -50,14 +50,25 @@ impl Serialize for CommandError {
 }
 
 /// The command a `blocking` closure belongs to, from its type's name:
-/// "dj_milongon::commands::milonga::milonga_open::{{closure}}::{{closure}}" →
-/// "milonga_open".
-pub(super) fn command_name<F>() -> &'static str {
-    std::any::type_name::<F>()
+/// "dj_milongon::commands::milonga::milonga_open<tauri_runtime_wry::Wry<…>>
+/// ::{{closure}}::{{closure}}" → "milonga_open" (type parameters left out).
+pub(super) fn command_name<F>() -> String {
+    let mut plain = String::new();
+    let mut depth = 0;
+    for c in std::any::type_name::<F>().chars() {
+        match c {
+            '<' => depth += 1,
+            '>' => depth -= 1,
+            _ if depth == 0 => plain.push(c),
+            _ => {}
+        }
+    }
+    plain
         .split("::")
         .take_while(|part| !part.starts_with('{'))
         .last()
         .unwrap_or("a command")
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -87,7 +98,7 @@ mod tests {
 
     #[test]
     fn a_blocking_closure_is_named_after_its_command() {
-        fn name_of<F>(_: F) -> &'static str {
+        fn name_of<F>(_: F) -> String {
             command_name::<F>()
         }
         assert_eq!(
@@ -95,5 +106,22 @@ mod tests {
             "a_blocking_closure_is_named_after_its_command"
         );
         assert_eq!(command_name::<u8>(), "u8");
+    }
+
+    #[test]
+    fn a_generic_command_is_named_without_its_type_parameters() {
+        // Commands are generic over Tauri's runtime: their closures' type
+        // names carry it, `milonga_open<tauri_runtime_wry::Wry<…>>::{{closure}}`.
+        #[allow(clippy::extra_unused_type_parameters, reason = "only its name matters")]
+        fn generic_command<T>() -> String {
+            fn name_of<F>(_: F) -> String {
+                command_name::<F>()
+            }
+            name_of(|| ())
+        }
+        assert_eq!(
+            generic_command::<Vec<std::collections::HashMap<u8, u8>>>(),
+            "generic_command"
+        );
     }
 }

@@ -7,7 +7,7 @@ use super::*;
 
 /// The open milonga.
 #[tauri::command]
-pub async fn milonga_view(app: AppHandle) -> Result<MilongaView, CommandError> {
+pub async fn milonga_view<R: Runtime>(app: AppHandle<R>) -> Result<MilongaView, CommandError> {
     blocking(app, |state| Ok(state.session()?.view())).await
 }
 
@@ -27,7 +27,10 @@ pub enum Replaced {
 /// Replaces the open milonga with an empty one. The UI asks about unsaved
 /// changes first, and whether to stop the music (`stop`: see [`replace_milonga`]).
 #[tauri::command]
-pub async fn milonga_new(app: AppHandle, stop: bool) -> Result<Replaced, CommandError> {
+pub async fn milonga_new<R: Runtime>(
+    app: AppHandle<R>,
+    stop: bool,
+) -> Result<Replaced, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         // The new milonga's fade time is the app's default now.
@@ -44,8 +47,8 @@ pub async fn milonga_new(app: AppHandle, stop: bool) -> Result<Replaced, Command
 /// Opens a milonga file. The UI asks about unsaved changes first, and
 /// whether to stop the music (`stop`: see [`replace_milonga`]).
 #[tauri::command]
-pub async fn milonga_open(
-    app: AppHandle,
+pub async fn milonga_open<R: Runtime>(
+    app: AppHandle<R>,
     path: String,
     stop: bool,
 ) -> Result<Replaced, CommandError> {
@@ -69,8 +72,8 @@ pub async fn milonga_open(
 
 /// Saves the milonga: to `path` if given (Save As), else where it was last saved.
 #[tauri::command]
-pub async fn milonga_save(
-    app: AppHandle,
+pub async fn milonga_save<R: Runtime>(
+    app: AppHandle<R>,
     path: Option<String>,
 ) -> Result<MilongaView, CommandError> {
     blocking(app, move |state| {
@@ -92,7 +95,10 @@ pub async fn milonga_save(
 
 /// Applies an edit made in the editor (move, remove, override...).
 #[tauri::command]
-pub async fn milonga_edit(app: AppHandle, edit: Edit) -> Result<MilongaView, CommandError> {
+pub async fn milonga_edit<R: Runtime>(
+    app: AppHandle<R>,
+    edit: Edit,
+) -> Result<MilongaView, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         let mut session = state.session()?;
@@ -106,7 +112,10 @@ pub async fn milonga_edit(app: AppHandle, edit: Edit) -> Result<MilongaView, Com
 /// "Write changes back to original file": saves a track's overrides into its audio file's tags.
 /// Only ever called from the DJ's explicit action; never as a side effect.
 #[tauri::command]
-pub async fn milonga_write_tags(app: AppHandle, at: TrackPos) -> Result<MilongaView, CommandError> {
+pub async fn milonga_write_tags<R: Runtime>(
+    app: AppHandle<R>,
+    at: TrackPos,
+) -> Result<MilongaView, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         // In the lock order: the mapping (settings) is copied after the session.
@@ -122,8 +131,8 @@ pub async fn milonga_write_tags(app: AppHandle, at: TrackPos) -> Result<MilongaV
 
 /// Adds files and folders dropped from Finder to the milonga.
 #[tauri::command]
-pub async fn milonga_drop(
-    app: AppHandle,
+pub async fn milonga_drop<R: Runtime>(
+    app: AppHandle<R>,
     paths: Vec<String>,
     target: DropTarget,
 ) -> Result<DropResult, CommandError> {
@@ -154,8 +163,8 @@ pub async fn milonga_drop(
 
 /// The milonga changed: the player re-checks what's next, and the UI gets
 /// positions that match the new layout.
-pub(super) fn milonga_changed(
-    app: &AppHandle,
+pub(super) fn milonga_changed<R: Runtime>(
+    app: &AppHandle<R>,
     state: &AppState,
     session: &Session,
 ) -> Result<(), CommandError> {
@@ -176,8 +185,8 @@ pub(super) fn milonga_changed(
 /// back (nothing changed) if the DJ has changed the mapping since: the
 /// caller reads them again. (Checked under the session's lock, so a change
 /// saved later re-reads this milonga's files.)
-fn replace_milonga(
-    app: &AppHandle,
+fn replace_milonga<R: Runtime>(
+    app: &AppHandle<R>,
     state: &AppState,
     milonga: Session,
     stop: bool,
@@ -213,7 +222,9 @@ pub struct RecoveryOffer {
 
 /// What the last run left unsaved, if anything (see `recovery.rs`).
 #[tauri::command]
-pub async fn recovery_offer(app: AppHandle) -> Result<Option<RecoveryOffer>, CommandError> {
+pub async fn recovery_offer<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Option<RecoveryOffer>, CommandError> {
     blocking(app, |state| {
         Ok(state.recovery().offer().map(|snapshot| {
             // Named as it will be once restored: without its file if that's gone.
@@ -231,7 +242,10 @@ pub async fn recovery_offer(app: AppHandle) -> Result<Option<RecoveryOffer>, Com
 /// (`recovery_offer`). `stop` as for Open. The copy offered goes only once
 /// they're open.
 #[tauri::command]
-pub async fn recovery_restore(app: AppHandle, stop: bool) -> Result<Replaced, CommandError> {
+pub async fn recovery_restore<R: Runtime>(
+    app: AppHandle<R>,
+    stop: bool,
+) -> Result<Replaced, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         loop {
@@ -254,7 +268,7 @@ pub async fn recovery_restore(app: AppHandle, stop: bool) -> Result<Replaced, Co
 
 /// Removes the unsaved changes the last run left: the DJ discarded them.
 #[tauri::command]
-pub async fn recovery_discard(app: AppHandle) -> Result<(), CommandError> {
+pub async fn recovery_discard<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> {
     blocking(app, |state| {
         state.recovery().discard_offer();
         Ok(())
@@ -265,7 +279,7 @@ pub async fn recovery_discard(app: AppHandle) -> Result<(), CommandError> {
 /// Removes this run's copy of unsaved changes: the window is closing, and
 /// the DJ discarded them (or there were none).
 #[tauri::command]
-pub async fn recovery_clear(app: AppHandle) -> Result<(), CommandError> {
+pub async fn recovery_clear<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> {
     blocking(app, |state| {
         state.recovery().clear_now();
         Ok(())

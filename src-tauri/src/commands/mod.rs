@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize, Serializer};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use thiserror::Error;
 use ts_rs::TS;
@@ -82,7 +82,7 @@ pub const DISPLAY_WINDOW: &str = "display";
 
 /// Runs `work` on a blocking thread pool, so disk work never stalls Tauri's
 /// async runtime (which also serves the UI).
-async fn blocking<T, F>(app: AppHandle, work: F) -> Result<T, CommandError>
+async fn blocking<R: Runtime, T, F>(app: AppHandle<R>, work: F) -> Result<T, CommandError>
 where
     T: Send + 'static,
     F: FnOnce(&AppState) -> Result<T, CommandError> + Send + 'static,
@@ -97,7 +97,7 @@ where
     {
         app.state::<AppState>()
             .problems()
-            .record(command_name::<F>(), err);
+            .record(&command_name::<F>(), err);
         // To the main window, whichever window asked: the DJ is there.
         let _ = app.emit_to(MAIN_WINDOW, PROBLEM_EVENT, ());
     }
@@ -106,7 +106,7 @@ where
 
 /// Sends an event to the main window only: the display window needn't (and
 /// mustn't) hear about playback.
-fn emit<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: &T) {
+fn emit<R: Runtime, T: Serialize + Clone>(app: &AppHandle<R>, event: &str, payload: &T) {
     // Fails only if the window is gone, e.g. while the app quits.
     let _ = app.emit_to(MAIN_WINDOW, event, payload.clone());
 }

@@ -861,6 +861,7 @@ dependencies = [
 name = "dj-milongon"
 version = "0.0.0"
 dependencies = [
+ "dj-milongon",
  "lofty",
  "rodio",
  "serde",

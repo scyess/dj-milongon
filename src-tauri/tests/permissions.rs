@@ -166,6 +166,115 @@ fn every_command_is_defined_registered_and_declared() {
     assert_eq!(registered.into_iter().collect::<BTreeSet<_>>(), declared);
 }
 
+/// The page's TypeScript files under `dir` (tests and bindings aside).
+fn page_files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            if name != "bindings" {
+                page_files(&path, found);
+            }
+        } else if (name.ends_with(".ts") || name.ends_with(".tsx")) && !name.contains(".test.") {
+            found.push(path);
+        }
+    }
+}
+
+fn page_dir(sub: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../src")
+        .join(sub)
+}
+
+/// Every command name the page calls: `invoke("name"…)` or
+/// `invoke<Type>("name"…)`, in `src/ipc/` (the only place that may call
+/// `invoke`: `only_the_ipc_files_call_rust`).
+fn invoked() -> BTreeSet<String> {
+    let mut paths = Vec::new();
+    page_files(&page_dir("ipc"), &mut paths);
+    let mut names = BTreeSet::new();
+    for path in paths {
+        let text = read(&path);
+        for (at, _) in text.match_indices("invoke") {
+            // Not part of a longer name (`reinvoke`).
+            if text[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$')
+            {
+                continue;
+            }
+            let rest = &text[at + "invoke".len()..];
+            // An optional type argument, `<…>` (it may hold `<` itself).
+            let rest = if rest.starts_with('<') {
+                let mut depth = 0;
+                let end = rest
+                    .char_indices()
+                    .find(|&(_, c)| {
+                        depth += match c {
+                            '<' => 1,
+                            '>' => -1,
+                            _ => 0,
+                        };
+                        depth == 0
+                    })
+                    .map_or(rest.len(), |(i, _)| i + 1);
+                &rest[end..]
+            } else {
+                rest
+            };
+            // Prettier may break the line after `(`.
+            if let Some(call) = rest.trim_start().strip_prefix('(')
+                && let Some(quoted) = call.trim_start().strip_prefix('"')
+                && let Some(name) = quoted.split('"').next()
+            {
+                names.insert(name.to_owned());
+            }
+        }
+    }
+    names
+}
+
+#[test]
+fn only_the_ipc_files_call_rust() {
+    // Components never call `invoke` directly (CLAUDE.md): so the page's
+    // command names are all in `src/ipc/`, which the next test reads.
+    let mut paths = Vec::new();
+    page_files(&page_dir(""), &mut paths);
+    let ipc = page_dir("ipc");
+    let outside: Vec<_> = paths
+        .iter()
+        .filter(|path| !path.starts_with(&ipc))
+        .filter(|path| {
+            let text = read(path);
+            text.contains("@tauri-apps/api/core") && text.contains("invoke")
+        })
+        .collect();
+    assert!(
+        outside.is_empty(),
+        "invoke used outside src/ipc/: {outside:?}"
+    );
+}
+
+#[test]
+fn the_page_calls_exactly_the_commands_rust_has() {
+    // A command renamed or removed on one side only would compile and pass
+    // every other test, and fail only in use (Vibe Check TEST-02).
+    let invoked = invoked();
+    let declared = declared();
+    let unknown: Vec<_> = invoked.difference(&declared).collect();
+    assert!(
+        unknown.is_empty(),
+        "the page calls commands Rust doesn't have: {unknown:?}"
+    );
+    let unused: Vec<_> = declared.difference(&invoked).collect();
+    assert!(
+        unused.is_empty(),
+        "Rust has commands no page calls: {unused:?}"
+    );
+}
+
 #[test]
 fn the_main_window_may_call_every_command() {
     assert_eq!(commands_in(&granted("main")), declared());

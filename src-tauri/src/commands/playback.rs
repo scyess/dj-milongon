@@ -9,7 +9,7 @@ use super::*;
 /// plain threads that sleep until an event arrives. An event that can't be
 /// handled is recorded in the problem log; for the main deck, the DJ is
 /// also told playback may no longer be followed (`PlaybackView::behind`).
-pub fn run_event_loops(app: &AppHandle, events: DeckEvents) {
+pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
     let main_app = app.clone();
     std::thread::spawn(move || {
         let state = main_app.state::<AppState>();
@@ -58,7 +58,7 @@ pub fn run_event_loops(app: &AppHandle, events: DeckEvents) {
 
 /// The app couldn't handle an event from the main deck: from now on its
 /// playback views say so, starting with one sent now (if the locks allow).
-fn fell_behind(app: &AppHandle, state: &AppState) {
+fn fell_behind<R: Runtime>(app: &AppHandle<R>, state: &AppState) {
     state.behind.store(true, Ordering::Relaxed);
     if let Ok(session) = state.session()
         && let Ok(player) = state.player()
@@ -73,7 +73,7 @@ fn fell_behind(app: &AppHandle, state: &AppState) {
 
 /// The main output's state.
 #[tauri::command]
-pub async fn playback_view(app: AppHandle) -> Result<PlaybackView, CommandError> {
+pub async fn playback_view<R: Runtime>(app: AppHandle<R>) -> Result<PlaybackView, CommandError> {
     blocking(app, |state| {
         let session = state.session()?;
         Ok(state.playback_view(&*state.player()?, session.milonga()))
@@ -83,7 +83,10 @@ pub async fn playback_view(app: AppHandle) -> Result<PlaybackView, CommandError>
 
 /// Plays the milonga from a track or cortina, replacing whatever is playing.
 #[tauri::command]
-pub async fn playback_play_from(app: AppHandle, at: PlayPos) -> Result<PlaybackView, CommandError> {
+pub async fn playback_play_from<R: Runtime>(
+    app: AppHandle<R>,
+    at: PlayPos,
+) -> Result<PlaybackView, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         let session = state.session()?;
@@ -99,7 +102,7 @@ pub async fn playback_play_from(app: AppHandle, at: PlayPos) -> Result<PlaybackV
 
 /// Each output's volume (0 to 100).
 #[tauri::command]
-pub async fn audio_volumes(app: AppHandle) -> Result<Volumes, CommandError> {
+pub async fn audio_volumes<R: Runtime>(app: AppHandle<R>) -> Result<Volumes, CommandError> {
     blocking(app, |state| {
         let player = state.player()?;
         let preview = state.preview()?;
@@ -114,8 +117,8 @@ pub async fn audio_volumes(app: AppHandle) -> Result<Volumes, CommandError> {
 /// Sets an output's volume (0 to 100; more counts as 100), at once, and
 /// remembers it for the next launch.
 #[tauri::command]
-pub async fn audio_set_volume(
-    app: AppHandle,
+pub async fn audio_set_volume<R: Runtime>(
+    app: AppHandle<R>,
     role: OutputRole,
     volume: u8,
 ) -> Result<Volumes, CommandError> {
@@ -142,7 +145,10 @@ pub async fn audio_set_volume(
 
 /// Moves within the playing track or cortina.
 #[tauri::command]
-pub async fn playback_seek(app: AppHandle, ms: u32) -> Result<PlaybackView, CommandError> {
+pub async fn playback_seek<R: Runtime>(
+    app: AppHandle<R>,
+    ms: u32,
+) -> Result<PlaybackView, CommandError> {
     blocking(app, move |state| {
         let session = state.session()?;
         let mut player = state.player()?;
@@ -164,8 +170,8 @@ pub enum Transport {
 }
 
 #[tauri::command]
-pub async fn playback_transport(
-    app: AppHandle,
+pub async fn playback_transport<R: Runtime>(
+    app: AppHandle<R>,
     action: Transport,
 ) -> Result<PlaybackView, CommandError> {
     let handle = app.clone();
@@ -186,14 +192,16 @@ pub async fn playback_transport(
 
 /// The preview output's state.
 #[tauri::command]
-pub async fn preview_view(app: AppHandle) -> Result<Option<PreviewView>, CommandError> {
+pub async fn preview_view<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Option<PreviewView>, CommandError> {
     blocking(app, |state| Ok(state.preview()?.view())).await
 }
 
 /// Previews a file on the preview output.
 #[tauri::command]
-pub async fn preview_play(
-    app: AppHandle,
+pub async fn preview_play<R: Runtime>(
+    app: AppHandle<R>,
     path: String,
 ) -> Result<Option<PreviewView>, CommandError> {
     blocking(app, move |state| {
@@ -216,8 +224,8 @@ pub enum PreviewAction {
 }
 
 #[tauri::command]
-pub async fn preview_control(
-    app: AppHandle,
+pub async fn preview_control<R: Runtime>(
+    app: AppHandle<R>,
     action: PreviewAction,
 ) -> Result<Option<PreviewView>, CommandError> {
     blocking(app, move |state| {
@@ -235,7 +243,9 @@ pub async fn preview_control(
 
 /// The output devices and the current choices.
 #[tauri::command]
-pub async fn audio_devices(app: AppHandle) -> Result<AudioDevicesView, CommandError> {
+pub async fn audio_devices<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<AudioDevicesView, CommandError> {
     blocking(app, |state| Ok(state.outputs()?.view())).await
 }
 
@@ -243,8 +253,8 @@ pub async fn audio_devices(app: AppHandle) -> Result<AudioDevicesView, CommandEr
 /// it. An output that's already open switches right away; the main output
 /// not while music plays, since switching would cut it (paused is fine).
 #[tauri::command]
-pub async fn audio_set_device(
-    app: AppHandle,
+pub async fn audio_set_device<R: Runtime>(
+    app: AppHandle<R>,
     role: OutputRole,
     device: Option<String>,
 ) -> Result<AudioDevicesView, CommandError> {

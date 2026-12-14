@@ -20,5 +20,5 @@ pub mod outputs;
 pub mod player;
 pub mod preview;
 pub mod silence;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub mod testing;

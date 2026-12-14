@@ -7,7 +7,7 @@ use super::*;
 /// Where the problem log is (`problems.log`), for the DJ to find it;
 /// `None` if the app has no folder for it.
 #[tauri::command]
-pub fn problem_log(app: AppHandle) -> Option<String> {
+pub fn problem_log<R: Runtime>(app: AppHandle<R>) -> Option<String> {
     let path = app.state::<AppState>().problems().path()?;
     Some(path.to_string_lossy().into_owned())
 }
@@ -15,20 +15,20 @@ pub fn problem_log(app: AppHandle) -> Option<String> {
 /// The app's version, so the UI can show it: from package.json, its one
 /// source (tauri.conf.json's `version` points there).
 #[tauri::command]
-pub fn app_version(app: AppHandle) -> String {
+pub fn app_version<R: Runtime>(app: AppHandle<R>) -> String {
     app.package_info().version.to_string()
 }
 
 /// The DJ's preferences (the Settings window).
 #[tauri::command]
-pub async fn preferences(app: AppHandle) -> Result<Preferences, CommandError> {
+pub async fn preferences<R: Runtime>(app: AppHandle<R>) -> Result<Preferences, CommandError> {
     blocking(app, |state| Ok(state.settings()?.get().preferences.clone())).await
 }
 
 /// Changes the DJ's preferences, and remembers them for the next launch.
 #[tauri::command]
-pub async fn preferences_set(
-    app: AppHandle,
+pub async fn preferences_set<R: Runtime>(
+    app: AppHandle<R>,
     preferences: Preferences,
 ) -> Result<Preferences, CommandError> {
     let preferences = preferences.tidy();
@@ -46,7 +46,7 @@ pub async fn preferences_set(
 
 /// Which tags each track field is read from (the Settings window).
 #[tauri::command]
-pub async fn tag_mapping(app: AppHandle) -> Result<TagMapping, CommandError> {
+pub async fn tag_mapping<R: Runtime>(app: AppHandle<R>) -> Result<TagMapping, CommandError> {
     blocking(app, |state| state.tag_mapping()).await
 }
 
@@ -55,8 +55,8 @@ pub async fn tag_mapping(app: AppHandle) -> Result<TagMapping, CommandError> {
 /// DJ's overrides stay and still apply on top. Returns the mapping as kept;
 /// the UI then asks for the milonga again.
 #[tauri::command]
-pub async fn tag_mapping_set(
-    app: AppHandle,
+pub async fn tag_mapping_set<R: Runtime>(
+    app: AppHandle<R>,
     mapping: Option<TagMapping>,
 ) -> Result<TagMapping, CommandError> {
     let mapping = mapping.unwrap_or_default().tidy();
@@ -85,7 +85,10 @@ pub async fn tag_mapping_set(
 /// the Settings window can show where the DJ's files keep things. Only for
 /// the milonga's files: the page can't read just any file's tags.
 #[tauri::command]
-pub async fn track_tags(app: AppHandle, path: String) -> Result<Vec<FoundTag>, CommandError> {
+pub async fn track_tags<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+) -> Result<Vec<FoundTag>, CommandError> {
     blocking(app, move |state| {
         if !state.session()?.has_file(&path) {
             return Err(CommandError::NotInMilonga);
@@ -100,8 +103,8 @@ pub async fn track_tags(app: AppHandle, path: String) -> Result<Vec<FoundTag>, C
 /// than Rust reading its own setting: right after the DJ chooses another
 /// one, the UI shows it before Rust has saved it, and the list must match.
 #[tauri::command]
-pub async fn cortina_folder(
-    app: AppHandle,
+pub async fn cortina_folder<R: Runtime>(
+    app: AppHandle<R>,
     folder: Option<String>,
 ) -> Result<CortinaFolder, CommandError> {
     blocking(app, move |state| {
@@ -119,7 +122,9 @@ pub async fn cortina_folder(
 /// everything under the chosen folder, and the windows may load only the
 /// files Rust allows one by one. Cancelled: nothing changes.
 #[tauri::command]
-pub async fn cortina_folder_choose(app: AppHandle) -> Result<Preferences, CommandError> {
+pub async fn cortina_folder_choose<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Preferences, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         // No lock is held while the dialog waits for the DJ.

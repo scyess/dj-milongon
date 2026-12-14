@@ -13,74 +13,91 @@ pub mod session;
 pub mod settings;
 pub mod tracks;
 
-use commands::AppState;
-use tauri::{Emitter, Manager};
+use std::path::PathBuf;
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    // Managed before the app starts, for `setup` and every command. Tauri
-    // creates the windows, then runs `setup` at once on the main thread,
-    // before a page can call anything (its calls arrive on that thread): so
-    // every command sees the saved settings (devices, volumes, preferences,
-    // tag mapping).
-    let (state, events) = AppState::new();
-    // A crash is recorded in the problem log (once its folder is known,
-    // below; one before that waits for it, unless the app ends first).
-    state.problems().record_crashes();
-    tauri::Builder::default()
-        // Opening the app again brings this copy's window forward instead.
-        // Plugins start in `build()`, before the windows and before `setup`:
-        // a second copy exits there, before any folder is used (the recovery
-        // copy) or device opened. (If the plugin can't tell, e.g. another
-        // user account on the Mac, the recovery folder's own lock keeps the
-        // copies apart.)
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(main) = app.get_webview_window(commands::MAIN_WINDOW)
-                && let Err(err) = main
-                    .unminimize()
-                    .and_then(|()| main.show())
-                    .and_then(|()| main.set_focus())
-            {
-                app.state::<AppState>()
-                    .problems()
-                    .record("bringing the window forward", err);
-            }
-        }))
+use commands::AppState;
+use playback::outputs::DeckEvents;
+use tauri::{Emitter, Manager, Runtime};
+
+/// Where the app keeps its files: the system's folders for the app (from
+/// its identifier), temporary ones in tests.
+pub struct Folders {
+    /// The problem log.
+    pub logs: PathBuf,
+    /// The recovery copies of unsaved changes (in `recovery/`).
+    pub data: PathBuf,
+    /// The settings.
+    pub config: PathBuf,
+}
+
+impl Folders {
+    /// The system's folders for the app: on macOS `~/Library/Logs/<id>`
+    /// and `~/Library/Application Support/<id>`; on Windows the app's
+    /// folders in AppData. One the system can't name (practically never:
+    /// without a home folder) falls back to a temporary folder, so the app
+    /// starts all the same; why comes back, for the problem log.
+    fn of<R: Runtime>(app: &tauri::App<R>) -> (Self, Vec<String>) {
+        let mut problems = Vec::new();
+        let mut or_temporary = |found: tauri::Result<PathBuf>, what: &str| {
+            found.unwrap_or_else(|err| {
+                problems.push(format!("the {what} folder: {err}"));
+                std::env::temp_dir().join("com.djmilongon").join(what)
+            })
+        };
+        let folders = Self {
+            logs: or_temporary(app.path().app_log_dir(), "logs"),
+            data: or_temporary(app.path().app_data_dir(), "data"),
+            config: or_temporary(app.path().app_config_dir(), "config"),
+        };
+        (folders, problems)
+    }
+}
+
+/// The app as both the real one and the integration tests run it: its
+/// state, startup, commands and windows' events, on any Tauri runtime.
+/// `folders`: `None` for the system's. `more_setup`: what only the real app
+/// does at startup (its menus).
+pub fn app<R: Runtime>(
+    builder: tauri::Builder<R>,
+    state: AppState,
+    events: DeckEvents,
+    folders: Option<Folders>,
+    more_setup: impl FnOnce(&tauri::AppHandle<R>) -> tauri::Result<()> + Send + 'static,
+) -> tauri::Builder<R> {
+    builder
         .plugin(tauri_plugin_dialog::init())
+        // Managed before the app starts, for `setup` and every command. Tauri
+        // creates the windows, then runs `setup` at once on the main thread,
+        // before a page can call anything (its calls arrive on that thread):
+        // so every command sees the saved settings (devices, volumes,
+        // preferences, tag mapping).
         .manage(state)
         .setup(move |app| {
-            // The system's place for app logs: ~/Library/Logs/<identifier>
-            // on macOS, the app's folder in AppData\Local on Windows.
-            match app.path().app_log_dir() {
-                Ok(dir) => app.state::<AppState>().problems().use_dir(dir),
-                Err(err) => eprintln!("no folder for the problem log: {err}"),
+            let (folders, problems) = match folders {
+                Some(folders) => (folders, Vec::new()),
+                None => Folders::of(app),
+            };
+            let state = app.state::<AppState>();
+            state.problems().use_dir(folders.logs);
+            for problem in problems {
+                state.problems().record(
+                    "finding the app's folders (a temporary one is used)",
+                    problem,
+                );
             }
             // The copy of unsaved changes, in the app's own folder: one an
             // earlier run left is offered when the page asks.
-            match app.path().app_data_dir() {
-                Ok(dir) => {
-                    app.state::<AppState>()
-                        .recovery()
-                        .use_dir(dir.join("recovery"));
-                }
-                Err(err) => app
-                    .state::<AppState>()
+            state.recovery().use_dir(folders.data.join("recovery"));
+            // Once, after the identifier changed (1.0.1 → 1.1.0): the
+            // settings move to the new folder.
+            if let Err(err) = settings::adopt_earlier_settings(&folders.config) {
+                state
                     .problems()
-                    .record("finding the recovery folder", err),
+                    .record("copying the settings from the earlier folder", err);
             }
-            if let Ok(dir) = app.path().app_config_dir() {
-                // Once, after the identifier changed (1.0.1 → 1.1.0): the
-                // settings move to the new folder.
-                if let Err(err) = settings::adopt_earlier_settings(&dir) {
-                    app.state::<AppState>()
-                        .problems()
-                        .record("copying the settings from the earlier folder", err);
-                }
-                app.state::<AppState>()
-                    .use_settings(settings::settings_path(&dir))?;
-            }
+            state.use_settings(settings::settings_path(&folders.config))?;
             commands::run_event_loops(app.handle(), events);
-            commands::install_menu(app.handle())?;
+            more_setup(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -135,7 +152,41 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+}
+
+/// The app's configuration, capabilities and pages, built into it (once:
+/// the integration tests use it too).
+pub fn context<R: Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let (state, events) = AppState::new();
+    // A crash is recorded in the problem log (once its folder is known, at
+    // startup; one before that waits for it, unless the app ends first).
+    state.problems().record_crashes();
+    let builder = tauri::Builder::default()
+        // Opening the app again brings this copy's window forward instead.
+        // Plugins start in `build()`, before the windows and before `setup`:
+        // a second copy exits there, before any folder is used (the recovery
+        // copy) or device opened. (If the plugin can't tell, e.g. another
+        // user account on the Mac, the recovery folder's own lock keeps the
+        // copies apart.)
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(main) = app.get_webview_window(commands::MAIN_WINDOW)
+                && let Err(err) = main
+                    .unminimize()
+                    .and_then(|()| main.show())
+                    .and_then(|()| main.set_focus())
+            {
+                app.state::<AppState>()
+                    .problems()
+                    .record("bringing the window forward", err);
+            }
+        }));
+    app(builder, state, events, None, commands::install_menu)
+        .build(context())
         .expect("error while building tauri application")
         .run(|app, event| {
             // Quitting (⌘Q too, which doesn't ask the window first): a

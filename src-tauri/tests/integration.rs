@@ -1,0 +1,333 @@
+//! Integration tests: the page's calls into Rust, through the real command
+//! registration, permissions and events (Tauri's test runtime: no window
+//! system, no webview, no sound hardware). Only the key joins between the
+//! page and Rust, a happy path and at most an error case each: the business
+//! rules are the unit tests' job (the owner's testing pyramid).
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder};
+use tauri::webview::InvokeRequest;
+use tauri::{App, Listener, Manager, WebviewWindow, WebviewWindowBuilder};
+
+use dj_milongon_lib::commands::{AppState, Parts};
+use dj_milongon_lib::playback::testing::{FakeDevices, FakeLoader, FakeSilence};
+use dj_milongon_lib::{Folders, app};
+
+/// The app, on the test runtime, with fake devices and its folders in a
+/// temporary one.
+struct TestApp {
+    app: App<MockRuntime>,
+    dir: tempfile::TempDir,
+}
+
+impl TestApp {
+    fn start() -> Self {
+        Self::start_in(tempfile::tempdir().unwrap())
+    }
+
+    /// Started with its folders in `dir` (a second start: after a crash).
+    fn start_in(dir: tempfile::TempDir) -> Self {
+        let (state, events) = AppState::with_parts(Parts {
+            outputs: Box::new(FakeDevices::default()),
+            player_files: Box::new(FakeLoader),
+            preview_files: Box::new(FakeLoader),
+            silence: Box::new(FakeSilence),
+        });
+        let folders = Folders {
+            logs: dir.path().join("logs"),
+            data: dir.path().join("data"),
+            config: dir.path().join("config"),
+        };
+        let mut app = app(mock_builder(), state, events, Some(folders), |_| Ok(()))
+            .build(dj_milongon_lib::context())
+            .unwrap();
+        // One turn of the event loop runs the app's startup (`setup`: its
+        // folders, settings, the main window). Deprecated only for its use
+        // in a loop, which would busy-wait.
+        #[allow(deprecated)]
+        app.run_iteration(|_, _| {});
+        Self { app, dir }
+    }
+
+    /// The app's state (for what the page can't see: the recovery copy).
+    fn state(&self) -> tauri::State<'_, AppState> {
+        self.app.state::<AppState>()
+    }
+
+    /// A copy of a test audio file, in the app's temporary folder.
+    fn track(&self, fixture: &str) -> PathBuf {
+        let path = self.dir.path().join(fixture);
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(fixture);
+        std::fs::copy(source, &path).unwrap();
+        path
+    }
+
+    /// The main window, as the app opened it at startup.
+    fn main(&self) -> WebviewWindow<MockRuntime> {
+        self.app
+            .get_webview_window("main")
+            .expect("the app opens its main window at startup")
+    }
+
+    /// The display window (opened here: the app opens it only on a monitor).
+    fn display(&self) -> WebviewWindow<MockRuntime> {
+        WebviewWindowBuilder::new(&self.app, "display", Default::default())
+            .build()
+            .unwrap()
+    }
+}
+
+/// The events named `event` that reach `window`, as the page hears them.
+fn events(window: &WebviewWindow<MockRuntime>, event: &str) -> Receiver<Value> {
+    let (sent, received) = channel();
+    window.listen(event, move |event| {
+        let _ = sent.send(serde_json::from_str(event.payload()).unwrap_or(Value::Null));
+    });
+    received
+}
+
+/// The next event `events` gets (waiting briefly: some come from threads).
+fn next(events: &Receiver<Value>) -> Value {
+    events.recv_timeout(Duration::from_secs(5)).unwrap()
+}
+
+/// Calls a command as the page does, from `window`: its answer, or its error.
+fn invoke(window: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result<Value, Value> {
+    get_ipc_response(
+        window,
+        InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            // The app's own page, as the system names it (Tauri's own test
+            // pattern): what the capabilities allow.
+            url: if cfg!(any(windows, target_os = "android")) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
+            body: InvokeBody::Json(args),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|body| body.deserialize::<Value>().unwrap())
+}
+
+/// Drops `paths` into a new tanda, as from Finder; the milonga's view.
+fn drop_tracks(main: &WebviewWindow<MockRuntime>, paths: &[&Path]) -> Value {
+    let mut dropped = invoke(
+        main,
+        "milonga_drop",
+        json!({ "paths": paths, "target": { "kind": "newTanda" } }),
+    )
+    .unwrap();
+    dropped["view"].take()
+}
+
+#[test]
+fn a_milonga_is_built_saved_and_opened_again() {
+    let app = TestApp::start();
+    let main = app.main();
+    let changes = events(&main, "playback");
+    let track = app.track("tagged.mp3");
+    let view = drop_tracks(&main, &[&track]);
+    assert_eq!(view["tandas"][0]["tracks"].as_array().unwrap().len(), 1);
+    assert_eq!(view["dirty"], true);
+    // The milonga changed: the player bar hears about it.
+    assert_eq!(next(&changes)["state"], "stopped");
+
+    let edited = invoke(
+        &main,
+        "milonga_edit",
+        json!({ "edit": { "kind": "setFadeMs", "ms": 5000 } }),
+    );
+    assert_eq!(edited.unwrap()["fadeMs"], 5000);
+    let path = app.dir.path().join("Saturday.milonga");
+    let saved = invoke(&main, "milonga_save", json!({ "path": path })).unwrap();
+    assert_eq!(saved["name"], "Saturday");
+    assert_eq!(saved["dirty"], false);
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("cortinaFadeMs: 5000")
+    );
+
+    invoke(&main, "milonga_new", json!({ "stop": false })).unwrap();
+    let opened = invoke(
+        &main,
+        "milonga_open",
+        json!({ "path": path, "stop": false }),
+    )
+    .unwrap();
+    assert_eq!(opened["kind"], "done");
+    assert_eq!(opened["view"]["fadeMs"], 5000);
+    assert_eq!(
+        opened["view"]["tandas"][0]["tracks"][0]["track"]["path"],
+        json!(track)
+    );
+}
+
+#[test]
+fn a_file_that_isnt_a_milonga_is_refused_with_a_reason() {
+    let app = TestApp::start();
+    let main = app.main();
+    let not_a_milonga = app.dir.path().join("notes.milonga");
+    std::fs::write(&not_a_milonga, "just some notes\n").unwrap();
+    let refused = invoke(
+        &main,
+        "milonga_open",
+        json!({ "path": not_a_milonga, "stop": false }),
+    );
+    let message = refused.unwrap_err();
+    assert!(
+        message
+            .as_str()
+            .is_some_and(|m| m.contains("not a valid milonga file")),
+        "{message}"
+    );
+}
+
+#[test]
+fn playing_reaches_the_player_bar_and_the_dancers_display() {
+    let app = TestApp::start();
+    let main = app.main();
+    let display = app.display();
+    let shown = events(&display, "display");
+    // The dancers' screen never hears the player bar's events.
+    let leaked = events(&display, "playback");
+    drop_tracks(
+        &main,
+        &[&app.track("tagged.mp3"), &app.track("tagged.flac")],
+    );
+
+    let at = json!({ "kind": "track", "tanda": 0, "index": 0 });
+    let playing = invoke(&main, "playback_play_from", json!({ "at": at })).unwrap();
+    assert_eq!(playing["state"], "playing");
+    assert_eq!(playing["current"]["at"], at);
+    assert_eq!(
+        playing["next"]["at"],
+        json!({ "kind": "track", "tanda": 0, "index": 1 })
+    );
+    // The display shows the tanda (after the milonga's own change, when dropped).
+    let mut view = next(&shown);
+    while view["kind"] != "tanda" {
+        view = next(&shown);
+    }
+    assert_eq!(view["current"], 0);
+    let paused = invoke(&main, "playback_transport", json!({ "action": "pause" })).unwrap();
+    assert_eq!(paused["state"], "paused");
+    assert!(leaked.try_recv().is_err());
+}
+
+#[test]
+fn a_track_is_previewed_on_the_headphones_and_stopped() {
+    let app = TestApp::start();
+    let main = app.main();
+    let track = app.track("tagged.mp3");
+    let previewing = invoke(&main, "preview_play", json!({ "path": track })).unwrap();
+    assert_eq!(previewing["path"], json!(track));
+    assert_eq!(previewing["paused"], false);
+    let stopped = invoke(
+        &main,
+        "preview_control",
+        json!({ "action": { "kind": "stop" } }),
+    )
+    .unwrap();
+    assert_eq!(stopped, Value::Null);
+}
+
+#[test]
+fn the_dancers_display_gets_what_to_show() {
+    let app = TestApp::start();
+    let display = app.display();
+    assert_eq!(
+        invoke(&display, "display_view", json!({})).unwrap()["kind"],
+        "idle"
+    );
+    let look = invoke(&display, "display_look", json!({})).unwrap();
+    assert!(look["font"].is_string(), "{look}");
+}
+
+#[test]
+fn a_preference_is_saved_for_the_next_start() {
+    let app = TestApp::start();
+    let main = app.main();
+    let mut preferences = invoke(&main, "preferences", json!({})).unwrap();
+    preferences["defaultFadeMs"] = json!(4500);
+    let saved = invoke(
+        &main,
+        "preferences_set",
+        json!({ "preferences": preferences }),
+    )
+    .unwrap();
+    assert_eq!(saved["defaultFadeMs"], 4500);
+    let file = std::fs::read_to_string(app.dir.path().join("config/settings.json")).unwrap();
+    let file: Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(file["preferences"]["defaultFadeMs"], 4500);
+}
+
+#[test]
+fn unsaved_changes_left_by_a_crash_are_offered_at_the_next_start() {
+    let app = TestApp::start();
+    let main = app.main();
+    invoke(
+        &main,
+        "milonga_edit",
+        json!({ "edit": { "kind": "setFadeMs", "ms": 6000 } }),
+    )
+    .unwrap();
+    // The copy is written a moment after the change: now, for the test.
+    app.state().recovery().flush();
+
+    // The next start, after a crash: it finds the copy the first run left.
+    // (A crash ends the process, which lets go of the recovery folder's
+    // lock; here the first app lives on, so the copy goes to a new folder.)
+    let next = tempfile::tempdir().unwrap();
+    let recovery = next.path().join("data/recovery");
+    std::fs::create_dir_all(&recovery).unwrap();
+    for entry in std::fs::read_dir(app.dir.path().join("data/recovery")).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name() != "lock" {
+            std::fs::copy(entry.path(), recovery.join(entry.file_name())).unwrap();
+        }
+    }
+    let again = TestApp::start_in(next);
+    let main = again.main();
+    let offer = invoke(&main, "recovery_offer", json!({})).unwrap();
+    assert_eq!(offer["name"], "Untitled milonga");
+    let restored = invoke(&main, "recovery_restore", json!({ "stop": false })).unwrap();
+    assert_eq!(restored["kind"], "done");
+    assert_eq!(restored["view"]["fadeMs"], 6000);
+    assert_eq!(restored["view"]["dirty"], true);
+    assert_eq!(
+        invoke(&main, "recovery_offer", json!({})).unwrap(),
+        Value::Null
+    );
+}
+
+#[test]
+fn the_display_window_may_not_save_a_milonga() {
+    let app = TestApp::start();
+    let display = app.display();
+    let path = app.dir.path().join("Saturday.milonga");
+    let refused = invoke(&display, "milonga_save", json!({ "path": path })).unwrap_err();
+    // Refused for this window (not, say, for coming from elsewhere).
+    let message = refused.to_string();
+    assert!(
+        message.contains("not allowed") && message.contains(r#"window \"display\""#),
+        "{message}"
+    );
+    assert!(!path.exists());
+    // What it may call works.
+    assert!(invoke(&display, "display_view", json!({})).is_ok());
+}
