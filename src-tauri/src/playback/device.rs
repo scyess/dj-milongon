@@ -10,12 +10,27 @@ use rodio::cpal::traits::{DeviceTrait, HostTrait};
 use rodio::cpal::{self, DeviceId};
 
 use super::control::DeckLink;
-use super::deck::{Deck, DeckEvent, Format};
+use super::deck::{Deck, DeckEvent, Format, OutputId};
 use super::outputs::{AudioDevice, Output, OutputError, OutputOpener};
 
 /// Most tango collections are CD rips at 44.1 kHz; playing them at that rate
 /// avoids resampling (rodio's resampler is basic linear interpolation).
 const PREFERRED_RATE: u32 = 44_100;
+
+/// What a device's error was, for the problem log: its kind only (cpal's
+/// own text may carry the system's message, or a device's name).
+fn trouble(kind: cpal::ErrorKind) -> &'static str {
+    use cpal::ErrorKind::*;
+    match kind {
+        DeviceBusy => "the device is busy",
+        Xrun => "the audio was interrupted (the computer was too busy)",
+        StreamInvalidated => "the device's stream stopped (its format or the default changed)",
+        HostUnavailable => "the audio system is unavailable",
+        PermissionDenied => "the system denied access to the device",
+        ResourceExhausted => "the system ran out of audio resources",
+        _ => "the device reported an error",
+    }
+}
 
 /// The computer's output devices.
 pub struct SystemDevices;
@@ -41,6 +56,7 @@ impl OutputOpener for SystemDevices {
         &self,
         device_id: Option<&str>,
         events: Sender<DeckEvent>,
+        output: OutputId,
     ) -> Result<(Output, DeckLink), OutputError> {
         let host = cpal::default_host();
         let chosen = device_id
@@ -53,8 +69,27 @@ impl OutputOpener for SystemDevices {
         let supports_preferred = device.supported_output_configs().is_ok_and(|mut configs| {
             configs.any(|c| (c.min_sample_rate()..=c.max_sample_rate()).contains(&PREFERRED_RATE))
         });
+        // The device's errors reach the controller like the deck's events:
+        // rodio would only print them.
+        let errors = events.clone();
         let mut builder = DeviceSinkBuilder::from_device(device)
-            .map_err(|err| OutputError::Open(err.to_string()))?;
+            .map_err(|err| OutputError::Open(err.to_string()))?
+            // Called on the audio system's thread, possibly its real-time
+            // one: no allocation, no lock (`Sender::send` takes neither).
+            .with_error_callback(move |err: cpal::Error| {
+                let event = match err.kind() {
+                    // Unplugged, or switched off: this stream is dead.
+                    cpal::ErrorKind::DeviceNotAvailable => DeckEvent::DeviceLost { output },
+                    // macOS: the system default moved (headphones plugged in
+                    // or out), and the stream followed it. (Windows doesn't
+                    // follow: it reports StreamInvalidated, and the music
+                    // stays on the old device. See docs/PLAN.md.)
+                    cpal::ErrorKind::DeviceChanged => return,
+                    kind => DeckEvent::OutputTrouble(trouble(kind)),
+                };
+                // Nobody listening: the app is closing.
+                let _ = errors.send(event);
+            });
         if supports_preferred && let Some(rate) = NonZero::new(PREFERRED_RATE) {
             builder = builder.with_sample_rate(rate);
         }

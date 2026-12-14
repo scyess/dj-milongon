@@ -18,7 +18,13 @@ pub struct PreviewView {
     pub paused: bool,
     pub position_ms: u32,
     pub duration_ms: Option<u32>,
+    /// Something the DJ should know (the device was disconnected).
+    pub notice: Option<String>,
 }
+
+/// What the preview bar says when the preview's device disappears.
+pub const PREVIEW_DEVICE_LOST: &str =
+    "The preview device was disconnected. Reconnect it and press ▶, or choose another device.";
 
 pub struct Preview {
     driver: DeckDriver,
@@ -66,8 +72,38 @@ impl Preview {
                 paused: false,
                 position_ms: 0,
                 duration_ms: loaded.duration.map(millis),
+                notice: None,
             },
         ));
+        Ok(())
+    }
+
+    /// Connects to a deck again after the device was lost (`on_event`): a
+    /// paused preview is reloaded where it was, still paused.
+    pub fn reconnect(&mut self, deck: DeckLink) -> Result<(), PlaybackError> {
+        self.driver.connect(deck);
+        let Some((token, view)) = &mut self.current else {
+            return Ok(());
+        };
+        let loaded = match self.driver.load(&view.path) {
+            Ok(loaded) => loaded,
+            Err(err) => {
+                self.current = None;
+                return Err(err);
+            }
+        };
+        *token = self.driver.token();
+        view.notice = None;
+        self.driver.send(DeckCommand::Play {
+            token: *token,
+            audio: loaded.audio,
+        });
+        self.driver.send(DeckCommand::Seek(Duration::from_millis(
+            view.position_ms.into(),
+        )));
+        if view.paused {
+            self.driver.send(DeckCommand::Pause);
+        }
         Ok(())
     }
 
@@ -102,6 +138,9 @@ impl Preview {
 
     /// Returns whether the view changed.
     pub fn on_event(&mut self, event: DeckEvent) -> bool {
+        if matches!(event, DeckEvent::DeviceLost { .. }) {
+            return self.device_lost();
+        }
         let Some((token, view)) = &mut self.current else {
             return false;
         };
@@ -116,6 +155,21 @@ impl Preview {
             }
             _ => false,
         }
+    }
+
+    /// The device is gone, the deck with it: pauses where it was, lets go
+    /// of the deck, and says so.
+    fn device_lost(&mut self) -> bool {
+        if !self.driver.has_deck() {
+            return false;
+        }
+        self.driver.disconnect();
+        let Some((_, view)) = &mut self.current else {
+            return false;
+        };
+        view.paused = true;
+        view.notice = Some(PREVIEW_DEVICE_LOST.to_owned());
+        true
     }
 
     pub fn view(&self) -> Option<PreviewView> {
@@ -188,6 +242,41 @@ mod tests {
         preview.play("/Music/b.mp3").unwrap();
         assert!(!preview.on_event(DeckEvent::Finished { token: 1 }));
         assert_eq!(preview.view().unwrap().path, "/Music/b.mp3");
+    }
+
+    #[test]
+    fn a_lost_device_pauses_the_preview_where_it_was_and_says_so() {
+        let (mut preview, _deck) = preview();
+        preview.play("/Music/a.mp3").unwrap();
+        preview.on_event(DeckEvent::Position { token: 1, ms: 400 });
+
+        assert!(preview.on_event(DeckEvent::DeviceLost { output: 1 }));
+        assert!(!preview.has_deck(), "the dead deck is let go");
+        let view = preview.view().unwrap();
+        assert!(view.paused);
+        assert_eq!(view.position_ms, 400);
+        assert_eq!(view.notice.as_deref(), Some(PREVIEW_DEVICE_LOST));
+
+        // Reconnected: the same place, paused, then it plays on.
+        let (link, deck) = fake_deck();
+        preview.reconnect(link).unwrap();
+        assert_eq!(sent(&deck), ["play 2", "seek 400", "pause"]);
+        preview.resume();
+        let view = preview.view().unwrap();
+        assert!(!view.paused);
+        assert_eq!(view.notice, None);
+        assert!(preview.on_event(DeckEvent::Position { token: 2, ms: 500 }));
+    }
+
+    #[test]
+    fn a_lost_device_with_nothing_previewing_only_lets_the_deck_go() {
+        let (mut preview, _deck) = preview();
+        assert!(!preview.on_event(DeckEvent::DeviceLost { output: 1 }));
+        assert!(!preview.has_deck());
+        let (link, deck) = fake_deck();
+        preview.reconnect(link).unwrap();
+        assert!(preview.has_deck());
+        assert!(sent(&deck).is_empty());
     }
 
     #[test]

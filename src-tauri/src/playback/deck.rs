@@ -85,6 +85,10 @@ pub struct Queued {
     pub gap: Duration,
 }
 
+/// Numbers each opening of an output's device, so a report from a device
+/// since replaced is told apart (`DeckEvent::DeviceLost`).
+pub type OutputId = u64;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeckEvent {
     /// The audio for `token` started (after any gap or silence before it).
@@ -93,6 +97,13 @@ pub enum DeckEvent {
     Position { token: Token, ms: u64 },
     /// The audio for `token` ended, or was faded out.
     Finished { token: Token },
+    /// The device opened as `output` is gone (unplugged): its deck no
+    /// longer plays, nor takes commands. Sent by the device, not the deck.
+    DeviceLost { output: OutputId },
+    /// The device reported other trouble, of this kind; playback may carry
+    /// on. For the problem log. (A fixed text: it's made on the audio
+    /// thread, which mustn't allocate, and names no device.)
+    OutputTrouble(&'static str),
 }
 
 struct Current {

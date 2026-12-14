@@ -2,6 +2,7 @@
 //! source set in Gradle).
 
 use std::num::NonZero;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -9,8 +10,8 @@ use std::time::Duration;
 use rodio::buffer::SamplesBuffer;
 
 use super::control::DeckLink;
-use super::deck::DeckEvent;
 use super::deck::{DeckCommand, Format};
+use super::deck::{DeckEvent, OutputId};
 use super::loader::{Loaded, Loader};
 use super::outputs::{AudioDevice, Output, OutputError, OutputOpener};
 use super::silence::{Edges, SilenceMeter};
@@ -93,11 +94,19 @@ pub fn sent(deck: &Receiver<DeckCommand>) -> Vec<String> {
 }
 
 /// Audio devices that open instantly, each with a fake deck: "Headphones"
-/// is listed; "broken" fails to open. Logs what's opened and closed.
+/// is listed (unless unplugged); "broken" fails to open. Logs what's opened
+/// and closed.
 #[derive(Clone, Default)]
 pub struct FakeDevices {
     log: Arc<Mutex<Vec<String>>>,
+    unplugged: Arc<AtomicBool>,
+    /// Where each opened device reports its trouble.
+    reports: Arc<Mutex<Vec<Report>>>,
 }
+
+/// An opened device: its name, where it reports its trouble, and the
+/// number it was opened as.
+type Report = (String, Sender<DeckEvent>, OutputId);
 
 /// Logs "closed <device>" when dropped, like a real device closing.
 struct FakeHandle {
@@ -116,6 +125,9 @@ impl Drop for FakeHandle {
 
 impl OutputOpener for FakeDevices {
     fn devices(&self) -> Vec<AudioDevice> {
+        if self.unplugged.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
         vec![AudioDevice {
             id: "phones".into(),
             name: "Headphones".into(),
@@ -125,13 +137,18 @@ impl OutputOpener for FakeDevices {
     fn open(
         &self,
         device: Option<&str>,
-        _: Sender<DeckEvent>,
+        events: Sender<DeckEvent>,
+        output: OutputId,
     ) -> Result<(Output, DeckLink), OutputError> {
         let name = device.unwrap_or("default").to_owned();
         if name == "broken" {
             return Err(OutputError::Open("it's broken".into()));
         }
         self.log.lock().unwrap().push(format!("opened {name}"));
+        self.reports
+            .lock()
+            .unwrap()
+            .push((name.clone(), events, output));
         let handle = FakeHandle {
             name,
             log: self.log.clone(),
@@ -143,5 +160,23 @@ impl OutputOpener for FakeDevices {
 impl FakeDevices {
     pub fn log(&self) -> Vec<String> {
         std::mem::take(&mut *self.log.lock().unwrap())
+    }
+
+    /// Unplugs the headphones (`false` plugs them back in): they're no
+    /// longer listed.
+    pub fn unplug(&self, unplugged: bool) {
+        self.unplugged.store(unplugged, Ordering::Relaxed);
+    }
+
+    /// Pulls the headphones out, as a real device does: unlisted, and every
+    /// opening of them reports it's lost them (those since replaced too, as
+    /// a late report would).
+    pub fn pull_out(&self) {
+        self.unplug(true);
+        for (name, events, output) in self.reports.lock().unwrap().iter() {
+            if name == "phones" {
+                let _ = events.send(DeckEvent::DeviceLost { output: *output });
+            }
+        }
     }
 }

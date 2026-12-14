@@ -26,6 +26,10 @@ use crate::milonga::model::Milonga;
 /// The silence after a manual fade, before the next tanda.
 pub const SILENCE_AFTER_FADE: Duration = Duration::from_secs(1);
 
+/// What the player bar says when the main output's device disappears.
+pub const DEVICE_LOST: &str =
+    "The output device was disconnected. Reconnect it and press ▶, or choose another device.";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -92,6 +96,8 @@ pub struct Player {
     last: Option<Entry>,
     fading: bool,
     notice: Option<String>,
+    /// The output's device was lost: the notice says so, until it's back.
+    device_lost: bool,
     /// Each file's silence (for "Minimum gap").
     silences: SilenceCache,
 }
@@ -108,6 +114,7 @@ impl Player {
             last: None,
             fading: false,
             notice: None,
+            device_lost: false,
             silences: SilenceCache::new(silence),
         }
     }
@@ -197,6 +204,11 @@ impl Player {
     pub fn switch_deck(&mut self, milonga: &Milonga, deck: DeckLink) -> Result<(), PlaybackError> {
         if self.state == PlayState::Playing {
             return Err(PlaybackError::Playing);
+        }
+        // Connected again: what the lost device's notice asked for.
+        if self.device_lost {
+            self.device_lost = false;
+            self.notice = None;
         }
         let paused = match (&self.current, self.state) {
             (Some(item), PlayState::Paused) => Some(item.clone()),
@@ -341,7 +353,49 @@ impl Player {
                 }
                 true
             }
+            DeckEvent::DeviceLost { .. } => self.lose_device(milonga),
+            // For the problem log; playback carries on.
+            DeckEvent::OutputTrouble(_) => false,
         }
+    }
+
+    /// The output's device is gone: the deck with it. Pauses where it was
+    /// (the position is the last the deck reported), lets go of the deck,
+    /// and says so; ▶, once the output reopens, plays on from there
+    /// (`switch_deck`). Between two items (a gap, the silence after a fade),
+    /// the next one becomes the paused one, at its start. A cortina being
+    /// faded plays on unfaded (the fade went with the deck). Returns whether
+    /// the view changed.
+    fn lose_device(&mut self, milonga: &Milonga) -> bool {
+        if !self.driver.has_deck() {
+            return false;
+        }
+        self.driver.disconnect();
+        self.fading = false;
+        if self.state == PlayState::Stopped {
+            return false;
+        }
+        if self.current.is_none()
+            && let Some(next) = self.queued.take()
+        {
+            // As if it had started, so "next" follows it.
+            let order = play_order(milonga);
+            let mut cursor = Cursor {
+                id: next.entry.id,
+                index: 0,
+            };
+            cursor.locate(&order);
+            self.cursor = Some(cursor);
+            self.last = Some(next.entry.clone());
+            self.current = Some(next);
+        }
+        // What was queued went with the deck; it's queued again on the next.
+        self.queued = None;
+        self.superseded = None;
+        self.state = PlayState::Paused;
+        self.device_lost = true;
+        self.notice = Some(DEVICE_LOST.to_owned());
+        true
     }
 
     /// Makes sure the deck has the right next item queued.
@@ -601,6 +655,91 @@ mod tests {
         // a2 is last in the order now (a1, a3, a2), so nothing follows it.
         assert!(view.next.is_none());
         assert_eq!(sent(&deck), ["queue none"]);
+    }
+
+    #[test]
+    fn a_lost_device_pauses_where_it_was_and_says_so() {
+        let (mut player, _deck) = player();
+        let m = milonga(&[&["a1", "a2"]], &[]);
+        player.play_from(&m, track(0, 0)).unwrap();
+        // a1 is token 1 (a2, queued, is 2).
+        player.on_event(&m, DeckEvent::Position { token: 1, ms: 1500 });
+
+        assert!(player.on_event(&m, DeckEvent::DeviceLost { output: 1 }));
+        assert!(!player.has_deck(), "the dead deck is let go");
+        let view = player.view(&m, false);
+        assert_eq!(view.state, PlayState::Paused);
+        let current = view.current.unwrap();
+        assert_eq!((current.at, current.position_ms), (Some(track(0, 0)), 1500));
+        assert_eq!(view.notice.as_deref(), Some(DEVICE_LOST));
+        assert!(
+            !player.on_event(&m, DeckEvent::DeviceLost { output: 1 }),
+            "said once"
+        );
+
+        // Reconnected: the same place, paused, then Resume plays on.
+        let (link, deck) = fake_deck();
+        player.switch_deck(&m, link).unwrap();
+        assert_eq!(
+            sent(&deck),
+            ["play 3", "seek 1500", "pause", "queue 4 gap 0"]
+        );
+        player.resume();
+        let view = player.view(&m, false);
+        assert_eq!(view.state, PlayState::Playing);
+        assert_eq!(view.notice, None, "no longer needed");
+        assert_eq!(sent(&deck), ["resume"]);
+    }
+
+    #[test]
+    fn a_device_lost_between_two_items_keeps_the_next_as_the_paused_one() {
+        let (mut player, _deck) = player();
+        let mut m = milonga(&[&["a1", "a2", "a3"]], &[]);
+        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
+        player.play_from(&m, track(0, 0)).unwrap();
+        // a1 ended: the gap before a2 (token 2) has begun.
+        player.on_event(&m, DeckEvent::Finished { token: 1 });
+        assert!(player.on_event(&m, DeckEvent::DeviceLost { output: 1 }));
+        let view = player.view(&m, false);
+        assert_eq!(view.state, PlayState::Paused);
+        let current = view.current.unwrap();
+        assert_eq!((current.at, current.position_ms), (Some(track(0, 1)), 0));
+
+        let (link, deck) = fake_deck();
+        player.switch_deck(&m, link).unwrap();
+        assert_eq!(
+            sent(&deck),
+            ["play 3", "seek 0", "pause", "queue 4 gap 2000"]
+        );
+        // a3 follows it, after the gap.
+        assert_eq!(player.view(&m, false).next.unwrap().at, Some(track(0, 2)));
+    }
+
+    #[test]
+    fn a_cortina_lost_while_fading_plays_on_unfaded() {
+        // The fade went with the deck: ▶ plays the rest of the cortina.
+        let (mut player, _deck) = player();
+        let m = milonga(&[&["a1"], &["b1"]], &["cortina"]);
+        player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
+        player.fade(&m).unwrap();
+        assert!(player.view(&m, false).fading);
+        player.on_event(&m, DeckEvent::DeviceLost { output: 1 });
+        let (link, deck) = fake_deck();
+        player.switch_deck(&m, link).unwrap();
+        player.resume();
+        let view = player.view(&m, false);
+        assert!(!view.fading);
+        assert_eq!(view.current.unwrap().at, Some(PlayPos::Cortina { slot: 0 }));
+        assert!(!sent(&deck).iter().any(|c| c.starts_with("fade")));
+    }
+
+    #[test]
+    fn a_lost_device_while_stopped_only_lets_the_deck_go() {
+        let (mut player, _deck) = player();
+        let m = milonga(&[&["a1"]], &[]);
+        assert!(!player.on_event(&m, DeckEvent::DeviceLost { output: 1 }));
+        assert!(!player.has_deck());
+        assert_eq!(player.view(&m, false).notice, None);
     }
 
     #[test]

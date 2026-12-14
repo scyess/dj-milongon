@@ -23,6 +23,8 @@ use dj_milongon_lib::{Folders, app};
 struct TestApp {
     app: App<MockRuntime>,
     dir: tempfile::TempDir,
+    /// The app's audio devices: they can be unplugged.
+    devices: FakeDevices,
 }
 
 impl TestApp {
@@ -32,8 +34,9 @@ impl TestApp {
 
     /// Started with its folders in `dir` (a second start: after a crash).
     fn start_in(dir: tempfile::TempDir) -> Self {
+        let devices = FakeDevices::default();
         let (state, events) = AppState::with_parts(Parts {
-            outputs: Box::new(FakeDevices::default()),
+            outputs: Box::new(devices.clone()),
             player_files: Box::new(FakeLoader),
             preview_files: Box::new(FakeLoader),
             silence: Box::new(FakeSilence),
@@ -51,7 +54,7 @@ impl TestApp {
         // in a loop, which would busy-wait.
         #[allow(deprecated)]
         app.run_iteration(|_, _| {});
-        Self { app, dir }
+        Self { app, dir, devices }
     }
 
     /// The app's state (for what the page can't see: the recovery copy).
@@ -227,6 +230,41 @@ fn playing_reaches_the_player_bar_and_the_dancers_display() {
     let paused = invoke(&main, "playback_transport", json!({ "action": "pause" })).unwrap();
     assert_eq!(paused["state"], "paused");
     assert!(leaked.try_recv().is_err());
+}
+
+#[test]
+fn an_unplugged_output_pauses_and_reopens_when_plugged_back_in() {
+    let app = TestApp::start();
+    let main = app.main();
+    let changes = events(&main, "playback");
+    let back = events(&main, "output-back");
+    invoke(
+        &main,
+        "audio_set_device",
+        json!({ "role": "main", "device": "phones" }),
+    )
+    .unwrap();
+    drop_tracks(&main, &[&app.track("tagged.mp3")]);
+    let at = json!({ "kind": "track", "tanda": 0, "index": 0 });
+    invoke(&main, "playback_play_from", json!({ "at": at })).unwrap();
+
+    app.devices.pull_out();
+    let mut view = next(&changes);
+    while view["notice"].is_null() {
+        view = next(&changes);
+    }
+    assert_eq!(view["state"], "paused");
+    assert_eq!(view["current"]["at"], at, "where it was");
+    // ▶ while unplugged: refused, and nothing opens elsewhere.
+    let refused = invoke(&main, "playback_transport", json!({ "action": "resume" })).unwrap_err();
+    assert!(refused.to_string().contains("disconnected"), "{refused}");
+
+    // Plugged back in: the app finds it by itself, and says so.
+    app.devices.unplug(false);
+    assert_eq!(next(&back), "main");
+    let playing = invoke(&main, "playback_transport", json!({ "action": "resume" })).unwrap();
+    assert_eq!(playing["state"], "playing");
+    assert_eq!(playing["notice"], Value::Null);
 }
 
 #[test]

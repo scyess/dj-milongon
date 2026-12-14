@@ -184,6 +184,7 @@ function PreviewRow({
         ) : (
           <span className="now-place">Preview: click 🎧 on a track</span>
         )}
+        {preview?.notice && <span className="player-notice">{preview.notice}</span>}
       </div>
       <SeekSlider
         label="Preview position"
@@ -292,8 +293,13 @@ function DevicePicker({
   devices: AudioDevicesView | null;
   locked: boolean;
 }) {
-  const { setDevice } = usePlayerStore.getState();
+  const { setDevice, refreshDevices } = usePlayerStore.getState();
   const chosen = devices ? devices[role] : null;
+  // Unlocked (the music paused) with the pointer already on it: a locked
+  // picker may not have heard the pointer arrive.
+  useEffect(() => {
+    if (!locked) void refreshDevices();
+  }, [locked, refreshDevices]);
   const known = devices?.devices.some((d) => d.id === chosen) ?? false;
   return (
     <select
@@ -303,6 +309,11 @@ function DevicePicker({
       disabled={!devices || locked}
       title={locked ? "Pause the music to change the main output" : label}
       onChange={(e) => setDevice(role, e.target.value === DEFAULT_DEVICE ? null : e.target.value)}
+      // A device plugged in since the list was read: asked for as the
+      // pointer arrives (or the keyboard does), so it's there by the click
+      // (a native menu takes its options as it opens).
+      onPointerEnter={() => void refreshDevices()}
+      onFocus={() => void refreshDevices()}
     >
       <option value={DEFAULT_DEVICE}>System default</option>
       {devices?.devices.map((d) => (

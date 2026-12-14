@@ -70,6 +70,14 @@ export function onPlayback(handler: (view: PlaybackView) => void): Promise<Unlis
   return listen<PlaybackView>("playback", (event) => handler(event.payload));
 }
 
+/**
+ * Rust says an output's device, disconnected, is back (it reopened it, paused
+ * where it was): what said it was disconnected no longer applies.
+ */
+export function onOutputBack(handler: (role: OutputRole) => void): Promise<UnlistenFn> {
+  return listen<OutputRole>("output-back", (event) => handler(event.payload));
+}
+
 /** Rust sends the preview's state whenever it changes; null when nothing is previewing. */
 export function onPreview(handler: (view: PreviewView | null) => void): Promise<UnlistenFn> {
   return listen<PreviewView | null>("preview", (event) => handler(event.payload));

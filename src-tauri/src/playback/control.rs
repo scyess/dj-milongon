@@ -87,6 +87,11 @@ impl DeckDriver {
         }
     }
 
+    /// Lets go of the deck, whose device is gone: nothing is sent to it.
+    pub fn disconnect(&mut self) {
+        self.deck = None;
+    }
+
     pub fn volume(&self) -> u8 {
         self.volume
     }

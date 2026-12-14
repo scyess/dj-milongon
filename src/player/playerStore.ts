@@ -24,6 +24,11 @@ export type PlayerState = {
   start: () => Promise<() => void>;
   /** Asks Rust for the state of both outputs (their devices and volumes too). */
   refresh: () => Promise<void>;
+  /**
+   * Asks Rust for the output devices again (one may have been plugged in),
+   * leaving any message shown as it is.
+   */
+  refreshDevices: () => Promise<void>;
   playFrom: (at: PlayPos) => Promise<void>;
   /** Play/Pause: pauses, resumes, or (when stopped) plays from `startAt`. */
   playPause: (startAt: PlayPos) => Promise<void>;
@@ -104,6 +109,12 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
       const unlisten = await Promise.all([
         ipc.onPlayback((playback) => set({ playback })),
         ipc.onPreview((preview) => set({ preview })),
+        // An error from pressing ▶ while it was unplugged no longer applies,
+        // and the device lists show it again.
+        ipc.onOutputBack(() => {
+          set({ error: null });
+          void get().refreshDevices();
+        }),
       ]);
       await get().refresh();
       return () => unlisten.forEach((fn) => fn());
@@ -116,6 +127,20 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
         run(ipc.getAudioDevices, (devices) => ({ devices })),
         run(ipc.getVolumes, (volumes) => ({ volumes })),
       ]);
+    },
+
+    refreshDevices: async () => {
+      try {
+        const fresh = await ipc.getAudioDevices();
+        // Only the list: which device each output uses changes by
+        // `setDevice` alone, and this answer may be older than its (Rust
+        // can answer two requests in either order).
+        set(({ devices }) => ({
+          devices: devices ? { ...devices, devices: fresh.devices } : fresh,
+        }));
+      } catch {
+        // The list stays as it was: the next look tries again.
+      }
     },
 
     playFrom: (at) =>

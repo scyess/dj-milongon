@@ -1,6 +1,8 @@
 //! Commands for the main output and the preview, the audio devices, and
 //! the deck-event loops that follow them.
 
+use std::time::Instant;
+
 use super::display::follow_display;
 use super::*;
 
@@ -20,6 +22,9 @@ pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
             |event| {
                 let session = state.session()?;
                 let mut player = state.player()?;
+                if !output_trouble(&main_app, state.inner(), OutputRole::Main, &event)? {
+                    return Ok(());
+                }
                 if player.on_event(session.milonga(), event) {
                     let view = state.playback_view(&player, session.milonga());
                     emit(&main_app, PLAYBACK_EVENT, &view);
@@ -46,6 +51,9 @@ pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
             state.problems(),
             |event| {
                 let mut preview = state.preview()?;
+                if !output_trouble(&preview_app, state.inner(), OutputRole::Preview, &event)? {
+                    return Ok(());
+                }
                 if preview.on_event(event) {
                     emit(&preview_app, PREVIEW_EVENT, &preview.view());
                 }
@@ -54,6 +62,115 @@ pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
             || {},
         );
     });
+}
+
+/// Looks for an output's lost device, opened as `opened`, on the owner's
+/// schedule (`look_again_after`: every second, then every five, then no
+/// more), on a thread of its own: until it's back (then reopens the output,
+/// paused where it was, and tells the page), or ▶ reopened it, or the DJ
+/// chose another device. Checks with the outputs' lock alone, taking the
+/// controller's only to reopen.
+fn look_for_lost_device<R: Runtime>(app: AppHandle<R>, role: OutputRole, opened: OutputId) {
+    std::thread::spawn(move || {
+        let lost_at = Instant::now();
+        while let Some(wait) = look_again_after(lost_at.elapsed()) {
+            std::thread::sleep(wait);
+            let state = app.state::<AppState>();
+            let back = match state.outputs() {
+                Ok(outputs) if outputs.still_lost(role, opened) => outputs.is_back(role),
+                _ => return,
+            };
+            if !back {
+                continue;
+            }
+            let reopened = match role {
+                OutputRole::Main => reopen_main(&app, &state),
+                OutputRole::Preview => reopen_preview(&app, &state),
+            };
+            match reopened {
+                Ok(()) => {
+                    emit(&app, OUTPUT_BACK_EVENT, &role);
+                    return;
+                }
+                // Gone again meanwhile: look again later.
+                Err(CommandError::Device(DeviceError::Output(OutputError::Disconnected))) => {}
+                Err(err) => state
+                    .problems()
+                    .record("reopening an output whose device is back", reason(&err)),
+            }
+        }
+    });
+}
+
+/// Why something failed, for the problem log: without a file's name.
+fn reason(err: &CommandError) -> String {
+    match err {
+        CommandError::Playback(err) | CommandError::Device(DeviceError::Playback(err)) => {
+            err.reason()
+        }
+        other => other.to_string(),
+    }
+}
+
+/// Reopens the main output if its device is back, and shows the player bar.
+fn reopen_main<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result<(), CommandError> {
+    let session = state.session()?;
+    let mut player = state.player()?;
+    state
+        .outputs()?
+        .resume_main(session.milonga(), &mut player)?;
+    emit(
+        app,
+        PLAYBACK_EVENT,
+        &state.playback_view(&player, session.milonga()),
+    );
+    Ok(())
+}
+
+/// Reopens the preview output if its device is back, and shows the preview.
+fn reopen_preview<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result<(), CommandError> {
+    let mut preview = state.preview()?;
+    let reopened = state.outputs()?.resume_preview(&mut preview);
+    // Failed or not, the preview may have changed (a file that won't load
+    // again is dropped).
+    emit(app, PREVIEW_EVENT, &preview.view());
+    Ok(reopened?)
+}
+
+/// Passes what an output's device reported to `Outputs::on_event`, records
+/// it, and looks for a lost device. Returns whether the controller gets the
+/// event (not a stale report: it would let go of its new deck). Its own
+/// events (position, started…) don't take the outputs' lock, which comes
+/// after the controller's, in the lock order.
+fn output_trouble<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+    role: OutputRole,
+    event: &DeckEvent,
+) -> Result<bool, CommandError> {
+    if !matches!(
+        event,
+        DeckEvent::DeviceLost { .. } | DeckEvent::OutputTrouble(_)
+    ) {
+        return Ok(true);
+    }
+    let heard = state.outputs()?.on_event(role, event);
+    Ok(match heard {
+        Heard::Nothing => true,
+        Heard::Trouble { output, reason } => {
+            state.problems().record(output, reason);
+            false
+        }
+        Heard::Lost { output, opened } => {
+            // Not the device's name: the log never names one.
+            state
+                .problems()
+                .record(output, "its device was disconnected");
+            look_for_lost_device(app.clone(), role, opened);
+            true
+        }
+        Heard::Stale => false,
+    })
 }
 
 /// The app couldn't handle an event from the main deck: from now on its
@@ -180,7 +297,13 @@ pub async fn playback_transport<R: Runtime>(
         let mut player = state.player()?;
         match action {
             Transport::Pause => player.pause(),
-            Transport::Resume => player.resume(),
+            Transport::Resume => {
+                // After its device was lost: on that device, where it was.
+                state
+                    .outputs()?
+                    .resume_main(session.milonga(), &mut player)?;
+                player.resume();
+            }
             Transport::FadeCortina => player.fade(session.milonga())?,
         }
         let view = state.playback_view(&player, session.milonga());
@@ -228,11 +351,20 @@ pub async fn preview_control<R: Runtime>(
     app: AppHandle<R>,
     action: PreviewAction,
 ) -> Result<Option<PreviewView>, CommandError> {
+    let handle = app.clone();
     blocking(app, move |state| {
         let mut preview = state.preview()?;
         match action {
             PreviewAction::Pause => preview.pause(),
-            PreviewAction::Resume => preview.resume(),
+            PreviewAction::Resume => {
+                if let Err(err) = state.outputs()?.resume_preview(&mut preview) {
+                    // The preview may have changed (a file that won't load
+                    // again is dropped): the page shows it as it is.
+                    emit(&handle, PREVIEW_EVENT, &preview.view());
+                    return Err(err.into());
+                }
+                preview.resume();
+            }
             PreviewAction::Stop => preview.stop(),
             PreviewAction::Seek { ms } => preview.seek(ms),
         }

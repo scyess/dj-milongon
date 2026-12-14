@@ -24,11 +24,13 @@ use ts_rs::TS;
 use crate::display::{DisplayFeed, DisplaySetup, DisplayView, Screen, screen_choice, screen_names};
 use crate::milonga::look::DisplayLook;
 use crate::milonga::model::{DEFAULT_FADE_MS, Milonga};
+use crate::playback::deck::{DeckEvent, OutputId};
 use crate::playback::device::SystemDevices;
 use crate::playback::loader::FileLoader;
 use crate::playback::order::PlayPos;
 use crate::playback::outputs::{
-    AudioDevicesView, DeckEvents, DeviceError, OutputError, OutputRole, Outputs,
+    AudioDevicesView, DeckEvents, DeviceError, Heard, OutputError, OutputRole, Outputs,
+    look_again_after,
 };
 use crate::playback::player::{PlaybackError, PlaybackView, Player};
 use crate::playback::preview::{Preview, PreviewView};
@@ -54,6 +56,11 @@ pub const PLAYBACK_EVENT: &str = "playback";
 
 /// The event carrying an `Option<PreviewView>` whenever the preview changes.
 pub const PREVIEW_EVENT: &str = "preview";
+
+/// Sent to the main window when an output whose device was disconnected has
+/// it back (plugged in again), with the output's role: what said it was
+/// disconnected no longer applies.
+pub const OUTPUT_BACK_EVENT: &str = "output-back";
 
 /// The event carrying a [`DisplayView`] to the display window when what it shows changes.
 pub const DISPLAY_EVENT: &str = "display";

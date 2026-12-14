@@ -302,6 +302,26 @@ describe("the player bar", () => {
     expect(bar().getByRole("button", { name: "Fading…" })).toBeDisabled();
   });
 
+  it("clears the disconnected message as soon as the device is back", async () => {
+    const lost =
+      "The output device was disconnected. Reconnect it and press ▶, or choose another device.";
+    const { user } = await setup({
+      playback_transport: () => {
+        throw "the output device is disconnected: reconnect it, or choose another device";
+      },
+    });
+    await rustSends(playing({ state: "paused", notice: lost }));
+    expect(bar().getByText(lost)).toBeInTheDocument();
+    await user.click(bar().getByRole("button", { name: "Play" }));
+    expect(await bar().findByRole("alert")).toHaveTextContent("disconnected");
+
+    // Plugged back in: Rust reopens it, paused, and says so.
+    await rustSends(playing({ state: "paused" }));
+    await act(() => emit("output-back", "main"));
+    expect(bar().queryByRole("alert")).not.toBeInTheDocument();
+    expect(bar().queryByText(lost)).not.toBeInTheDocument();
+  });
+
   it("shows why something can't play", async () => {
     const { user } = await setup({
       playback_play_from: () => {
@@ -326,6 +346,7 @@ describe("preview", () => {
     paused: false,
     positionMs: 0,
     durationMs: 181_000,
+    notice: null,
     ...overrides,
   });
 
@@ -388,6 +409,18 @@ describe("preview", () => {
     expect(await bar().findByText("Preview: click 🎧 on a track")).toBeInTheDocument();
   });
 
+  it("says when the preview's device was disconnected, paused where it was", async () => {
+    const lost =
+      "The preview device was disconnected. Reconnect it and press ▶, or choose another device.";
+    const { user } = await setup({
+      preview_play: (args) => previewing(args.path as string, { paused: true, notice: lost }),
+    });
+    await user.click(screen.getByRole("button", { name: "Preview Recuerdo" }));
+    const strip = within(bar().getByRole("group", { name: "Preview" }));
+    expect(await strip.findByText(lost)).toBeInTheDocument();
+    expect(strip.getByRole("button", { name: "Resume preview" })).toBeEnabled();
+  });
+
   it("previews a cortina from its slot, and plays or previews it from the side panel", async () => {
     const { user, calls } = await setup({
       preview_play: (args) => previewing(args.path as string),
@@ -448,8 +481,14 @@ describe("output devices", () => {
   });
 
   it("chooses each output's device", async () => {
+    // As Rust does: the choice is remembered, and listed with the devices.
+    let devices = DEVICES;
     const { user, calls } = await setup({
-      audio_set_device: (args) => ({ ...DEVICES, preview: args.device as string | null }),
+      audio_devices: () => devices,
+      audio_set_device: (args) => {
+        devices = { ...DEVICES, preview: args.device as string | null };
+        return devices;
+      },
     });
     const previewOutput = bar().getByLabelText("Preview output");
     await user.selectOptions(previewOutput, "USB Headphones");
@@ -459,6 +498,87 @@ describe("output devices", () => {
       { role: "preview", device: "coreaudio:usb" },
       { role: "preview", device: null },
     ]);
+  });
+
+  it("lists a device plugged in since, as soon as the pointer reaches the picker", async () => {
+    let plugged = false;
+    const phones = { id: "coreaudio:phones", name: "Headphones" };
+    await setup({
+      audio_devices: () =>
+        plugged ? { ...DEVICES, devices: [...DEVICES.devices, phones] } : DEVICES,
+      playback_transport: () => {
+        throw "the output device is disconnected: reconnect it, or choose another device";
+      },
+    });
+    const output = bar().getByLabelText("Main output");
+    expect(within(output).queryByRole("option", { name: "Headphones" })).not.toBeInTheDocument();
+
+    // A message in the bar stays: the list's refresh doesn't clear it.
+    fireEvent.click(bar().getByRole("button", { name: "Play" }));
+    expect(await bar().findByRole("alert")).toBeInTheDocument();
+
+    plugged = true;
+    fireEvent.pointerEnter(output);
+    expect(await within(output).findByRole("option", { name: "Headphones" })).toBeInTheDocument();
+    expect(bar().getByRole("alert")).toBeInTheDocument();
+
+    // From the keyboard too.
+    plugged = false;
+    fireEvent.focus(output);
+    await waitFor(() =>
+      expect(within(output).queryByRole("option", { name: "Headphones" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("doesn't let a slow list undo a device chosen meanwhile", async () => {
+    let answer: (devices: typeof DEVICES) => void = () => {};
+    let first = true;
+    await setup({
+      audio_devices: () => {
+        if (first) {
+          first = false;
+          return DEVICES; // At startup.
+        }
+        return new Promise((resolve) => (answer = resolve));
+      },
+      audio_set_device: (args) => ({ ...DEVICES, main: args.device as string | null }),
+    });
+    const output = bar().getByLabelText("Main output");
+    fireEvent.pointerEnter(output); // Asks for the list: the answer is slow.
+    fireEvent.change(output, { target: { value: "coreaudio:usb" } });
+    await waitFor(() => expect(output).toHaveValue("coreaudio:usb"));
+    await act(async () => answer(DEVICES)); // The stale list, saying "System default".
+    expect(output).toHaveValue("coreaudio:usb");
+  });
+
+  it("lists the devices again when one comes back, or the picker unlocks", async () => {
+    const phones = { id: "coreaudio:phones", name: "Headphones" };
+    let plugged = false;
+    let asked = 0;
+    await setup({
+      audio_devices: () => {
+        asked += 1;
+        const devices = plugged ? [...DEVICES.devices, phones] : DEVICES.devices;
+        return { ...DEVICES, devices, main: phones.id };
+      },
+    });
+    const output = bar().getByLabelText("Main output");
+    expect(
+      await within(output).findByRole("option", { name: "(not connected)" }),
+    ).toBeInTheDocument();
+
+    plugged = true;
+    await act(() => emit("output-back", "main"));
+    expect(await within(output).findByRole("option", { name: "Headphones" })).toBeInTheDocument();
+    expect(
+      within(output).queryByRole("option", { name: "(not connected)" }),
+    ).not.toBeInTheDocument();
+
+    // Playing locks it; paused again, it asks for the list.
+    await rustSends(playing());
+    const before = asked;
+    await rustSends(playing({ state: "paused" }));
+    await waitFor(() => expect(asked).toBeGreaterThan(before));
   });
 
   it("locks the main output while music plays, but not while paused", async () => {
