@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { MilongaView } from "../../ipc/bindings/MilongaView";
 import type { TrackGap } from "../../ipc/bindings/TrackGap";
 import { SecondsField } from "../../shared/SecondsField";
@@ -6,11 +7,22 @@ import { useMilongaStore } from "../milongaStore";
 /** The gap a newly chosen gap mode starts with. */
 const DEFAULT_GAP_MS = 2000;
 
-const GAP_NOTES: Record<TrackGap["mode"], string> = {
+const GAP_NOTES: Record<TrackGap["mode"], ReactNode> = {
   none: "Tracks play back to back, with only the silence in the files.",
   fixed: "This much silence is added after each track of a tanda.",
-  minimum:
-    "At least this much silence between the tracks of a tanda, counting the silence already in the files.",
+  // Measuring the silence holds up the controls, the player bar and the
+  // display as a track starts (docs/PLAN.md, Vibe Check INV-02).
+  minimum: (
+    <>
+      At least this much silence between the tracks of a tanda, counting the silence already in the
+      files.{" "}
+      <strong>
+        This requires reading the next track, so it might cause delays in the controls and the
+        display if your files are not local to your computer.
+      </strong>{" "}
+      This will not affect the audio playback.
+    </>
+  ),
 };
 
 /** Settings saved in this milonga: the gap between tracks, and the cortina fade time. */
@@ -26,6 +38,7 @@ export function MilongaSettings({ view }: { view: MilongaView }) {
         <label htmlFor="field-gap-mode">Between tracks of a tanda</label>
         <select
           id="field-gap-mode"
+          aria-describedby="gap-note"
           value={gap.mode}
           onChange={(e) => {
             const mode = e.target.value as TrackGap["mode"];
@@ -48,7 +61,9 @@ export function MilongaSettings({ view }: { view: MilongaView }) {
           onCommit={(ms) => setGap({ mode: gap.mode, ms })}
         />
       )}
-      <p className="panel-note">{GAP_NOTES[gap.mode]}</p>
+      <p className="panel-note" id="gap-note">
+        {GAP_NOTES[gap.mode]}
+      </p>
       <SecondsField
         key={`fade:${view.fadeMs}`}
         id="field-fade"

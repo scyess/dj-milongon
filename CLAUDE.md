@@ -13,17 +13,18 @@ The owner is an experienced Java developer who is learning Rust and TypeScript. 
 
 ## Commands (run from the repo root)
 
-| Task           | Command                                                                       |
-| -------------- | ----------------------------------------------------------------------------- |
-| Check setup    | `npm run check-setup` (prerequisites, with how to fix each)                   |
-| Run app (dev)  | `npm run tauri dev`                                                           |
-| Frontend tests | `npm test` (Vitest), `npm run test:watch`                                     |
-| Rust tests     | `npm run test:rust` (= `cargo test --manifest-path src-tauri/Cargo.toml`)     |
-| Coverage       | `npm run coverage` (Vitest), `npm run coverage:rust` (cargo-llvm-cov)         |
-| Lint           | `npm run lint` (eslint), `npm run lint:rust` (clippy `-D warnings`)           |
-| Format         | `npm run format` (prettier), `cargo fmt --manifest-path src-tauri/Cargo.toml` |
-| Typecheck      | `npx tsc --noEmit`                                                            |
-| Release build  | `npm run tauri build`                                                         |
+| Task              | Command                                                                                                                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Check setup       | `npm run check-setup` (prerequisites, with how to fix each)                                                                                                                                                       |
+| Run app (dev)     | `npm run tauri dev`                                                                                                                                                                                               |
+| Frontend tests    | `npm test` (Vitest), `npm run test:watch`                                                                                                                                                                         |
+| Rust tests        | `npm run test:rust` (= `cargo test --manifest-path src-tauri/Cargo.toml`)                                                                                                                                         |
+| Coverage          | `npm run coverage` (Vitest), `npm run coverage:rust` (cargo-llvm-cov)                                                                                                                                             |
+| Lint              | `npm run lint` (eslint), `npm run lint:rust` (clippy `-D warnings`)                                                                                                                                               |
+| Format            | `npm run format` (prettier), `cargo fmt --manifest-path src-tauri/Cargo.toml`                                                                                                                                     |
+| Typecheck         | `npx tsc --noEmit`                                                                                                                                                                                                |
+| Release build     | `npm run tauri build`                                                                                                                                                                                             |
+| Measure file work | `cargo run --release --manifest-path src-tauri/Cargo.toml --example measure -- <a .milonga file>` (`src-tauri/examples/measure.rs`: the file work as each track starts, as the player does it; Vibe Check INV-02) |
 
 If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned in `rust-toolchain.toml` (rustup installs it), Node's in `.nvmrc` and `engines` (npm refuses an older one: `.npmrc`). Rust coverage needs `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --version 0.9.2 --locked`, run in the project folder (the component belongs to the pinned toolchain). Changing the pinned Rust makes rustup install it at the next cargo run: stop `npm run tauri dev` first, or two installs can collide.
 

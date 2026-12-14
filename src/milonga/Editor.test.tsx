@@ -493,6 +493,28 @@ describe("milonga settings", () => {
     expect(edits(calls)).toEqual([{ kind: "setTrackGap", gap: { mode: "fixed", ms: 2000 } }]);
   });
 
+  it("warns that a minimum gap may slow the controls, never the music", async () => {
+    await setup({ ...milonga(), trackGap: { mode: "minimum", ms: 2000 } as const });
+    const warning = settings().getByText(
+      "This requires reading the next track, so it might cause delays in the controls and the display if your files are not local to your computer.",
+    );
+    expect(warning.tagName).toBe("STRONG");
+    // The whole note, so a lost space between its sentences shows.
+    expect(warning.parentElement).toHaveTextContent(
+      "At least this much silence between the tracks of a tanda, counting the silence already in the files. This requires reading the next track, so it might cause delays in the controls and the display if your files are not local to your computer. This will not affect the audio playback.",
+    );
+    // Read out with the choice, for screen readers.
+    expect(settings().getByLabelText("Between tracks of a tanda")).toHaveAccessibleDescription(
+      /might cause delays in the controls/,
+    );
+  });
+
+  it("gives no such warning for a fixed gap", async () => {
+    await setup({ ...milonga(), trackGap: { mode: "fixed", ms: 2000 } as const });
+    expect(settings().getByText(/This much silence is added/)).toBeInTheDocument();
+    expect(settings().queryByText(/might cause delays/)).not.toBeInTheDocument();
+  });
+
   it("edits the gap in seconds", async () => {
     const view = { ...milonga(), trackGap: { mode: "minimum", ms: 2000 } as const };
     const { user, calls } = await setup(view);
