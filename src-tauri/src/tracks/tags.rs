@@ -665,6 +665,17 @@ mod tests {
         let track = read_track(&fixture("tagged.m4a"), &TagMapping::default());
         assert_eq!(track.singer.as_deref(), Some("Traditional"));
 
+        // Apple Lossless in the same container: the same tags, and its length
+        // (read from the `alac` box rather than AAC's).
+        let track = read_track(&fixture("alac.m4a"), &TagMapping::default());
+        assert_eq!(track.tag_error, None);
+        assert_eq!(
+            (track.title.as_str(), track.orchestra.as_deref()),
+            ("Recuerdo", Some("Osvaldo Pugliese"))
+        );
+        let ms = track.duration_ms.unwrap_or_default();
+        assert!((900..1300).contains(&ms), "{ms} ms");
+
         // Nothing to read from: no singer, and the title is the file's name.
         let nothing = TagMapping {
             title: vec![],

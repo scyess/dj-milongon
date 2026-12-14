@@ -153,6 +153,7 @@ Rust:
   symphonia-bundle-flac 0.5.5 (MPL-2.0; no license file, so the standard MPL-2.0 text) https://crates.io/crates/symphonia-bundle-flac/0.5.5
   symphonia-bundle-mp3 0.5.5 (MPL-2.0; no license file, so the standard MPL-2.0 text) https://crates.io/crates/symphonia-bundle-mp3/0.5.5
   symphonia-codec-aac 0.5.5 (MPL-2.0; no license file, so the standard MPL-2.0 text) https://crates.io/crates/symphonia-codec-aac/0.5.5
+  symphonia-codec-alac 0.5.5 (MPL-2.0; no license file, so the standard MPL-2.0 text) https://crates.io/crates/symphonia-codec-alac/0.5.5
   symphonia-codec-pcm 0.5.5 (MPL-2.0; no license file, so the standard MPL-2.0 text) https://crates.io/crates/symphonia-codec-pcm/0.5.5
   symphonia-codec-vorbis 0.5.5 (MPL-2.0; no license file, so the standard MPL-2.0 text) https://crates.io/crates/symphonia-codec-vorbis/0.5.5
   symphonia-core 0.5.5 (MPL-2.0; no license file, so the standard MPL-2.0 text) https://crates.io/crates/symphonia-core/0.5.5
@@ -3607,7 +3608,8 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 option-ext 0.2.0, symphonia 0.5.5, symphonia-bundle-flac 0.5.5,
-symphonia-bundle-mp3 0.5.5, symphonia-codec-aac 0.5.5, symphonia-codec-pcm 0.5.5,
+symphonia-bundle-mp3 0.5.5, symphonia-codec-aac 0.5.5,
+symphonia-codec-alac 0.5.5, symphonia-codec-pcm 0.5.5,
 symphonia-codec-vorbis 0.5.5, symphonia-core 0.5.5,
 symphonia-format-isomp4 0.5.5, symphonia-format-ogg 0.5.5,
 symphonia-format-riff 0.5.5, symphonia-metadata 0.5.5,

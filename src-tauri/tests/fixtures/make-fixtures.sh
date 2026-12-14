@@ -31,6 +31,8 @@ make tagged.flac -c:a flac
 # temp copy with lofty. (-movflags use_metadata_tags would keep SINGER, but as
 # QuickTime mdta keys, which real tango libraries never use.)
 make tagged.m4a -c:a aac -b:a 16k
+# Apple Lossless in the same container: iTunes rips are often ALAC.
+make alac.m4a -c:a alac
 # ffmpeg's built-in Vorbis encoder is experimental and needs stereo.
 make tagged.ogg -ac 2 -c:a vorbis -strict experimental
 # Raw AAC (ADTS) with an ID3v2 tag in front.

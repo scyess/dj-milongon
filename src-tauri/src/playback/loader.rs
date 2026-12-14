@@ -25,7 +25,8 @@ pub trait Loader: Send {
     fn load(&self, path: &str, format: Format) -> Result<Loaded, String>;
 }
 
-/// Decodes files from disk (MP3, FLAC, M4A/AAC, WAV, OGG).
+/// Decodes files from disk (MP3, FLAC, M4A with AAC or Apple Lossless, raw
+/// AAC, WAV, OGG).
 pub struct FileLoader;
 
 impl Loader for FileLoader {
@@ -136,6 +137,8 @@ mod tests {
             "tagged.mp3",
             "tagged.flac",
             "tagged.m4a",
+            "alac.m4a",
+            "tagged.aac",
             "tagged.ogg",
             "untagged.wav",
         ] {
@@ -149,10 +152,11 @@ mod tests {
             );
             // 1 s of audio, converted to 44.1 kHz stereo: 88,200 samples.
             // (Before `OneFormat`, the MP3 played as nothing.) symphonia
-            // doesn't trim AAC's encoder padding, so the M4A runs ~0.15 s long.
+            // doesn't trim AAC's encoder padding, so AAC (in an M4A or raw)
+            // runs ~0.15 s long (Apple Lossless has none).
             let samples = loaded.audio.count() as f64;
             let seconds = samples / 88_200.0;
-            let expected = if name.ends_with(".m4a") {
+            let expected = if matches!(name, "tagged.m4a" | "tagged.aac") {
                 1.0..1.2
             } else {
                 0.99..1.01
