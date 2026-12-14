@@ -19,7 +19,7 @@ use super::control::{DeckDriver, file_name, millis};
 pub use super::control::{DeckLink, PlaybackError};
 use super::deck::{DeckCommand, DeckEvent, Queued, Token};
 use super::loader::Loader;
-use super::order::{Cursor, Entry, Gap, PlayPos, find, gap_between, play_order};
+use super::order::{Cursor, Entry, Gap, PlayPos, find, play_order};
 use super::silence::{SilenceCache, SilenceMeter};
 use crate::milonga::model::Milonga;
 
@@ -329,13 +329,7 @@ impl Player {
                     },
                 };
                 let order = play_order(milonga);
-                self.cursor = Some(Cursor {
-                    id: next.entry.id,
-                    index: 0,
-                });
-                if let Some(cursor) = &mut self.cursor {
-                    cursor.locate(&order);
-                }
+                self.cursor = Some(Cursor::advance(self.cursor.as_ref(), &order, next.entry.id));
                 self.last = Some(next.entry.clone());
                 self.current = Some(next);
                 self.queue_next(milonga);
@@ -380,12 +374,7 @@ impl Player {
         {
             // As if it had started, so "next" follows it.
             let order = play_order(milonga);
-            let mut cursor = Cursor {
-                id: next.entry.id,
-                index: 0,
-            };
-            cursor.locate(&order);
-            self.cursor = Some(cursor);
+            self.cursor = Some(Cursor::advance(self.cursor.as_ref(), &order, next.entry.id));
             self.last = Some(next.entry.clone());
             self.current = Some(next);
         }
@@ -411,13 +400,16 @@ impl Player {
         };
         let order = play_order(milonga);
         let mut index = cursor.next_index(&order);
-        // What the gap is measured from: the playing item, where it is now.
+        // What the gap is measured from: the playing item, where it is now
+        // (its file, for "Minimum gap"'s silence, even once it's removed).
         let before = cursor
             .locate(&order)
             .map_or_else(|| last.clone(), |i| order[i].clone());
+        // A copy: the loop below needs the player itself.
+        let cursor = cursor.clone();
 
         while let Some(candidate) = order.get(index) {
-            let gap = gap_between(&before, candidate, milonga.track_gap());
+            let gap = cursor.gap_before(&order, candidate, milonga.track_gap());
             if let Some(queued) = &self.queued
                 && queued.entry.id == candidate.id
                 && queued.entry.path == candidate.path
@@ -766,6 +758,80 @@ mod tests {
         let view = player.view(&m, false);
         assert_eq!(view.current.unwrap().at, Some(PlayPos::Cortina { slot: 0 }));
         assert_eq!(view.next.unwrap().at, Some(track(1, 0)));
+    }
+
+    #[test]
+    fn removing_the_playing_tanda_lets_its_track_finish_then_plays_the_next_tanda_from_the_start() {
+        // The owner's report: the 2nd track of a tanda playing, the tanda
+        // removed: after the gap, the next tanda started at its 2nd track.
+        let (mut player, _deck) = player();
+        let mut m = milonga(&[&["a1", "a2", "a3"], &["b1", "b2", "b3"]], &[""]);
+        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
+        player.play_from(&m, track(0, 1)).unwrap();
+        m.remove_tanda(0).unwrap();
+        player.refresh(&m);
+        let view = player.view(&m, false);
+        assert_eq!(view.current.unwrap().at, None, "no longer in the milonga");
+        assert_eq!(view.next.unwrap().at, Some(track(0, 0)), "b1");
+    }
+
+    /// The gap queued before the next item.
+    fn queued_gap(player: &Player) -> Gap {
+        player.queued.as_ref().unwrap().gap
+    }
+
+    #[test]
+    fn the_gap_after_a_removed_playing_track_follows_the_milonga_as_it_is_now() {
+        let gap = Gap::Fixed(Duration::from_secs(2));
+        let fresh = player;
+        // The playing tanda removed: the next tanda's first track gets no
+        // track gap (tandas are renumbered, so old numbers can't decide).
+        let (mut player, _deck) = fresh();
+        let mut m = milonga(&[&["a1", "a2"], &["b1", "b2"]], &[""]);
+        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
+        player.play_from(&m, track(0, 1)).unwrap();
+        m.remove_tanda(0).unwrap();
+        player.refresh(&m);
+        assert_eq!(queued_gap(&player), Gap::None, "b1 starts a tanda");
+
+        // The playing track removed, then the tanda before: b3 is still in
+        // the playing track's tanda, so it keeps its gap.
+        let (mut player, _deck) = fresh();
+        let mut m = milonga(&[&["a1"], &["b1", "b2", "b3"]], &[""]);
+        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
+        player.play_from(&m, track(1, 1)).unwrap();
+        m.remove_track(1, 1).unwrap();
+        player.refresh(&m);
+        m.remove_tanda(0).unwrap();
+        player.refresh(&m);
+        assert_eq!(player.view(&m, false).next.unwrap().path, "b3");
+        assert_eq!(queued_gap(&player), gap, "same tanda");
+
+        // A middle tanda removed while playing, both slots filled (the
+        // owner's call: the earlier cortina stays, already played): the next
+        // tanda follows at once, without a track gap.
+        let (mut player, _deck) = fresh();
+        let mut m = milonga(&[&["a1"], &["b1", "b2"], &["c1"]], &["c-one", "c-two"]);
+        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
+        player.play_from(&m, track(1, 1)).unwrap();
+        m.remove_tanda(1).unwrap();
+        player.refresh(&m);
+        assert_eq!(player.view(&m, false).next.unwrap().path, "c1");
+        assert_eq!(queued_gap(&player), Gap::None);
+    }
+
+    #[test]
+    fn a_track_removed_just_as_it_started_is_followed_by_the_next() {
+        // a2 was queued; the DJ removes it just as the deck starts it.
+        let (mut player, _deck) = player();
+        let mut m = milonga(&[&["a1", "a2", "a3"]], &[]);
+        player.play_from(&m, track(0, 0)).unwrap(); // a1 is 1, a2 queued as 2
+        m.remove_track(0, 1).unwrap();
+        player.refresh(&m); // a3 queued (3), a2 superseded
+        assert!(player.on_event(&m, DeckEvent::Started { token: 2 }));
+        let view = player.view(&m, false);
+        assert_eq!(view.current.unwrap().path, "a2");
+        assert_eq!(view.next.unwrap().path, "a3");
     }
 
     #[test]
