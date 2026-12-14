@@ -57,7 +57,8 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
 src-tauri/src/
   lib.rs, commands.rs   Tauri setup; commands stay thin and call into modules below
   tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping),
-                        write.rs ("Write changes back to original file": the ONLY code that modifies audio files)
+                        write.rs ("Write changes back to original file": the ONLY code that modifies audio files; always through a copy
+                        in the file's folder that replaces it in one step, so a crash never leaves it half-written and playback reading it is undisturbed)
   milonga/              model.rs, look.rs (the display's look), file.rs (only place that reads/writes .milonga files).
                         Plain data: depends on nothing else
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering

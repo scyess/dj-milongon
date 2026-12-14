@@ -18,13 +18,18 @@
 //! rule, 2026-12-10). Removing a field follows the same rule, so the app
 //! may then read the field from a later tag.
 //!
+//! Safely: the tags are written into a copy in the file's folder, which
+//! then replaces it in one step ([`save_via_copy`]), so a crash or a full
+//! disk never leaves a half-written file, and a file being played isn't
+//! disturbed.
+//!
 //! An MP3 (or AAC) file may also have an ID3v1 tag, an old fixed-size copy
 //! of a few fields at its end that some apps still show: the fields it has
 //! (title, artist, album, year, genre) are kept in step.
 
 use std::fs::File;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::error::{FileEncodingError, FileParseError};
@@ -60,6 +65,9 @@ pub struct FieldWrite {
 pub enum WriteError {
     #[error("could not open the file: {0}")]
     Io(#[from] io::Error),
+    /// The copy couldn't be made or put in the file's place.
+    #[error("could not save the file (it's unchanged): {0}")]
+    Replace(io::Error),
     #[error("not a recognized audio file")]
     UnknownFormat,
     #[error("writing tags to {0:?} files isn't supported")]
@@ -155,6 +163,9 @@ pub fn write_fields(
         return Err(WriteError::Unmapped(unmapped.field));
     }
 
+    // A symlinked track: write the real file (and keep the link), not a
+    // copy put in the link's place.
+    let path = &std::fs::canonicalize(path)?;
     // Fail early with a clear message if the file is gone or read-only
     // (lofty would only say "failed to parse file").
     File::options().read(true).write(true).open(path)?;
@@ -199,24 +210,33 @@ pub fn write_fields(
     match file_type {
         FileType::Mpeg => {
             let mut file = lofty::mpeg::MpegFile::read_from(&mut reader, options)?;
+            // Closed before the file is replaced (Windows refuses to
+            // replace an open file unless the drive is NTFS).
+            drop(reader);
             let tag = edit(file.remove_id3v2().unwrap_or_default(), &edits)?;
             file.set_id3v2(tag);
             if let Some(old) = file.remove_id3v1() {
                 file.set_id3v1(edit_id3v1(old, &edits));
             }
-            file.save_to_path(path, WriteOptions::default())?;
+            save(&file, path)?;
         }
         FileType::Aac => {
             let mut file = lofty::aac::AacFile::read_from(&mut reader, options)?;
+            // Closed before the file is replaced (Windows refuses to
+            // replace an open file unless the drive is NTFS).
+            drop(reader);
             let tag = edit(file.remove_id3v2().unwrap_or_default(), &edits)?;
             file.set_id3v2(tag);
             if let Some(old) = file.remove_id3v1() {
                 file.set_id3v1(edit_id3v1(old, &edits));
             }
-            file.save_to_path(path, WriteOptions::default())?;
+            save(&file, path)?;
         }
         FileType::Wav => {
             let mut file = lofty::iff::wav::WavFile::read_from(&mut reader, options)?;
+            // Closed before the file is replaced (Windows refuses to
+            // replace an open file unless the drive is NTFS).
+            drop(reader);
             // A WAV may only have a RIFF INFO list, which has no custom fields.
             // Start the new ID3v2 tag from it, so the reader (which prefers
             // ID3v2) still sees the existing title, artist and so on.
@@ -228,29 +248,129 @@ pub fn write_fields(
             });
             let tag = edit(existing, &edits)?;
             file.set_id3v2(tag);
-            file.save_to_path(path, WriteOptions::default())?;
+            save(&file, path)?;
         }
         FileType::Flac => {
             let mut file = lofty::flac::FlacFile::read_from(&mut reader, options)?;
+            // Closed before the file is replaced (Windows refuses to
+            // replace an open file unless the drive is NTFS).
+            drop(reader);
             let tag = edit(file.remove_vorbis_comments().unwrap_or_default(), &edits)?;
             file.set_vorbis_comments(tag);
-            file.save_to_path(path, WriteOptions::default())?;
+            save(&file, path)?;
         }
         FileType::Vorbis => {
             let mut file = lofty::ogg::VorbisFile::read_from(&mut reader, options)?;
+            // Closed before the file is replaced (Windows refuses to
+            // replace an open file unless the drive is NTFS).
+            drop(reader);
             let tag = edit(file.remove_vorbis_comments(), &edits)?;
             file.set_vorbis_comments(tag);
-            file.save_to_path(path, WriteOptions::default())?;
+            save(&file, path)?;
         }
         FileType::Mp4 => {
             let mut file = lofty::mp4::Mp4File::read_from(&mut reader, options)?;
+            // Closed before the file is replaced (Windows refuses to
+            // replace an open file unless the drive is NTFS).
+            drop(reader);
             let tag = edit(file.remove_ilst().unwrap_or_default(), &edits)?;
             file.set_ilst(tag);
-            file.save_to_path(path, WriteOptions::default())?;
+            save(&file, path)?;
         }
         other => return Err(WriteError::UnsupportedFormat(other)),
     }
     Ok(())
+}
+
+/// Where the copy of `path` is written: in the same folder, with a short
+/// name of its own (a long track name plus a suffix could pass the
+/// system's limit). Starts with a dot: hidden on macOS.
+fn copy_path(path: &Path) -> PathBuf {
+    path.with_file_name(format!(".djmilongon-{}.tmp", std::process::id()))
+}
+
+/// Writes `file`'s tags to the file at `path`, through a copy.
+fn save(file: &impl AudioFile, path: &Path) -> Result<(), WriteError> {
+    save_via_copy(
+        path,
+        |copy| {
+            let mut handle = File::options().read(true).write(true).open(copy)?;
+            file.save_to(&mut handle, WriteOptions::default())?;
+            // On the disk before it becomes "the file".
+            handle.sync_all()?;
+            Ok(())
+        },
+        replace_file,
+    )
+}
+
+/// Saves the file at `path` through a copy, so it's only ever replaced by
+/// a complete new version (Vibe Check DATA-04): the copy is made in the
+/// same folder (a rename is only one step within one disk), `save` writes
+/// the tags into it and flushes it to the disk, then `replace` (a rename)
+/// puts it in the original's place. If anything fails before that, the
+/// copy is removed and the original is as it was.
+///
+/// A file being played is left undisturbed too: playback reads on from the
+/// version it opened, which the rename doesn't touch (macOS; Windows 10
+/// and 11 on NTFS drives. Elsewhere on Windows, replacing a file another
+/// program has open fails: the write is refused, the original kept).
+fn save_via_copy(
+    path: &Path,
+    save: impl FnOnce(&Path) -> Result<(), WriteError>,
+    replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<(), WriteError> {
+    let copy = copy_path(path);
+    // A copy left by an earlier crash goes (a file or a link; anything else
+    // there is left alone, and the copy then fails).
+    if std::fs::symlink_metadata(&copy).is_ok_and(|m| !m.is_dir()) {
+        std::fs::remove_file(&copy).map_err(WriteError::Replace)?;
+    }
+    let result = (|| {
+        std::fs::copy(path, &copy).map_err(WriteError::Replace)?;
+        save(&copy)?;
+        replace(&copy, path).map_err(WriteError::Replace)
+    })();
+    match result {
+        Ok(()) => {
+            sync_folder(path);
+            Ok(())
+        }
+        Err(err) => {
+            // The copy this made (not a folder in its place, which
+            // `remove_file` won't touch).
+            let _ = std::fs::remove_file(&copy);
+            Err(err)
+        }
+    }
+}
+
+/// Renames `copy` over `path`. On Windows, a moment after the copy was
+/// closed, an antivirus scan or the search indexer may still have it open:
+/// tried a few times.
+fn replace_file(copy: &Path, path: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    for _ in 0..4 {
+        match std::fs::rename(copy, path) {
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            done => return done,
+        }
+    }
+    std::fs::rename(copy, path)
+}
+
+/// Makes the rename itself last through a power loss, as far as the system
+/// allows (best effort: the write is done either way). macOS and Linux
+/// only: NTFS journals the rename.
+fn sync_folder(path: &Path) {
+    #[cfg(unix)]
+    if let Some(folder) = path.parent() {
+        let _ = File::open(folder).and_then(|folder| folder.sync_all());
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// Applies the edits to a native tag, keeping everything else in it.
@@ -607,6 +727,123 @@ mod tests {
         let before = std::fs::read(&path).unwrap();
         assert!(write_fields(&path, &TagMapping::default(), &[set(Field::Singer, "X")]).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    /// The file names in `path`'s folder, sorted.
+    fn folder_of(path: &Path) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_write_that_fails_partway_leaves_the_original_as_it_was() {
+        let (_dir, path) = copy_of("tagged.mp3");
+        let before = std::fs::read(&path).unwrap();
+        // Something in the copy's place makes the write fail.
+        std::fs::create_dir(copy_path(&path)).unwrap();
+        let result = write_fields(&path, &TagMapping::default(), &[set(Field::Singer, "X")]);
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before, "not a byte changed");
+        assert!(copy_path(&path).is_dir(), "what was there is left alone");
+        assert_eq!(
+            folder_of(&path).len(),
+            2,
+            "nothing else left: {:?}",
+            folder_of(&path)
+        );
+    }
+
+    #[test]
+    fn a_failed_save_or_replace_leaves_no_copy_and_the_original_as_it_was() {
+        let (_dir, path) = copy_of("tagged.mp3");
+        let before = std::fs::read(&path).unwrap();
+        let failed_save = save_via_copy(
+            &path,
+            |copy| {
+                std::fs::write(copy, b"half written")?;
+                Err(WriteError::UnknownFormat)
+            },
+            |copy, path| std::fs::rename(copy, path),
+        );
+        assert!(failed_save.is_err());
+        let failed_replace = save_via_copy(
+            &path,
+            |copy| Ok(std::fs::write(copy, b"new version")?),
+            |_, _| Err(io::Error::other("the disk went away")),
+        );
+        assert!(matches!(failed_replace, Err(WriteError::Replace(_))));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(folder_of(&path), ["tagged.mp3"], "no copy left behind");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_track_writes_to_the_real_file_and_stays_a_link() {
+        let (dir, real) = copy_of("tagged.mp3");
+        let link = dir.path().join("link.mp3");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_fields(
+            &link,
+            &TagMapping::default(),
+            &[set(Field::Singer, "Raúl Berón")],
+        )
+        .unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        let track = read_track(&real, &TagMapping::default());
+        assert_eq!(track.singer.as_deref(), Some("Raúl Berón"));
+        assert_eq!(folder_of(&real), ["link.mp3", "tagged.mp3"]);
+    }
+
+    #[test]
+    fn a_copy_left_by_an_earlier_crash_is_replaced_not_kept() {
+        let (_dir, path) = copy_of("tagged.mp3");
+        std::fs::write(copy_path(&path), b"half a file from a crash").unwrap();
+        write_fields(
+            &path,
+            &TagMapping::default(),
+            &[set(Field::Singer, "Raúl Berón")],
+        )
+        .unwrap();
+        let track = read_track(&path, &TagMapping::default());
+        assert_eq!(track.singer.as_deref(), Some("Raúl Berón"));
+        assert_eq!(folder_of(&path), ["tagged.mp3"]);
+    }
+
+    #[test]
+    fn writing_a_file_being_played_doesnt_disturb_playback() {
+        use std::io::Read;
+        for name in FORMATS.into_iter().chain(["riff.wav", "untagged.wav"]) {
+            let (_dir, path) = copy_of(name);
+            let original = std::fs::read(&path).unwrap();
+            // Playback has the file open, partway through.
+            let mut playing = File::open(&path).unwrap();
+            let mut read = vec![0; 100];
+            playing.read_exact(&mut read).unwrap();
+
+            write_fields(
+                &path,
+                &TagMapping::default(),
+                &[set(Field::Singer, "Raúl Berón")],
+            )
+            .unwrap();
+
+            // It reads on, undisturbed: the file as it was when opened.
+            playing.read_to_end(&mut read).unwrap();
+            assert!(read == original, "{name}: playback read changed bytes");
+            // Opened again (the next time it plays), it has the new tags.
+            let track = read_track(&path, &TagMapping::default());
+            assert_eq!(track.singer.as_deref(), Some("Raúl Berón"), "{name}");
+            assert_eq!(folder_of(&path), [name], "{name}: no copy left behind");
+        }
     }
 
     #[test]
