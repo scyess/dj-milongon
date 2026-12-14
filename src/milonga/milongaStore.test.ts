@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { PlayState } from "../ipc/bindings/PlayState";
 import { initialPlayerState, usePlayerStore } from "../player/playerStore";
 import { LOOK } from "../test/display";
-import { done, fakeBackend, makeView } from "../test/milonga";
+import { done, fakeBackend, makeTanda, makeView } from "../test/milonga";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
 /** What Rust last said about the main output. */
@@ -24,6 +24,36 @@ describe("the milonga store", () => {
   beforeEach(() => {
     useMilongaStore.setState(initialMilongaState);
     usePlayerStore.setState(initialPlayerState);
+  });
+
+  it("keeps the selection on the item where Rust's answer has it, by its id", async () => {
+    // Whatever Rust did: here a tanda arrived before the selected track's,
+    // then a removal moved the track up. The page holds no rule for either.
+    const [x, y, z] = [makeTanda(["X"]), makeTanda(["Y"]), makeTanda(["Z1", "Z2"])];
+    fakeBackend({
+      milonga_drop: () => ({
+        view: makeView({ tandas: [x, y, z] }),
+        added: 1,
+        skipped: 0,
+        unused: 0,
+      }),
+      milonga_edit: () => makeView({ tandas: [x, y, { ...z, tracks: [z.tracks[1]] }] }),
+    });
+    useMilongaStore.setState({
+      view: makeView({ tandas: [x, z] }),
+      selection: { kind: "track", at: { tanda: 1, index: 1 } },
+    });
+    const store = useMilongaStore.getState();
+    await store.drop(["/m/Y.mp3"], { kind: "newTanda" });
+    expect(useMilongaStore.getState().selection).toEqual({
+      kind: "track",
+      at: { tanda: 2, index: 1 },
+    });
+    await store.edit({ kind: "removeTrack", at: { tanda: 2, index: 0 } });
+    expect(useMilongaStore.getState().selection).toEqual({
+      kind: "track",
+      at: { tanda: 2, index: 0 },
+    });
   });
 
   it("drops an edit made in a milonga that has since been replaced", async () => {

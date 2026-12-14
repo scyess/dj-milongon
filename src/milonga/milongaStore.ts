@@ -160,15 +160,22 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     set({ view, notice: null, selection: null, generation: get().generation + 1 });
   }
 
+  /**
+   * Shows the milonga as Rust now has it (after an edit, a drop, a save),
+   * with the selection still on the same item wherever it went.
+   */
+  function show(view: MilongaView, more: Partial<MilongaState> = {}) {
+    const { view: before, selection } = get();
+    set({ view, selection: selectionAfter(before, view, selection), ...more });
+  }
+
   async function applyEdit(edit: Edit) {
-    const view = await ipc.editMilonga(edit);
-    const slots = get().view?.cortinas.length ?? 0;
-    set({ view, selection: selectionAfter(edit, get().selection, slots) });
+    show(await ipc.editMilonga(edit));
   }
 
   async function saveAs() {
     const path = await ipc.pickSavePath(get().view?.name ?? "Untitled milonga");
-    if (path) set({ view: await ipc.saveMilonga(path) });
+    if (path) show(await ipc.saveMilonga(path));
   }
 
   async function open(path?: string) {
@@ -190,7 +197,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     reread: () =>
       enqueue(async () => {
-        set({ view: await ipc.getMilonga() });
+        show(await ipc.getMilonga());
       }),
 
     drop: (paths, target) => {
@@ -204,7 +211,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       }
       return enqueue(async () => {
         const result = await ipc.dropOnMilonga(paths, target);
-        set({ view: result.view, notice: describeDrop(result) });
+        show(result.view, { notice: describeDrop(result) });
       });
     },
 
@@ -218,7 +225,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     save: () =>
       enqueue(async () => {
-        if (get().view?.path) set({ view: await ipc.saveMilonga(null) });
+        if (get().view?.path) show(await ipc.saveMilonga(null));
         else await saveAs();
       }),
 
@@ -275,8 +282,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
         if (changes === 0 || !(await ipc.confirmWriteTags(name, changes))) return;
         const view = await ipc.writeTags(at);
         const kept = countOverrides(view.tandas[at.tanda]?.tracks[at.index]?.overrides ?? {});
-        set({
-          view,
+        show(view, {
           notice:
             kept === 0
               ? `Written to the tags of “${name}”.`

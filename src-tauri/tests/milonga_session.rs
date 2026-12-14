@@ -4,7 +4,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use dj_milongon_lib::session::{DropTarget, Session, SessionError};
+use dj_milongon_lib::milonga::model::ItemId;
+use dj_milongon_lib::session::{DropTarget, MilongaView, Session, SessionError};
 use dj_milongon_lib::tracks::read_dropped;
 use dj_milongon_lib::tracks::tags::{TagField, TagMapping};
 use tempfile::TempDir;
@@ -28,6 +29,22 @@ fn music() -> TempDir {
     copy("tagged.ogg", "Pugliese/3 Recuerdo.ogg");
     copy("untagged.wav", "Cortinas/cortina.wav");
     dir
+}
+
+/// `view` with every id set to `id`: a reopened file's items get new ones
+/// (ids last while the app runs, and aren't saved).
+fn with_ids(id: ItemId, mut view: MilongaView) -> MilongaView {
+    for tanda in &mut view.tandas {
+        tanda.id = id;
+        for track in &mut tanda.tracks {
+            track.id = id;
+        }
+    }
+    for cortina in view.cortinas.iter_mut().flatten() {
+        cortina.id = id;
+    }
+    view.cortina_ids.fill(id);
+    view
 }
 
 fn drop_on(session: &mut Session, paths: &[PathBuf], target: DropTarget) {
@@ -55,12 +72,16 @@ fn a_milonga_survives_save_and_reopen() {
         &[music.path().join("Cortinas")],
         DropTarget::Cortina { slot: 0 },
     );
-    let before = session.view();
+    let id = ItemId::default();
+    let before = with_ids(id, session.view());
 
     session.save(Some(&file)).unwrap();
-    let reopened = Session::open(&file, &TagMapping::default(), 3000)
-        .unwrap()
-        .view();
+    let reopened = with_ids(
+        id,
+        Session::open(&file, &TagMapping::default(), 3000)
+            .unwrap()
+            .view(),
+    );
 
     assert_eq!(reopened.name, "Saturday");
     assert!(!reopened.dirty);

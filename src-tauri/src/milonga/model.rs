@@ -105,14 +105,19 @@ impl TrackGap {
     }
 }
 
-/// Identifies one track or cortina slot while the app runs, so playback can
-/// follow the playing item through edits (moved, or its neighbours removed).
+/// Identifies one tanda, track or cortina slot while the app runs, so
+/// playback, and the page's selection, can follow an item through edits
+/// (moved, or its neighbours removed). The page gets them in the view, as
+/// numbers.
 ///
-/// Every new `TrackRef` or `CortinaSlot` gets a fresh id, including those read
-/// from a file. Ids aren't saved, and two items are equal regardless of their
-/// ids, like a Java `transient` field left out of `equals()`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ItemId(u64);
+/// Every new `Tanda`, `TrackRef` or `CortinaSlot` gets a fresh id, including
+/// those read from a file. Ids aren't saved in it, and two items are equal
+/// regardless of their ids, like a Java `transient` field left out of
+/// `equals()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(transparent)]
+#[ts(export)]
+pub struct ItemId(#[ts(type = "number")] u64);
 
 impl Default for ItemId {
     fn default() -> Self {
@@ -146,19 +151,37 @@ pub struct CortinaSlot {
     pub id: ItemId,
 }
 
+// The equality checks name every field (a destructuring), so a field added
+// later won't compile until it's either compared or, like `id`, left out on
+// purpose. A field missed here would make edits to it count as no change
+// (`Session::apply`: not marked unsaved).
 impl PartialEq for CortinaSlot {
     fn eq(&self, other: &Self) -> bool {
-        self.path == other.path
+        let Self { path, id: _ } = self;
+        *path == other.path
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tanda {
     #[serde(default)]
     pub tracks: Vec<TrackRef>,
     #[serde(default, skip_serializing_if = "TandaOverrides::is_empty")]
     pub overrides: TandaOverrides,
+    #[serde(skip)]
+    pub id: ItemId,
+}
+
+impl PartialEq for Tanda {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            tracks,
+            overrides,
+            id: _,
+        } = self;
+        *tracks == other.tracks && *overrides == other.overrides
+    }
 }
 
 /// One track in a tanda. The same file may appear more than once in a milonga,
@@ -176,7 +199,12 @@ pub struct TrackRef {
 
 impl PartialEq for TrackRef {
     fn eq(&self, other: &Self) -> bool {
-        self.path == other.path && self.overrides == other.overrides
+        let Self {
+            path,
+            overrides,
+            id: _,
+        } = self;
+        *path == other.path && *overrides == other.overrides
     }
 }
 
@@ -314,7 +342,7 @@ impl Tanda {
     pub fn new(tracks: Vec<TrackRef>) -> Self {
         Self {
             tracks,
-            overrides: TandaOverrides::default(),
+            ..Self::default()
         }
     }
 }
@@ -546,7 +574,9 @@ impl Milonga {
     }
 
     /// Removes a tanda. The gaps before and after it become one slot, which
-    /// keeps a cortina if either had one (the earlier one if both did).
+    /// keeps a cortina if either had one (the earlier one if both did). The
+    /// slot that stays is the one whose cortina stays (the earlier one if
+    /// neither had one), id and all: what plays or is selected there follows.
     pub fn remove_tanda(&mut self, index: usize) -> Result<Tanda, EditError> {
         self.tanda(index)?;
         let (mut tandas, mut cortinas) = self.split();
@@ -558,9 +588,8 @@ impl Milonga {
                 cortinas.remove(index - 1);
             } else {
                 let after = cortinas.remove(index);
-                let before = &mut cortinas[index - 1];
-                if before.path.is_none() {
-                    before.path = after.path;
+                if cortinas[index - 1].path.is_none() && after.path.is_some() {
+                    cortinas[index - 1] = after;
                 }
             }
         }
@@ -666,6 +695,64 @@ mod tests {
         let same_content = layout(&["B", "A"], &["c"]);
         assert_ne!(same_content.track(1, 0).unwrap().id, id_of_a, "fresh ids");
         assert_eq!(same_content, milonga, "ids are not part of equality");
+    }
+
+    #[test]
+    fn tandas_keep_their_ids_through_edits_too() {
+        let mut milonga = layout(&["A", "B", "C"], &["c1", "c2"]);
+        let id_of = |milonga: &Milonga, index| milonga.tanda(index).unwrap().id;
+        let (a, c) = (id_of(&milonga, 0), id_of(&milonga, 2));
+        assert_ne!(a, c);
+        milonga.move_tanda(0, 2).unwrap();
+        assert_eq!(id_of(&milonga, 2), a);
+        milonga.remove_tanda(0).unwrap();
+        assert_eq!(id_of(&milonga, 0), c);
+        milonga.move_track_to_new_tanda((0, 0)).unwrap();
+        assert!(
+            ![a, c].contains(&id_of(&milonga, 2)),
+            "a new tanda, a new id"
+        );
+        let (one, other) = (layout(&["B"], &[]), layout(&["B"], &[]));
+        assert_ne!(id_of(&one, 0), id_of(&other, 0), "fresh ids");
+        assert_eq!(one, other, "ids are not part of equality");
+    }
+
+    #[test]
+    fn a_cortina_slot_keeps_its_id_when_filled_or_emptied() {
+        // The page's selection stays on the slot (a cortina picked or dropped
+        // there, or Clear).
+        let mut milonga = layout(&["A", "B"], &[]);
+        let id = milonga.cortinas().next().unwrap().id;
+        assert!(milonga.set_cortina(0, Some("c".into())));
+        assert_eq!(milonga.cortinas().next().unwrap().id, id);
+        assert!(milonga.set_cortina(0, None));
+        assert_eq!(milonga.cortinas().next().unwrap().id, id);
+    }
+
+    #[test]
+    fn a_removed_tandas_two_slots_become_the_one_whose_cortina_stays() {
+        // Its id goes with the cortina, so playback and the page's selection
+        // follow it.
+        let slot_ids = |milonga: &Milonga| milonga.cortinas().map(|s| s.id).collect::<Vec<_>>();
+        let mut milonga = layout(&["A", "B", "C"], &["", "c2"]);
+        let before = slot_ids(&milonga);
+        milonga.remove_tanda(1).unwrap();
+        assert_eq!(
+            slot_ids(&milonga),
+            [before[1]],
+            "only the later one had a cortina"
+        );
+
+        for cortinas in [["c1", "c2"], ["c1", ""], ["", ""]] {
+            let mut milonga = layout(&["A", "B", "C"], &cortinas);
+            let before = slot_ids(&milonga);
+            milonga.remove_tanda(1).unwrap();
+            assert_eq!(
+                slot_ids(&milonga),
+                [before[0]],
+                "{cortinas:?}: the earlier one"
+            );
+        }
     }
 
     #[test]

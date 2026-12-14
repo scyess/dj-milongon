@@ -91,7 +91,7 @@ src/
 
 Rules:
 
-- Domain logic lives in pure Rust modules with unit tests. The UI renders and sends user actions to Rust; it doesn't reimplement derivation rules.
+- Domain logic lives in pure Rust modules with unit tests. The UI renders and sends user actions to Rust; it doesn't reimplement derivation rules. Nor does it work out where an edit moved things: each tanda, track and cortina slot has an id while the app runs (`ItemId`, in the view, never saved), and the side panel's selection follows its item by id (`selectionAfter`), as playback does.
 - The playback engine owns audio state and **sends events** (`playback`, `preview`) to the main window. The display window gets only `display`, which Rust sends when what it shows changes, and `display-look`. It loads the background image through the asset protocol, which Rust opens for that one file (the main window's preview uses it too).
 - The audio thread never waits on a lock: controllers talk to decks only through channels. Locks in `AppState` are taken in one order: session, player, preview, outputs, settings, display.
 - No dependency cycles between modules. Rust layers, bottom up: `tracks`, `milonga`, `problems` → `metadata`, `recovery` → `playback`, `session` → `display`, `settings` → `commands`. In the UI, `milonga/` may use `player/`, never the reverse; `App` wires them together.

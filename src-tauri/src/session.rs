@@ -19,7 +19,7 @@ use crate::metadata::derive::{
 use crate::milonga::file::{self, FileError};
 use crate::milonga::look::{DisplayLook, LookError};
 use crate::milonga::model::{
-    EditError, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
+    EditError, ItemId, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
 };
 use crate::recovery::Snapshot;
 use crate::tracks::Track;
@@ -131,6 +131,8 @@ pub struct MilongaView {
     /// How the display window looks.
     pub display: DisplayLook,
     pub tandas: Vec<TandaView>,
+    /// Each cortina slot's id, in slot order (`cortinas` holds what's in them).
+    pub cortina_ids: Vec<ItemId>,
     /// `cortinas[i]` sits between `tandas[i]` and `tandas[i + 1]`.
     pub cortinas: Vec<Option<TrackView>>,
     /// How long the tandas take, without the cortinas.
@@ -141,6 +143,9 @@ pub struct MilongaView {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TandaView {
+    /// The tanda's id while the app runs: the page follows its selection
+    /// through edits by it (`ItemId`).
+    pub id: ItemId,
     /// The header the DJ sees: `derived` with `overrides` applied.
     pub info: TandaInfo,
     /// The header as derived from the tracks, before the tanda's overrides.
@@ -155,6 +160,9 @@ pub struct TandaView {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TrackView {
+    /// The track's id (this occurrence's), or the cortina slot's: the page
+    /// follows its selection through edits by it (`ItemId`).
+    pub id: ItemId,
     /// What the DJ sees: `tags` with `overrides` applied.
     pub track: Track,
     /// The values in the file's tags.
@@ -542,11 +550,12 @@ impl Session {
                 let tracks: Vec<TrackView> = tanda
                     .tracks
                     .iter()
-                    .map(|r| self.track_view(&r.path, &r.overrides))
+                    .map(|r| self.track_view(r.id, &r.path, &r.overrides))
                     .collect();
                 let effective: Vec<Track> = tracks.iter().map(|t| t.track.clone()).collect();
                 let derived = derive_tanda(&effective);
                 TandaView {
+                    id: tanda.id,
                     info: apply_tanda_overrides(derived.clone(), &tanda.overrides),
                     derived,
                     overrides: tanda.overrides.clone(),
@@ -568,7 +577,7 @@ impl Session {
             .map(|slot| {
                 slot.path
                     .as_ref()
-                    .map(|path| self.track_view(path, &TrackOverrides::default()))
+                    .map(|path| self.track_view(slot.id, path, &TrackOverrides::default()))
             })
             .collect();
 
@@ -581,13 +590,15 @@ impl Session {
             display: self.milonga.display().clone(),
             time: milonga_time(tandas.iter().map(|t| t.time)),
             tandas,
+            cortina_ids: self.milonga.cortinas().map(|slot| slot.id).collect(),
             cortinas,
         }
     }
 
-    fn track_view(&self, path: &str, overrides: &TrackOverrides) -> TrackView {
+    fn track_view(&self, id: ItemId, path: &str, overrides: &TrackOverrides) -> TrackView {
         let file = self.file(path);
         TrackView {
+            id,
             track: apply_track_overrides(&file.track, overrides),
             overrides: overrides.clone(),
             tags: file.track,
@@ -747,6 +758,48 @@ mod tests {
         assert_eq!(titles(&view), [vec!["A", "B", "D"], vec!["C"]]);
         assert_eq!(view.cortinas, [None], "one empty slot between two tandas");
         assert!(view.dirty);
+    }
+
+    #[test]
+    fn the_view_names_each_tanda_track_and_cortina_slot_by_id() {
+        // The page follows its selection through edits by these ids.
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        for tanda in [["A", "B"], ["C", "D"]] {
+            let tracks = tanda.iter().map(|t| track(t, None)).collect();
+            session.add_tracks(tracks, DropTarget::NewTanda).unwrap();
+        }
+        let before = session.view();
+        session.apply(Edit::MoveTanda { from: 0, to: 1 }).unwrap();
+        let after = session.view();
+        assert_eq!(after.tandas[1].id, before.tandas[0].id);
+        assert_eq!(after.tandas[1].tracks[1].id, before.tandas[0].tracks[1].id);
+        assert_eq!(after.cortina_ids, before.cortina_ids);
+        assert_eq!(after.cortina_ids.len(), 1);
+        let mut ids = vec![
+            before.tandas[0].id,
+            before.tandas[1].id,
+            before.cortina_ids[0],
+        ];
+        ids.extend(
+            before
+                .tandas
+                .iter()
+                .flat_map(|t| t.tracks.iter().map(|t| t.id)),
+        );
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len(), "every item its own id");
+
+        // A cortina's view carries its slot's id.
+        session
+            .add_tracks(
+                vec![track("Cortina", None)],
+                DropTarget::Cortina { slot: 0 },
+            )
+            .unwrap();
+        let view = session.view();
+        let filled = view.cortinas[0].as_ref().map(|cortina| cortina.id);
+        assert_eq!(filled, Some(view.cortina_ids[0]));
+        assert_eq!(view.cortina_ids, before.cortina_ids, "the same slot");
     }
 
     #[test]

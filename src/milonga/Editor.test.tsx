@@ -3,7 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TrackOverrides } from "../ipc/bindings/TrackOverrides";
-import { createFakeDrop, fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
+import {
+  createFakeDrop,
+  fakeBackend,
+  makeTanda,
+  makeTrackView,
+  makeView,
+  sameItems,
+} from "../test/milonga";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { initialCortinaFolderState, useCortinaFolderStore } from "./cortinaFolderStore";
 import { MilongaPane } from "./MilongaPane";
@@ -253,8 +260,9 @@ describe("year and style", () => {
   beforeEach(() => useMilongaStore.setState(initialMilongaState));
 
   it("hides a wrong year, which can then be written to the file", async () => {
-    const hidden = milonga({ year: "" });
-    const { user, calls } = await setup(milonga(), { milonga_edit: () => hidden });
+    const shown = milonga();
+    const hidden = sameItems(shown, milonga({ year: "" }));
+    const { user, calls } = await setup(shown, { milonga_edit: () => hidden });
     const details = await selectTrack(user, "La yumba");
     expect(
       details.getByRole("button", { name: "Write changes back to original file" }),
@@ -360,8 +368,9 @@ describe("Write changes back to original file", () => {
   });
 
   it("asks first, then writes the track's tags", async () => {
-    const written = milonga();
-    const { user, calls } = await setup(milonga({ singer: "Roberto Chanel" }), {
+    const shown = milonga({ singer: "Roberto Chanel" });
+    const written = sameItems(shown, milonga());
+    const { user, calls } = await setup(shown, {
       "plugin:dialog|message": () => "Write",
       milonga_write_tags: () => written,
     });
@@ -370,6 +379,10 @@ describe("Write changes back to original file", () => {
     await user.click(details.getByRole("button", { name: "Write changes back to original file" }));
 
     expect(await screen.findByText("Written to the tags of “La yumba.mp3”.")).toBeInTheDocument();
+    // Still on the track, now without changes to write.
+    expect(
+      within(panel()).getByRole("button", { name: "Write changes back to original file" }),
+    ).toBeDisabled();
     const write = calls.find((c) => c.cmd === "milonga_write_tags");
     expect(write?.args).toEqual({ at: { tanda: 0, index: 1 } });
     const question = calls.find((c) => c.cmd === "plugin:dialog|message");
@@ -569,12 +582,13 @@ describe("a selected cortina", () => {
 
   it("offers the cortina folder's files: previews one, and puts one in the slot", async () => {
     chosen("/Cortinas");
-    const { user, calls } = await setup(milonga(), {
+    const shown = milonga();
+    const { user, calls } = await setup(shown, {
       cortina_folder: inFolder([
         folderTrack("Fly me to the moon"),
         folderTrack("Rock around", "Bill Haley"),
       ]),
-      milonga_drop: () => ({ view: milonga(), added: 1, skipped: 0, unused: 0 }),
+      milonga_drop: () => ({ view: sameItems(shown, milonga()), added: 1, skipped: 0, unused: 0 }),
       preview_play: () => null,
     });
     await user.click(screen.getByRole("group", { name: "Cortina 1" }));
@@ -595,6 +609,11 @@ describe("a selected cortina", () => {
     expect(calls.filter((c) => c.cmd === "milonga_drop").map((c) => c.args)).toEqual([
       { paths: ["/Cortinas/Rock around.mp3"], target: { kind: "cortina", slot: 0 } },
     ]);
+    // Still on the slot.
+    await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_drop")).toBe(true));
+    expect(
+      await within(panel()).findByRole("list", { name: "From the cortina folder" }),
+    ).toBeInTheDocument();
   });
 
   it("lists the folder now chosen, not the one before", async () => {

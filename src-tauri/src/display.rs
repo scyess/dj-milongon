@@ -288,7 +288,7 @@ pub fn screen_choice(screens: &[Screen], remembered: Option<&str>) -> Option<Str
 mod tests {
     use super::*;
     use crate::metadata::derive::RunningTime;
-    use crate::milonga::model::{TandaOverrides, TrackGap, TrackOverrides};
+    use crate::milonga::model::{ItemId, TandaOverrides, TrackGap, TrackOverrides};
     use crate::playback::player::NowPlaying;
     use crate::session::TrackView;
     use crate::tracks::Track;
@@ -308,6 +308,7 @@ mod tests {
             sources: TagSources::default(),
         };
         TrackView {
+            id: ItemId::default(),
             track: track.clone(),
             tags: track,
             overrides: TrackOverrides::default(),
@@ -325,6 +326,7 @@ mod tests {
 
     fn tanda(orchestra: &str, tracks: Vec<TrackView>) -> TandaView {
         TandaView {
+            id: ItemId::default(),
             info: info(orchestra),
             derived: info(orchestra),
             overrides: TandaOverrides::default(),
@@ -355,6 +357,7 @@ mod tests {
                 tanda("Nobody", vec![]),
                 tanda("Osvaldo Pugliese", vec![track("Recuerdo", None)]),
             ],
+            cortina_ids: vec![ItemId::default(), ItemId::default()],
             cortinas: vec![
                 Some(track("Fly me to the moon", Some("Frank Sinatra"))),
                 None,

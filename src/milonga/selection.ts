@@ -1,4 +1,4 @@
-import type { Edit } from "../ipc/bindings/Edit";
+import type { ItemId } from "../ipc/bindings/ItemId";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { PlayPos } from "../ipc/bindings/PlayPos";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
@@ -11,102 +11,52 @@ export type Selection =
   | { kind: "cortina"; slot: number }
   | null;
 
-/**
- * Where cortina slot `slot` ends up when tanda `index` is removed, given how
- * many slots there were. The two gaps around the tanda become one (see
- * `Milonga::remove_tanda` in Rust). Null if the slot itself is gone.
- */
-export function slotAfterTandaRemoved(slot: number, index: number, slots: number): number | null {
-  if (slots === 0) return slot;
-  if (index === 0) return slot === 0 ? null : slot - 1; // the slot after the first tanda goes
-  if (index === slots) return slot === index - 1 ? null : slot; // the slot before the last goes
-  // A middle tanda: its two slots merge into the earlier one.
-  return slot >= index ? slot - 1 : slot;
-}
-
-/**
- * Where item `i` of a list ends up when the item at `from` moves to `to`
- * (the same rule as Rust's `Vec::remove` + `insert`).
- */
-export function indexAfterMove(i: number, from: number, to: number): number {
-  if (i === from) return to;
-  let j = i > from ? i - 1 : i; // closing the gap left at `from`
-  if (j >= to) j += 1; // making room at `to`
-  return j;
-}
-
-/**
- * Keeps the selection on the same track, tanda or cortina slot after an edit
- * moves things around, or clears it if that item was removed. `slots` is how
- * many cortina slots there were before the edit.
- */
-export function selectionAfter(edit: Edit, selection: Selection, slots = 0): Selection {
+/** The id Rust gave the selected item, in `view`; null if it isn't there. */
+function selectedId(view: MilongaView, selection: Selection): ItemId | null {
   if (selection === null) return null;
-
-  if (selection.kind === "cortina") {
-    // Cortina slots stay in place; only removing a tanda changes them.
-    if (edit.kind !== "removeTanda") return selection;
-    const slot = slotAfterTandaRemoved(selection.slot, edit.index, slots);
-    return slot === null ? null : { kind: "cortina", slot };
+  switch (selection.kind) {
+    case "track":
+      return view.tandas[selection.at.tanda]?.tracks[selection.at.index]?.id ?? null;
+    case "tanda":
+      return view.tandas[selection.index]?.id ?? null;
+    case "cortina":
+      return view.cortinaIds[selection.slot] ?? null;
   }
+}
 
-  switch (edit.kind) {
-    case "moveTanda": {
-      const remap = (i: number) => indexAfterMove(i, edit.from, edit.to);
-      return selection.kind === "tanda"
-        ? { kind: "tanda", index: remap(selection.index) }
-        : { kind: "track", at: { ...selection.at, tanda: remap(selection.at.tanda) } };
+/** Where the item with `id` of the selection's kind is in `view`; null if it's gone. */
+function find(view: MilongaView, kind: NonNullable<Selection>["kind"], id: ItemId): Selection {
+  switch (kind) {
+    case "track":
+      for (const [tanda, { tracks }] of view.tandas.entries()) {
+        const index = tracks.findIndex((track) => track.id === id);
+        if (index >= 0) return { kind: "track", at: { tanda, index } };
+      }
+      return null;
+    case "tanda": {
+      const index = view.tandas.findIndex((tanda) => tanda.id === id);
+      return index >= 0 ? { kind: "tanda", index } : null;
     }
-
-    case "removeTanda": {
-      const index = selection.kind === "tanda" ? selection.index : selection.at.tanda;
-      if (index === edit.index) return null;
-      const shifted = index > edit.index ? index - 1 : index;
-      return selection.kind === "tanda"
-        ? { kind: "tanda", index: shifted }
-        : { kind: "track", at: { ...selection.at, tanda: shifted } };
+    case "cortina": {
+      const slot = view.cortinaIds.indexOf(id);
+      return slot >= 0 ? { kind: "cortina", slot } : null;
     }
-
-    case "moveTrack": {
-      if (selection.kind !== "track") return selection;
-      const { from, to } = edit;
-      const at = selection.at;
-      if (at.tanda === from.tanda && at.index === from.index) return { kind: "track", at: to };
-      let index = at.index;
-      if (at.tanda === from.tanda && index > from.index) index -= 1; // gap closed
-      if (at.tanda === to.tanda && index >= to.index) index += 1; // room made
-      return { kind: "track", at: { tanda: at.tanda, index } };
-    }
-
-    case "moveTrackToNewTanda": {
-      // The new tanda goes after the last one; there was one more tanda than slots.
-      if (selection.kind !== "track") return selection;
-      const { from } = edit;
-      const at = selection.at;
-      if (at.tanda === from.tanda && at.index === from.index)
-        return { kind: "track", at: { tanda: slots + 1, index: 0 } };
-      if (at.tanda === from.tanda && at.index > from.index)
-        return { kind: "track", at: { tanda: at.tanda, index: at.index - 1 } };
-      return selection;
-    }
-
-    case "removeTrack": {
-      if (selection.kind !== "track" || selection.at.tanda !== edit.at.tanda) return selection;
-      if (selection.at.index === edit.at.index) return null;
-      const index =
-        selection.at.index > edit.at.index ? selection.at.index - 1 : selection.at.index;
-      return { kind: "track", at: { ...selection.at, index } };
-    }
-
-    case "clearCortina":
-    case "setTrackOverrides":
-    case "setTandaOverrides":
-    case "setFadeMs":
-    case "setTrackGap":
-    case "setDisplayLook":
-    case "setTitle":
-      return selection;
   }
+}
+
+/**
+ * Keeps the selection on the same track, tanda or cortina slot when the
+ * milonga changes from `before` to `after` (an edit, a drop): Rust names
+ * each item with an id that follows it through edits, so the page needs no
+ * rules of its own about where things go. Null if the item is gone.
+ */
+export function selectionAfter(
+  before: MilongaView | null,
+  after: MilongaView,
+  selection: Selection,
+): Selection {
+  const id = before && selectedId(before, selection);
+  return selection && id !== null ? find(after, selection.kind, id) : null;
 }
 
 /** Where Play starts when nothing is playing: the selected track, the selected tanda's first track, or the top. */

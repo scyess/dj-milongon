@@ -6,7 +6,7 @@ import App from "./App";
 import { initialCortinaFolderState, useCortinaFolderStore } from "./milonga/cortinaFolderStore";
 import { initialMilongaState, useMilongaStore } from "./milonga/milongaStore";
 import { initialTagMappingState, useTagMappingStore } from "./settings/tagMappingStore";
-import { fakeBackend, makeTanda, makeView } from "./test/milonga";
+import { fakeBackend, makeTanda, makeView, sameItems } from "./test/milonga";
 import { displayHandlers } from "./test/display";
 import { playerHandlers } from "./test/player";
 import { settingsHandlers } from "./test/settings";
@@ -191,7 +191,9 @@ describe("App", () => {
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () =>
-        reread ? { ...saturday, tandas: [makeTanda(["A, read again"])] } : saturday,
+        reread
+          ? sameItems(saturday, { ...saturday, tandas: [makeTanda(["A, read again"])] })
+          : saturday,
     });
     render(<App />);
     await user.click(await screen.findByText("A"));

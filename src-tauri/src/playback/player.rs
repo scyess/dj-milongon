@@ -616,6 +616,20 @@ mod tests {
     }
 
     #[test]
+    fn the_playing_cortina_keeps_its_place_when_the_tanda_before_it_is_removed() {
+        // Its slot and the empty one before the tanda become one: the
+        // cortina's, which it's still playing in.
+        let (mut player, _deck) = player();
+        let mut m = milonga(&[&["a1"], &["b1"], &["c1"]], &["", "cortina"]);
+        player.play_from(&m, PlayPos::Cortina { slot: 1 }).unwrap();
+        m.remove_tanda(1).unwrap();
+        player.refresh(&m);
+        let view = player.view(&m, false);
+        assert_eq!(view.current.unwrap().at, Some(PlayPos::Cortina { slot: 0 }));
+        assert_eq!(view.next.unwrap().at, Some(track(1, 0)));
+    }
+
+    #[test]
     fn removing_the_playing_track_lets_it_finish_then_plays_what_took_its_place() {
         let (mut player, _deck) = player();
         let mut m = milonga(&[&["a1", "a2", "a3"]], &[]);

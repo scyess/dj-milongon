@@ -10,6 +10,10 @@ import type { TrackView } from "../ipc/bindings/TrackView";
 import type { FileDropHandlers, Point } from "../ipc/fileDrop";
 import { LOOK } from "./display";
 
+let lastId = 0;
+/** A fresh id, as Rust gives each tanda, track and cortina slot. */
+export const nextId = () => ++lastId;
+
 /** A track with every field set; override what the test cares about. */
 export function makeTrack(overrides: Partial<Track> = {}): Track {
   const title = overrides.title ?? "Recuerdo";
@@ -48,7 +52,7 @@ export function makeTrackView(
       (shown as Record<string, unknown>)[key] = value === "" ? null : value;
     }
   }
-  return { track: shown, tags, overrides, missing };
+  return { id: nextId(), track: shown, tags, overrides, missing };
 }
 
 /** A Pugliese/Morán tanda of the given titles, with the header Rust would derive. */
@@ -63,6 +67,7 @@ export function makeTanda(titles: string[], info: Partial<TandaView["info"]> = {
   };
   const tracks = titles.map((title) => makeTrackView({ title }));
   return {
+    id: nextId(),
     info: header,
     // A copy: tests change `info` to simulate overrides, and `derived` must not follow.
     derived: { ...header },
@@ -73,8 +78,10 @@ export function makeTanda(titles: string[], info: Partial<TandaView["info"]> = {
   };
 }
 
+/** A view; each cortina slot's id is its cortina's, or a fresh one if empty (as in Rust). */
 export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
   const tandas = overrides.tandas ?? [];
+  const cortinas = overrides.cortinas ?? tandas.slice(1).map(() => null);
   return {
     name: "Untitled milonga",
     path: null,
@@ -83,12 +90,35 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
     trackGap: { mode: "none" },
     display: LOOK,
     tandas,
-    cortinas: tandas.slice(1).map(() => null),
+    cortinas,
+    cortinaIds: cortinas.map((cortina) => cortina?.id ?? nextId()),
     time: {
       ms: tandas.reduce((sum, t) => sum + t.time.ms, 0),
       unknown: tandas.reduce((sum, t) => sum + t.time.unknown, 0),
     },
     ...overrides,
+  };
+}
+
+/**
+ * `view` with the ids of `earlier`'s items, position by position: Rust's
+ * answer to a change that moves nothing (an edit of a field, a re-read).
+ */
+export function sameItems(earlier: MilongaView, view: MilongaView): MilongaView {
+  return {
+    ...view,
+    tandas: view.tandas.map((tanda, t) => ({
+      ...tanda,
+      id: earlier.tandas[t]?.id ?? tanda.id,
+      tracks: tanda.tracks.map((track, i) => ({
+        ...track,
+        id: earlier.tandas[t]?.tracks[i]?.id ?? track.id,
+      })),
+    })),
+    cortinas: view.cortinas.map(
+      (cortina, slot) => cortina && { ...cortina, id: earlier.cortinaIds[slot] ?? cortina.id },
+    ),
+    cortinaIds: view.cortinaIds.map((id, slot) => earlier.cortinaIds[slot] ?? id),
   };
 }
 

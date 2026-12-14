@@ -321,6 +321,7 @@ mod tests {
                 singer: Some(String::new()),
                 ..TandaOverrides::default()
             },
+            ..Tanda::default()
         });
         milonga.push_tanda(Tanda::new(vec![TrackRef::new(
             "/Music/Biagi/Quejas de bandoneón.mp3",
