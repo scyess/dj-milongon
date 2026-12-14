@@ -1,13 +1,13 @@
 # DJ Milongón
 
-DJ Milongón is a desktop app for DJing Argentine tango milongas. You organize tracks into tandas and cortinas, play them with headphone preview, and show the current tanda on a second display. It runs on macOS first and Windows later.
+DJ Milongón is a desktop app for DJing Argentine tango milongas. You organize tracks into tandas and cortinas, play them with headphone preview, and show the current tanda on a second display. It runs on macOS, and on Windows (its final checks on a PC are still to do).
 
 The owner is an experienced Java developer who is learning Rust and TypeScript. When introducing a new Rust or TypeScript concept, briefly relate it to Java.
 
 ## Stack
 
 - **Tauri 2**, with the dialog and single-instance plugins
-- **Rust core** in `src-tauri/`: lofty (tags), rodio/cpal/symphonia (audio), serde-saphyr (milonga files, YAML), serde_json (IPC), walkdir, thiserror
+- **Rust core** in `src-tauri/`: lofty (tags), rodio (audio, with cpal and symphonia under it), serde-saphyr (milonga files, YAML), serde_json (IPC), walkdir, thiserror
 - **React + TypeScript UI** in `src/`, built with Vite: dnd-kit, Zustand
 - Rust types shared with the UI are exported to TypeScript with `ts-rs`. Don't hand-write duplicates. Bindings land in `src/ipc/bindings/` when `npm run test:rust` runs; commit them with the Rust change.
 
@@ -65,13 +65,13 @@ src-tauri/src/
   milonga/              model.rs, look.rs (the display's look), file.rs (only place that reads/writes .milonga files).
                         Plain data: depends on nothing else
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering
-  session.rs            the open milonga + MilongaView (uses milonga, metadata, tracks)
+  session.rs            the open milonga + MilongaView (uses milonga, metadata, tracks, recovery)
   playback/             deck.rs (the rodio Source each output plays: gapless switching, gaps, fade; audio thread),
                         control.rs (DeckDriver and errors shared by both controllers),
                         player.rs (main output controller: play order, queueing, transport), preview.rs,
                         order.rs (pure play-order rules), loader.rs, silence.rs,
                         outputs.rs (device choice, opening, switching; via the OutputOpener trait),
-                        device.rs (the real devices: the only code that touches sound hardware)
+                        device.rs (the real devices: the only code that touches sound hardware), testing.rs (fakes for the tests)
   settings.rs           app settings file (audio devices and volumes, display monitor, the DJ's preferences, tag mapping)
   display.rs            PURE: what the display window shows (DisplayFeed follows playback and the look), monitor names and choice
   recovery.rs           copies of unsaved changes (recovery/ in the app's data folder): this run's, written a moment after each
@@ -83,8 +83,8 @@ src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features (modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
-  milonga/ (panel/: one file per side-panel view) player/
-  settings/             the Settings window (Settings… in the app menu; in the File menu on Windows) and the preferences store
+  milonga/ (panel/: the side panel's views and their parts, with the fields and editing hook they share) player/
+  settings/             the Settings window (Settings… in the app menu; in the File menu on Windows) and the preferences and tag mapping stores
   display/              the display window's page (display.html → main.tsx), and the main window's Display section
                         (opening the window, and the look; App passes it to the side panel)
 ```
@@ -106,9 +106,9 @@ Rules:
 - Rust files: about 500 lines of code at most, not counting their tests (owner's rule of thumb, 2026-12-13: a guideline, not a hard rule; Rust keeps unit tests in the same file, and a module groups what Java would spread over several classes). Wiring that only connects Tauri to the modules stays out of the coverage minimum, but logic doesn't hide in it: anything with a decision goes where unit tests reach it.
 - Tests:
   - Rust unit tests go in `#[cfg(test)] mod tests` in the module itself; integration tests go in `src-tauri/tests/`.
-  - The testing pyramid (owner's rule, 2026-12-13): unit tests carry the business rules, with the high coverage minimum. Integration tests (`src-tauri/tests/integration.rs`) cover only the key joins between the page and Rust, a happy path and at most an error case each: they run the real app on Tauri's test runtime (`tauri::test`: no window, no webview, the real configuration and permissions), with fake devices (`playback::testing`, public through the `test-support` feature, which only the tests turn on) and temporary folders (`dj_milongon_lib::app(…, Some(Folders))`), calling commands as the page does and listening for its events. Add one only for a new join, not for another case of a rule. `tests/permissions.rs` checks the page calls exactly the commands Rust declares.
+  - The testing pyramid (owner's rule, 2026-12-13): unit tests carry the business rules, with the high coverage minimum. Integration tests (`src-tauri/tests/integration.rs`) cover only the key joins between the page and Rust, a happy path and at most an error case each: they run the real app on Tauri's test runtime (`tauri::test`: no window, no webview, the real configuration and permissions), with fake devices (`playback::testing`, public through the `test-support` feature, which only the tests turn on) and temporary folders (`dj_milongon_lib::app(…, Some(Folders))`), calling commands as the page does and listening for its events. Add one only for a new join, not for another case of a rule. `tests/milonga_session.rs` tests the open milonga (`Session`) with real audio files in a temporary folder (drop, save, reopen, write tags), without Tauri. `tests/permissions.rs` checks the page calls exactly the commands Rust declares.
   - Audio fixtures go in `src-tauri/tests/fixtures/`, generated by `make-fixtures.sh` (ffmpeg). Copy them to a temp dir before writing tags.
-  - Frontend tests are `*.test.tsx` files next to the source, using RTL role/label queries and `mockIPC`.
+  - Frontend tests are `*.test.ts(x)` files next to the source, using RTL role/label queries and `mockIPC` (the shared fakes and builders are in `src/test/`); the scripts' tests are `scripts/*.test.mjs`.
 - Formatting runs automatically through a Claude Code hook (`.claude/hooks/`). Every commit, from any tool, passes `npm run check` (`scripts/check.mjs`) first, through the repository's Git pre-commit hook (`.githooks/`): formatting, eslint, the type check, clippy, both test suites with their coverage minimums, and the bindings being staged. The minimums are set where they're enforced: `coverage:rust` in `package.json` (95% of lines, with the files it leaves out) and `vitest.config.ts` (lines, functions, branches, statements). Claude Code's own hook only checks the version bump first, and refuses `--no-verify`. Everything must be staged before committing (the hook refuses otherwise). Run `git commit` with a long timeout: the checks take a minute or more after a big rebuild.
 - GitHub Actions' "Checks" workflow (`.github/workflows/build.yml`) follows the README's steps on fresh macOS and Windows machines on every push to `main` and pull request (or by hand, from the Actions tab): `npm run check-setup`, then the same checks as the pre-commit hook, one step each (`node scripts/check.mjs <step>`; the Rust coverage minimum and the bindings on macOS, the Rust tests without coverage on Windows), and a release build. Line endings are LF everywhere (`.gitattributes`).
 - Every commit bumps the version (owner's rule, 2026-12-11): the owner says which ("code review & commit, minor"); run `npm run bump -- <major|minor|patch>` before committing, and put `Version: <major|minor|patch>` on a line by itself in the message (after the summary line; one such line only). The commit-msg hook (`.githooks/`, `scripts/commit-version.mjs`) refuses anything else, and GitHub checks every commit since the rule began, again. If the owner didn't say, ask. To change the last commit's bump: `npm run bump -- <keyword> --amend`, then amend. Undo with a revert that's bumped like any commit (`git revert --no-commit`, `npm run bump`, commit); rebases and cherry-picks skip the hook (see the README).
@@ -133,6 +133,6 @@ Rules:
 4. Milonga editor UI ✅
 5. Playback and preview, cortina fade ✅
 6. Display window ✅
-7. Settings and polish, then the Windows build
+7. Settings and polish ✅; the Windows build and installers: built, with final checks on a PC to do (`docs/PLAN.md`)
 
 The full plan, with requirements, per-milestone details, verification steps and a decision log, is in `docs/PLAN.md`. Read it before starting a milestone, and update it when decisions change.
