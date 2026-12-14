@@ -28,6 +28,24 @@ pub fn run() {
     // below; one before that waits for it, unless the app ends first).
     state.problems().record_crashes();
     tauri::Builder::default()
+        // Opening the app again brings this copy's window forward instead.
+        // Plugins start in `build()`, before the windows and before `setup`:
+        // a second copy exits there, before any folder is used (the recovery
+        // copy) or device opened. (If the plugin can't tell, e.g. another
+        // user account on the Mac, the recovery folder's own lock keeps the
+        // copies apart.)
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(main) = app.get_webview_window(commands::MAIN_WINDOW)
+                && let Err(err) = main
+                    .unminimize()
+                    .and_then(|()| main.show())
+                    .and_then(|()| main.set_focus())
+            {
+                app.state::<AppState>()
+                    .problems()
+                    .record("bringing the window forward", err);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(move |app| {

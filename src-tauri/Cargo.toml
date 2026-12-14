@@ -30,6 +30,11 @@ walkdir = "2.5.1"
 thiserror = "2.0.21"
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 tauri-plugin-dialog = "2.8.4"
+# Opening the app again brings its window forward: two copies would share
+# the recovery folder and fight over the audio devices. No `semver` feature:
+# two versions (an installed one and a development build) share that folder
+# too, so they must keep each other out as well.
+tauri-plugin-single-instance = "2.5.5"
 serde-saphyr = "2.2.0"
 rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
 

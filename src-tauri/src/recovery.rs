@@ -140,6 +140,25 @@ fn set_aside(dir: &Path, slot: Slot, what: &str) -> std::io::Result<PathBuf> {
     Ok(aside)
 }
 
+/// Locks the recovery folder for this copy of the app (`recovery/lock`),
+/// or says why it can't.
+fn lock_folder(dir: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
+    let file = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(std::io::Error::new(
+            std::io::ErrorKind::WouldBlock,
+            "another copy of the app is using it",
+        )),
+        Err(std::fs::TryLockError::Error(err)) => Err(err),
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum RecoveryError {
     #[error(transparent)]
@@ -179,7 +198,11 @@ enum Message {
 #[derive(Clone)]
 pub struct RecoveryCopy {
     sender: Sender<Message>,
+    /// Set only once this copy of the app holds the folder's lock.
     dir: Arc<OnceLock<PathBuf>>,
+    /// The folder's lock, held for the life of the app (the system lets it
+    /// go when the app ends, a crash included).
+    lock: Arc<OnceLock<std::fs::File>>,
     log: ProblemLog,
 }
 
@@ -199,6 +222,7 @@ impl RecoveryCopy {
         Self {
             sender,
             dir: Arc::new(OnceLock::new()),
+            lock: Arc::new(OnceLock::new()),
             log,
         }
     }
@@ -207,7 +231,27 @@ impl RecoveryCopy {
     /// counts). A copy the last run left becomes the one offered. If one
     /// was still offered (the run before never answered), it's set aside:
     /// the newer one is offered.
+    ///
+    /// The folder is locked first: if another copy of the app has it (one
+    /// the single-instance plugin missed: another user account on the
+    /// Mac, a copy run as administrator on Windows), this one keeps no
+    /// copy of unsaved changes at all, rather than touch the other's.
     pub fn use_dir(&self, dir: PathBuf) {
+        if self.dir.get().is_some() {
+            return;
+        }
+        match lock_folder(&dir) {
+            Ok(lock) => {
+                let _ = self.lock.set(lock);
+            }
+            Err(err) => {
+                self.log.record(
+                    "using the recovery folder",
+                    format!("{err}: this copy of the app keeps no copy of unsaved changes"),
+                );
+                return;
+            }
+        }
         if self.dir.set(dir.clone()).is_err() {
             return;
         }
@@ -513,6 +557,34 @@ mod tests {
     }
 
     #[test]
+    fn a_second_copy_of_the_app_leaves_the_first_ones_copies_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), Slot::Current, &saturday()).unwrap();
+        let first = copy_in(&dir, NEVER, NEVER);
+        assert_eq!(first.offer(), Some(saturday()));
+        let mut tonight = saturday();
+        tonight.milonga.set_fade_ms(9000);
+        first.changed(Some(tonight.clone()));
+        first.flush();
+
+        // A second copy (the single-instance plugin missed it): it offers
+        // nothing, writes nothing, removes nothing.
+        let second = copy_in(&dir, NEVER, NEVER);
+        assert_eq!(second.offer(), None);
+        second.changed(None);
+        second.clear_now();
+        second.discard_offer();
+        second.flush();
+        assert_eq!(read(dir.path(), Slot::Current).unwrap(), Some(tonight));
+        assert_eq!(first.offer(), Some(saturday()));
+
+        // Once the first is gone, the folder can be used again.
+        drop(first);
+        let third = copy_in(&dir, NEVER, NEVER);
+        assert!(third.offer().is_some());
+    }
+
+    #[test]
     fn an_unreadable_copy_is_set_aside_and_recorded_without_its_content() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
@@ -556,10 +628,7 @@ mod tests {
         copy.flush();
         log.flush();
         let text = std::fs::read_to_string(dir.path().join("logs/problems.log")).unwrap();
-        assert!(
-            text.contains("keeping a recovery copy of unsaved changes"),
-            "{text}"
-        );
+        assert!(text.contains("using the recovery folder"), "{text}");
         assert!(blocked.is_file());
     }
 

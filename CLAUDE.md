@@ -6,7 +6,7 @@ The owner is an experienced Java developer who is learning Rust and TypeScript. 
 
 ## Stack
 
-- **Tauri 2**
+- **Tauri 2**, with the dialog and single-instance plugins
 - **Rust core** in `src-tauri/`: lofty (tags), rodio/cpal/symphonia (audio), serde-saphyr (milonga files, YAML), serde_json (IPC), walkdir, thiserror
 - **React + TypeScript UI** in `src/`, built with Vite: dnd-kit, Zustand
 - Rust types shared with the UI are exported to TypeScript with `ts-rs`. Don't hand-write duplicates. Bindings land in `src/ipc/bindings/` when `npm run test:rust` runs; commit them with the Rust change.
