@@ -14,7 +14,7 @@ const GAP_NOTES: Record<TrackGap["mode"], ReactNode> = {
   // display as a track starts (docs/PLAN.md, Vibe Check INV-02).
   minimum: (
     <>
-      At least this much silence between the tracks of a tanda, counting the silence already in the
+      At least this much silence after each track of a tanda, counting the silence already in the
       files.{" "}
       <strong>
         This requires reading the next track, so it might cause delays in the controls and the
@@ -25,7 +25,7 @@ const GAP_NOTES: Record<TrackGap["mode"], ReactNode> = {
   ),
 };
 
-/** Settings saved in this milonga: the gap between tracks, and the cortina fade time. */
+/** Settings saved in this milonga: the gap after each track, and the cortina fade time. */
 export function MilongaSettings({ view }: { view: MilongaView }) {
   const { edit } = useMilongaStore.getState();
   const gap = view.trackGap;
@@ -35,7 +35,7 @@ export function MilongaSettings({ view }: { view: MilongaView }) {
     <section className="milonga-settings" aria-label="Milonga settings">
       <h3 className="panel-title">This milonga</h3>
       <div className="panel-field">
-        <label htmlFor="field-gap-mode">Between tracks of a tanda</label>
+        <label htmlFor="field-gap-mode">After each track of a tanda</label>
         <select
           id="field-gap-mode"
           aria-describedby="gap-note"

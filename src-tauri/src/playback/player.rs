@@ -19,7 +19,7 @@ use super::control::{DeckDriver, file_name, millis};
 pub use super::control::{DeckLink, PlaybackError};
 use super::deck::{DeckCommand, DeckEvent, Queued, Token};
 use super::loader::Loader;
-use super::order::{Cursor, Entry, Gap, PlayPos, find, play_order};
+use super::order::{Cursor, Entry, Gap, PlayPos, find, gap_after, play_order};
 use super::silence::{SilenceCache, SilenceMeter};
 use crate::milonga::model::Milonga;
 
@@ -49,7 +49,8 @@ pub struct PlaybackView {
     pub fading: bool,
     /// The fade time this milonga uses.
     pub fade_ms: u32,
-    /// `None` during the silence between two tracks.
+    /// `None` between two items: during a track's gap, and the second of
+    /// silence after a fade.
     pub current: Option<NowPlaying>,
     pub next: Option<NowPlaying>,
     /// Something the DJ should know, e.g. a track that was skipped.
@@ -400,16 +401,12 @@ impl Player {
         };
         let order = play_order(milonga);
         let mut index = cursor.next_index(&order);
-        // What the gap is measured from: the playing item, where it is now
-        // (its file, for "Minimum gap"'s silence, even once it's removed).
-        let before = cursor
-            .locate(&order)
-            .map_or_else(|| last.clone(), |i| order[i].clone());
-        // A copy: the loop below needs the player itself.
-        let cursor = cursor.clone();
+        // What the gap follows: the playing item, as it started (a track
+        // removed since still gets its gap; its file, for "Minimum gap").
+        let before = last.clone();
+        let gap = gap_after(&before, milonga.track_gap());
 
         while let Some(candidate) = order.get(index) {
-            let gap = cursor.gap_before(&order, candidate, milonga.track_gap());
             if let Some(queued) = &self.queued
                 && queued.entry.id == candidate.id
                 && queued.entry.path == candidate.path
@@ -574,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn tracks_of_a_tanda_get_the_milongas_gap_but_cortinas_do_not() {
+    fn every_track_gets_the_milongas_gap_but_cortinas_do_not() {
         let (mut player, deck) = player();
         let mut m = milonga(&[&["a1", "a2"], &["b1"]], &["cortina"]);
         m.set_track_gap(TrackGap::Fixed { ms: 2000 });
@@ -582,7 +579,13 @@ mod tests {
         assert_eq!(sent(&deck), ["play 1", "queue 2 gap 2000"]);
 
         player.on_event(&m, DeckEvent::Started { token: 2 });
-        assert_eq!(sent(&deck), ["queue 3 gap 0"], "a2 → cortina");
+        assert_eq!(
+            sent(&deck),
+            ["queue 3 gap 2000"],
+            "a2 → the cortina: a2 is a track"
+        );
+        player.on_event(&m, DeckEvent::Started { token: 3 });
+        assert_eq!(sent(&deck), ["queue 4 gap 0"], "the cortina → b1");
     }
 
     #[test]
@@ -597,6 +600,16 @@ mod tests {
         m.set_track_gap(TrackGap::Minimum { ms: 500 });
         player.refresh(&m);
         assert_eq!(sent(&deck), ["queue 3 gap 0"], "the files have enough");
+    }
+
+    #[test]
+    fn a_minimum_gap_before_a_cortina_counts_the_cortinas_silence_too() {
+        let (mut player, deck) = player();
+        let mut m = milonga(&[&["a1"], &["b1"]], &["cortina"]);
+        // a1 ends with 0.5 s, the cortina starts with 0.3 s: 0.8 s already.
+        m.set_track_gap(TrackGap::Minimum { ms: 2000 });
+        player.play_from(&m, track(0, 0)).unwrap();
+        assert_eq!(sent(&deck), ["play 1", "queue 2 gap 1200"]);
     }
 
     #[test]
@@ -781,35 +794,23 @@ mod tests {
     }
 
     #[test]
-    fn the_gap_after_a_removed_playing_track_follows_the_milonga_as_it_is_now() {
+    fn after_a_removed_item_the_gap_follows_what_it_was() {
+        // The owner's rule: every track gets the gap, whatever follows.
         let gap = Gap::Fixed(Duration::from_secs(2));
         let fresh = player;
-        // The playing tanda removed: the next tanda's first track gets no
-        // track gap (tandas are renumbered, so old numbers can't decide).
+        // Its tanda removed: the gap, then the next tanda's first track.
         let (mut player, _deck) = fresh();
         let mut m = milonga(&[&["a1", "a2"], &["b1", "b2"]], &[""]);
         m.set_track_gap(TrackGap::Fixed { ms: 2000 });
         player.play_from(&m, track(0, 1)).unwrap();
         m.remove_tanda(0).unwrap();
         player.refresh(&m);
-        assert_eq!(queued_gap(&player), Gap::None, "b1 starts a tanda");
-
-        // The playing track removed, then the tanda before: b3 is still in
-        // the playing track's tanda, so it keeps its gap.
-        let (mut player, _deck) = fresh();
-        let mut m = milonga(&[&["a1"], &["b1", "b2", "b3"]], &[""]);
-        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
-        player.play_from(&m, track(1, 1)).unwrap();
-        m.remove_track(1, 1).unwrap();
-        player.refresh(&m);
-        m.remove_tanda(0).unwrap();
-        player.refresh(&m);
-        assert_eq!(player.view(&m, false).next.unwrap().path, "b3");
-        assert_eq!(queued_gap(&player), gap, "same tanda");
+        assert_eq!(player.view(&m, false).next.unwrap().path, "b1");
+        assert_eq!(queued_gap(&player), gap);
 
         // A middle tanda removed while playing, both slots filled (the
-        // owner's call: the earlier cortina stays, already played): the next
-        // tanda follows at once, without a track gap.
+        // owner's call: the earlier cortina stays, already played): the gap,
+        // then the next tanda.
         let (mut player, _deck) = fresh();
         let mut m = milonga(&[&["a1"], &["b1", "b2"], &["c1"]], &["c-one", "c-two"]);
         m.set_track_gap(TrackGap::Fixed { ms: 2000 });
@@ -817,6 +818,16 @@ mod tests {
         m.remove_tanda(1).unwrap();
         player.refresh(&m);
         assert_eq!(player.view(&m, false).next.unwrap().path, "c1");
+        assert_eq!(queued_gap(&player), gap);
+
+        // A playing cortina's slot emptied: no gap (it was a cortina).
+        let (mut player, _deck) = fresh();
+        let mut m = milonga(&[&["a1"], &["b1"]], &["cortina"]);
+        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
+        player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
+        m.set_cortina(0, None);
+        player.refresh(&m);
+        assert_eq!(player.view(&m, false).next.unwrap().path, "b1");
         assert_eq!(queued_gap(&player), Gap::None);
     }
 

@@ -20,6 +20,6 @@ info: TandaInfo,
  */
 derived: TandaInfo, overrides: TandaOverrides, tracks: Array<TrackView>, 
 /**
- * How long the tanda takes, with the gaps between its tracks.
+ * How long the tanda takes, with the gap after each of its tracks.
  */
 time: RunningTime, };

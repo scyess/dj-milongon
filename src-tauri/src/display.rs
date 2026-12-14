@@ -120,8 +120,8 @@ fn header<'a>(mut tandas: impl Iterator<Item = &'a TandaView>) -> Option<Box<Tan
         .map(|tanda| Box::new(tanda.info.clone()))
 }
 
-/// Keeps the display in step with playback. Between two items (a gap
-/// between tracks, the second of silence after a fade) nothing is playing,
+/// Keeps the display in step with playback. Between two items (a track's
+/// gap, the second of silence after a fade) nothing is playing,
 /// so the display stays where it was instead of going blank. It also holds
 /// while a track that's no longer in the milonga plays on (it was removed,
 /// or another milonga was opened): the index it played at may now be

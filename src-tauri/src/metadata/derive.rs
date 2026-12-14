@@ -94,8 +94,7 @@ pub fn apply_tanda_overrides(derived: TandaInfo, overrides: &TandaOverrides) -> 
     }
 }
 
-/// How long some tracks take to play: their known lengths plus the gaps
-/// between them. `unknown` counts the tracks whose length isn't known (a
+/// How long some tracks take to play: their known lengths plus their gaps. `unknown` counts the tracks whose length isn't known (a
 /// missing or unreadable file); `ms` then falls short of the real time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -142,8 +141,9 @@ pub struct TrackTime {
     pub missing: bool,
 }
 
-/// A tanda's running time: its tracks, plus the gap setting's time between
-/// each pair of tracks that play (a missing file is skipped, gap and all).
+/// A tanda's running time: its tracks, plus the gap setting's time after
+/// each track that plays (the last one too: every track gets the gap, the
+/// owner's rule; a missing file is skipped, gap and all).
 /// "Minimum gap" counts like "Fixed gap" of the same length (the owner's
 /// call), ignoring the silence already in the files. A missing track still
 /// counts as unknown: its length will count once the file is found.
@@ -167,11 +167,14 @@ pub fn tanda_time(tracks: impl IntoIterator<Item = TrackTime>, gap: TrackGap) ->
             playing = playing.saturating_add(1);
         }
     }
-    time + RunningTime::known(gap_ms.saturating_mul(playing.saturating_sub(1)))
+    time + RunningTime::known(gap_ms.saturating_mul(playing))
 }
 
 /// The milonga's running time: its tandas', back to back. Cortinas never
 /// count (the owner's call): their length depends on when the DJ fades them.
+/// It's the sum of the tandas' times, so it includes the gap after the last
+/// tanda's last track, which never plays (nothing follows it): a few
+/// seconds, kept so the total matches the headers.
 pub fn milonga_time(tandas: impl IntoIterator<Item = RunningTime>) -> RunningTime {
     tandas.into_iter().sum()
 }
@@ -272,18 +275,18 @@ mod tests {
     }
 
     #[test]
-    fn a_tanda_adds_a_gap_between_each_pair_of_tracks() {
+    fn a_tanda_adds_a_gap_after_each_track() {
         let tracks = [lasting(Some(1_000)); 3];
         let fixed = tanda_time(tracks, TrackGap::Fixed { ms: 2_000 });
-        assert_eq!(fixed.ms, 3_000 + 2 * 2_000);
+        assert_eq!(fixed.ms, 3_000 + 3 * 2_000);
         // The owner's call: a minimum gap counts as a fixed one.
         assert_eq!(tanda_time(tracks, TrackGap::Minimum { ms: 2_000 }), fixed);
     }
 
     #[test]
-    fn a_tanda_of_one_track_or_none_has_no_gap() {
+    fn a_tanda_of_one_track_has_its_gap_and_none_has_nothing() {
         let gap = TrackGap::Fixed { ms: 2_000 };
-        assert_eq!(tanda_time([lasting(Some(1_000))], gap).ms, 1_000);
+        assert_eq!(tanda_time([lasting(Some(1_000))], gap).ms, 3_000);
         assert_eq!(tanda_time([], gap), RunningTime::default());
     }
 
@@ -294,7 +297,7 @@ mod tests {
         assert_eq!(
             tanda_time(tracks, TrackGap::Fixed { ms: 500 }),
             RunningTime {
-                ms: 1_000 + 2 * 500,
+                ms: 1_000 + 3 * 500,
                 unknown: 2
             }
         );
@@ -306,7 +309,7 @@ mod tests {
         assert_eq!(
             tanda_time(tracks, TrackGap::Fixed { ms: 500 }),
             RunningTime {
-                ms: 2_000 + 500,
+                ms: 2_000 + 2 * 500,
                 unknown: 1
             }
         );

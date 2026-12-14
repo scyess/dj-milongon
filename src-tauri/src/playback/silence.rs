@@ -1,5 +1,5 @@
 //! Measuring the silence at the start and end of a file, for the "Minimum
-//! gap" setting: only the silence that's missing is added between tracks.
+//! gap" setting: only the silence that's missing is added after a track.
 //!
 //! Nothing is ever trimmed, so a wrong measurement can only make a gap a
 //! little longer or shorter than asked; it can't cut into the music. The

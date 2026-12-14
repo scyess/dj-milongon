@@ -486,10 +486,10 @@ describe("milonga settings", () => {
 
   const settings = () => within(screen.getByRole("region", { name: "Milonga settings" }));
 
-  it("chooses how much silence goes between tracks", async () => {
+  it("chooses how much silence follows each track", async () => {
     const { user, calls } = await setup(milonga());
-    expect(settings().getByLabelText("Between tracks of a tanda")).toHaveValue("none");
-    await user.selectOptions(settings().getByLabelText("Between tracks of a tanda"), "Fixed gap");
+    expect(settings().getByLabelText("After each track of a tanda")).toHaveValue("none");
+    await user.selectOptions(settings().getByLabelText("After each track of a tanda"), "Fixed gap");
     expect(edits(calls)).toEqual([{ kind: "setTrackGap", gap: { mode: "fixed", ms: 2000 } }]);
   });
 
@@ -501,10 +501,10 @@ describe("milonga settings", () => {
     expect(warning.tagName).toBe("STRONG");
     // The whole note, so a lost space between its sentences shows.
     expect(warning.parentElement).toHaveTextContent(
-      "At least this much silence between the tracks of a tanda, counting the silence already in the files. This requires reading the next track, so it might cause delays in the controls and the display if your files are not local to your computer. This will not affect the audio playback.",
+      "At least this much silence after each track of a tanda, counting the silence already in the files. This requires reading the next track, so it might cause delays in the controls and the display if your files are not local to your computer. This will not affect the audio playback.",
     );
     // Read out with the choice, for screen readers.
-    expect(settings().getByLabelText("Between tracks of a tanda")).toHaveAccessibleDescription(
+    expect(settings().getByLabelText("After each track of a tanda")).toHaveAccessibleDescription(
       /might cause delays in the controls/,
     );
   });

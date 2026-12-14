@@ -97,7 +97,7 @@ pub enum Edit {
     SetFadeMs {
         ms: u32,
     },
-    /// The silence between the tracks of a tanda.
+    /// The silence after each track of a tanda.
     SetTrackGap {
         gap: TrackGap,
     },
@@ -152,7 +152,7 @@ pub struct TandaView {
     pub derived: TandaInfo,
     pub overrides: TandaOverrides,
     pub tracks: Vec<TrackView>,
-    /// How long the tanda takes, with the gaps between its tracks.
+    /// How long the tanda takes, with the gap after each of its tracks.
     pub time: RunningTime,
 }
 
@@ -994,14 +994,15 @@ mod tests {
 
         let view = session.view();
         let times: Vec<u32> = view.tandas.iter().map(|t| t.time.ms).collect();
-        assert_eq!(times, [180_000 + 2000 + 170_000, 200_000]);
+        // A gap after every track, the last ones too.
+        assert_eq!(times, [180_000 + 2000 + 170_000 + 2000, 200_000 + 2000]);
         assert_eq!(
             view.time,
             RunningTime {
-                ms: 552_000,
+                ms: 556_000,
                 unknown: 0
             },
-            "no cortina, no gap between tandas"
+            "the tandas with their gaps; never the cortina"
         );
     }
 

@@ -1,9 +1,10 @@
 //! Measures the file work the player does as each track starts (Vibe Check
 //! INV-02, MAINT-02), the way the player does it: when an item starts, the
 //! next one is loaded (opened, its decoder started: in every mode), and in
-//! "Minimum gap" mode, within a tanda, the silence at the ends of the
-//! playing file and the next is measured (each file once per run, so a
-//! tanda's first track measures two). The player holds the locks the
+//! "Minimum gap" mode, after a track (every track gets the gap, never a
+//! cortina), the silence at the ends of the playing file and the next is
+//! measured (each file once per run: two as a track starts whose file wasn't
+//! measured yet, such as the first after a cortina, or the very first). The player holds the locks the
 //! controls wait for meanwhile, and the player bar and the dancers' display
 //! switch after it; the audio never waits. Nothing is played or written.
 //!
@@ -23,7 +24,7 @@ use dj_milongon_lib::milonga::file;
 use dj_milongon_lib::milonga::model::TrackGap;
 use dj_milongon_lib::playback::deck::Format;
 use dj_milongon_lib::playback::loader::{FileLoader, Loader};
-use dj_milongon_lib::playback::order::{Entry, Gap, gap_between, play_order};
+use dj_milongon_lib::playback::order::{Entry, Gap, gap_after, play_order};
 use dj_milongon_lib::playback::silence;
 
 /// The device's usual format; the loader converts to it as it reads.
@@ -43,7 +44,8 @@ struct Transition {
     load: Duration,
     /// Measuring the silence of the files not measured yet (Minimum gap).
     silence: Duration,
-    /// How many files that was: 0, 1, or 2 at a tanda's first track.
+    /// How many files that was: 0 (a cortina starting), 1, or 2 (a track
+    /// starting that wasn't measured yet, such as the first after a cortina).
     measured: usize,
     failed: Option<String>,
 }
@@ -98,7 +100,7 @@ fn transition(playing: &Entry, next: &Entry, measured: &mut HashSet<String>) -> 
 
     let begun = Instant::now();
     let mut count = 0;
-    if let Gap::AtLeast(_) = gap_between(playing, next, MINIMUM_GAP) {
+    if let Gap::AtLeast(_) = gap_after(playing, MINIMUM_GAP) {
         for path in [&playing.path, &next.path] {
             if measured.insert(path.clone()) {
                 count += 1;

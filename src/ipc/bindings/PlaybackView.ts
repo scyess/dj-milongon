@@ -15,7 +15,8 @@ fading: boolean,
  */
 fadeMs: number, 
 /**
- * `None` during the silence between two tracks.
+ * `None` between two items: during a track's gap, and the second of
+ * silence after a fade.
  */
 current: NowPlaying | null, next: NowPlaying | null, 
 /**

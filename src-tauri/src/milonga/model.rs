@@ -54,7 +54,7 @@ pub struct Milonga {
         deserialize_with = "deserialize_fade_ms"
     )]
     cortina_fade_ms: Option<u32>,
-    /// Silence between the tracks of a tanda.
+    /// The silence after each track of a tanda.
     #[serde(default, skip_serializing_if = "TrackGap::is_none")]
     track_gap: TrackGap,
     /// How the display window looks for this milonga.
@@ -80,8 +80,10 @@ fn deserialize_title<'de, D: Deserializer<'de>>(reader: D) -> Result<Option<Stri
     Ok(tidy_title(title.as_deref()))
 }
 
-/// What plays between two tracks of the same tanda. (Cortinas get no extra
-/// silence, apart from the second after a manual fade.)
+/// The silence after each track of a tanda, whatever follows (the next
+/// track, a cortina, the next tanda); never after a cortina, which gets only
+/// the second after a manual fade. (The owner's rule since 2026-12-14; until
+/// then only between two tracks of the same tanda.)
 ///
 /// In the file: `trackGap: {mode: fixed, ms: 2000}`; no `trackGap` means none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -93,9 +95,9 @@ pub enum TrackGap {
     None,
     /// Add `ms` of silence after each track.
     Fixed { ms: u32 },
-    /// At least `ms` of silence between tracks, counting the silence already
-    /// at the end of one track and the start of the next. Only the difference
-    /// is added; nothing is trimmed.
+    /// At least `ms` of silence after each track, counting the silence
+    /// already at the end of the track and the start of what follows (a
+    /// track or a cortina). Only the difference is added; nothing is trimmed.
     Minimum { ms: u32 },
 }
 

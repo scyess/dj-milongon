@@ -78,9 +78,6 @@ pub struct Cursor {
     id: ItemId,
     /// The ids after it in the play order, as last seen.
     following: Vec<ItemId>,
-    /// How many of `following` (the first ones) were in its own tanda: if
-    /// it's removed, only those get a track gap after it.
-    mates: usize,
 }
 
 impl Cursor {
@@ -89,7 +86,6 @@ impl Cursor {
         let mut cursor = Self {
             id: entry.id,
             following: Vec::new(),
-            mates: 0,
         };
         cursor.remember(order, at);
         Some(cursor)
@@ -111,7 +107,6 @@ impl Cursor {
                 return Self {
                     id,
                     following: Vec::new(),
-                    mates: 0,
                 };
             };
             // Its place among what followed the item before (if gone from
@@ -124,23 +119,12 @@ impl Cursor {
             Self {
                 id,
                 following: previous.following[after..].to_vec(),
-                mates: previous.mates.saturating_sub(after),
             }
         })
     }
 
     fn remember(&mut self, order: &[Entry], at: usize) {
-        let rest = &order[at + 1..];
-        self.following = rest.iter().map(|entry| entry.id).collect();
-        self.mates = match order[at].at {
-            PlayPos::Track { tanda, .. } => rest
-                .iter()
-                .take_while(
-                    |entry| matches!(entry.at, PlayPos::Track { tanda: t, .. } if t == tanda),
-                )
-                .count(),
-            PlayPos::Cortina { .. } => 0,
-        };
+        self.following = order[at + 1..].iter().map(|entry| entry.id).collect();
     }
 
     /// Where the item is now, or `None` if it was removed. Updates what's
@@ -166,18 +150,6 @@ impl Cursor {
                 .unwrap_or(order.len()),
         }
     }
-
-    /// The silence before `next`, after this item, by the milonga's setting:
-    /// a track gap only within a tanda. If this item was removed, `next` was
-    /// in its tanda only if it was among its tanda's tracks that followed
-    /// (positions can't tell: removing a tanda renumbers the others).
-    pub fn gap_before(&self, order: &[Entry], next: &Entry, setting: TrackGap) -> Gap {
-        match order.iter().find(|entry| entry.id == self.id) {
-            Some(playing) => gap_between(playing, next, setting),
-            None if self.following[..self.mates].contains(&next.id) => track_gap(setting),
-            None => Gap::None,
-        }
-    }
 }
 
 /// The entry at a position in the milonga.
@@ -185,8 +157,7 @@ pub fn find(order: &[Entry], at: PlayPos) -> Option<usize> {
     order.iter().position(|entry| entry.at == at)
 }
 
-/// The silence to put between two consecutive items, by the milonga's
-/// setting. Only tracks of the same tanda get a gap.
+/// The silence to put after an item, by the milonga's setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gap {
     None,
@@ -195,19 +166,14 @@ pub enum Gap {
     AtLeast(Duration),
 }
 
-pub fn gap_between(before: &Entry, after: &Entry, setting: TrackGap) -> Gap {
-    let same_tanda = matches!(
-        (before.at, after.at),
-        (PlayPos::Track { tanda: a, .. }, PlayPos::Track { tanda: b, .. }) if a == b
-    );
-    if !same_tanda {
+/// The silence after `before`, by the milonga's setting: after every track
+/// of a tanda, whatever follows (the next track, a cortina, the next
+/// tanda), and never after a cortina (the owner's rule, 2026-12-14). A
+/// track removed while it plays is still a track: it gets one too.
+pub fn gap_after(before: &Entry, setting: TrackGap) -> Gap {
+    if before.is_cortina() {
         return Gap::None;
     }
-    track_gap(setting)
-}
-
-/// The silence between two tracks of a tanda, by the milonga's setting.
-fn track_gap(setting: TrackGap) -> Gap {
     match setting {
         TrackGap::None => Gap::None,
         TrackGap::Fixed { ms } => Gap::Fixed(Duration::from_millis(ms.into())),
@@ -305,10 +271,6 @@ mod tests {
         m.set_cortina(0, None);
         let order = play_order(&m);
         assert_eq!(order[cursor.next_index(&order)].path, "b1");
-        assert_eq!(
-            cursor.gap_before(&order, &order[1], TrackGap::Fixed { ms: 2000 }),
-            Gap::None
-        );
     }
 
     #[test]
@@ -354,40 +316,21 @@ mod tests {
     }
 
     #[test]
-    fn only_tracks_of_the_same_tanda_get_a_gap() {
-        let m = milonga(&[&["a1", "a2"], &["b1"]], &["cortina"]);
+    fn every_track_gets_the_gap_whatever_follows_and_cortinas_none() {
+        let m = milonga(&[&["a1", "a2"], &["b1"], &["c1"]], &["cortina", ""]);
         let order = play_order(&m);
+        assert_eq!(paths(&order), ["a1", "a2", "cortina", "b1", "c1"]);
         let fixed = TrackGap::Fixed { ms: 2000 };
-        let two_seconds = Duration::from_secs(2);
+        let gap = Gap::Fixed(Duration::from_secs(2));
 
+        assert_eq!(gap_after(&order[0], fixed), gap, "to the next track");
+        assert_eq!(gap_after(&order[1], fixed), gap, "to the cortina");
+        assert_eq!(gap_after(&order[2], fixed), Gap::None, "after the cortina");
+        assert_eq!(gap_after(&order[3], fixed), gap, "to the next tanda");
+        assert_eq!(gap_after(&order[0], TrackGap::None), Gap::None);
         assert_eq!(
-            gap_between(&order[0], &order[1], fixed),
-            Gap::Fixed(two_seconds)
-        );
-        assert_eq!(
-            gap_between(&order[1], &order[2], fixed),
-            Gap::None,
-            "to the cortina"
-        );
-        assert_eq!(
-            gap_between(&order[2], &order[3], fixed),
-            Gap::None,
-            "from the cortina"
-        );
-        assert_eq!(gap_between(&order[0], &order[1], TrackGap::None), Gap::None);
-        assert_eq!(
-            gap_between(&order[0], &order[1], TrackGap::Minimum { ms: 2000 }),
-            Gap::AtLeast(two_seconds)
-        );
-    }
-
-    #[test]
-    fn consecutive_tandas_without_a_cortina_get_no_gap() {
-        let m = milonga(&[&["a1"], &["b1"]], &[""]);
-        let order = play_order(&m);
-        assert_eq!(
-            gap_between(&order[0], &order[1], TrackGap::Fixed { ms: 2000 }),
-            Gap::None
+            gap_after(&order[0], TrackGap::Minimum { ms: 2000 }),
+            Gap::AtLeast(Duration::from_secs(2))
         );
     }
 }

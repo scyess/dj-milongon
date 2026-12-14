@@ -35,8 +35,9 @@
 //! - 3: a track's `year` override may be `''` (no year); tracks no longer have
 //!   a `style` override (style is set per tanda). Version 2 files load as-is:
 //!   their track `style` overrides are ignored.
-//! - 4: optional `trackGap` (silence between the tracks of a tanda). Older
-//!   files have none, which means no gap.
+//! - 4: optional `trackGap` (silence between the tracks of a tanda; since
+//!   2026-12-14 after every track of a tanda, before a cortina too, with no
+//!   format change). Older files have none, which means no gap.
 //! - 5: optional `display` (how the display window looks; see `look.rs`).
 //!   Older files have none, which means the default look.
 //! - 6: optional `display.imageFade`. Older files have none: no fade.
