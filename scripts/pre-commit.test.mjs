@@ -54,8 +54,11 @@ function repository() {
     GIT_COMMITTER_NAME: "Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   });
-  const run = (command, args, extra = {}) =>
-    spawnSync(command, args, { cwd: dir, env: { ...env, ...extra }, encoding: "utf8" });
+  // Every command on the throwaway repository goes through here: its own
+  // environment (no GIT_* variable from a hook that runs these tests, a
+  // stand-in identity: GitHub's Windows machine has none).
+  const run = (command, args, extra = {}, input = undefined) =>
+    spawnSync(command, args, { cwd: dir, env: { ...env, ...extra }, encoding: "utf8", input });
   const git = (...args) => run("git", args);
   const write = (version) => {
     const pkg = { name: "t", version };
@@ -73,6 +76,7 @@ function repository() {
   git("config", "core.hooksPath", ".githooks");
   return {
     dir,
+    run,
     git,
     write,
     bumped: (version, keyword) => {
@@ -81,12 +85,7 @@ function repository() {
       return `Change\n\nVersion: ${keyword}\n`;
     },
     commit: (message, extra = {}, ...args) =>
-      spawnSync("git", ["commit", "-q", "-F", "-", ...args], {
-        cwd: dir,
-        env: { ...env, ...extra },
-        encoding: "utf8",
-        input: message,
-      }),
+      run("git", ["commit", "-q", "-F", "-", ...args], extra, message),
     checkRan: () =>
       existsSync(join(dir, "check-ran")) ? readFileSync(join(dir, "check-ran"), "utf8") : null,
     reset: () => rmSync(join(dir, "check-ran"), { force: true }),
@@ -152,17 +151,14 @@ describe("the pre-commit hook", () => {
     repo.git("add", "other.txt");
     repo.git("commit", "-q", "--no-verify", "-m", "x\n\nVersion: patch");
     repo.reset();
-    const merged = spawnSync(
+    const merged = repo.run(
       "git",
       ["merge", "-q", "--no-ff", "-X", "ours", "-m", "Merge", "side"],
-      {
-        cwd: repo.dir,
-        env: { ...process.env, CHECK_STUB_FAILS: "1" },
-        encoding: "utf8",
-      },
+      { CHECK_STUB_FAILS: "1" },
     );
     expect(merged.status).not.toBe(0);
     expect(repo.checkRan()).toBe("--commit");
+    expect(repo.git("rev-list", "--merges", "--count", "HEAD").stdout.trim()).toBe("0");
   });
 
   it("says what to do when the packages aren't installed (a new worktree)", SLOW, () => {
@@ -177,9 +173,17 @@ describe("the pre-commit hook", () => {
 
 describe("the hooks", () => {
   it("are committed executable (else Git skips them, on macOS and Linux)", () => {
-    const listed = spawnSync("git", ["ls-files", "-s", ".githooks"], { encoding: "utf8" }).stdout;
-    for (const line of listed.trim().split("\n").filter(Boolean)) {
-      expect(line.startsWith("100755 "), line).toBe(true);
-    }
+    // The real repository, as it is (inside the hook, the commit's index).
+    const listed = spawnSync("git", ["ls-files", "-s", ".githooks"], { encoding: "utf8" });
+    expect(listed.status).toBe(0);
+    const lines = listed.stdout.trim().split("\n").filter(Boolean);
+    // All four, so an empty listing can't pass.
+    expect(lines.map((line) => line.split("\t")[1]).sort()).toEqual([
+      ".githooks/commit-msg",
+      ".githooks/pre-commit",
+      ".githooks/pre-merge-commit",
+      ".githooks/prepare-commit-msg",
+    ]);
+    for (const line of lines) expect(line.startsWith("100755 "), line).toBe(true);
   });
 });
