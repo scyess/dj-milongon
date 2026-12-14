@@ -1,0 +1,23 @@
+#!/bin/sh
+# Every commit, from any tool, passes the project's checks first
+# (scripts/check.mjs, which GitHub's "Checks" also run): formatting, lint,
+# the type check, clippy, both test suites with their coverage minimums,
+# the TypeScript bindings. Everything must be staged (or stashed) first,
+# so the files checked are the commit's. A forgotten version bump is
+# refused at once, before them. `git commit --no-verify` skips all this;
+# GitHub's Checks then catch what it would have. (Turned on by
+# `npm install`: scripts/install-git-hooks.mjs. Merges: pre-merge-commit.)
+command -v node >/dev/null 2>&1 || {
+  echo "✗ This project's pre-commit check needs Node.js on the PATH (see the README)." >&2
+  exit 1
+}
+# Git apps started from the Dock may not have Rust on the PATH.
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+cd "$(git rev-parse --show-toplevel)" || exit 1
+[ -d node_modules ] || {
+  echo "✗ The JavaScript packages aren't installed here (a new clone or worktree?): run \`npm ci\` first." >&2
+  exit 1
+}
+# (Not for a merge: its version comes from its branches.)
+[ -n "$DJ_MILONGON_MERGE" ] || node scripts/commit-version.mjs pre || exit 1
+exec node scripts/check.mjs --commit

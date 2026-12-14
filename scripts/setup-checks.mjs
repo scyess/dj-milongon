@@ -168,11 +168,11 @@ export function checks(facts) {
     rustup !== null &&
     (facts.run("rustup", ["component", "list", "--installed"]) || "").includes("llvm-tools");
   add(
-    "cargo-llvm-cov (developing only)",
+    "cargo-llvm-cov (needed to commit)",
     facts.run("cargo", ["llvm-cov", "--version"]) !== null && llvmTools,
     false,
     "Rust test coverage: `npm run coverage:rust`",
-    "In the project folder: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --locked`",
+    "In the project folder: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --version 0.9.2 --locked`",
   );
   add(
     "GitHub CLI (developing only)",

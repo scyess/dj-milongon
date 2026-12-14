@@ -428,7 +428,7 @@ export function projectThirdParty(root = ROOT) {
   return { libraries, text: thirdPartyText(libraries) };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   writeFileSync(THIRD_PARTY_PATH, projectThirdParty().text);
   console.log(`✓ ${THIRD_PARTY}`);
 }

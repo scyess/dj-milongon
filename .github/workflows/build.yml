@@ -95,40 +95,60 @@ jobs:
           # Saved even from a failed run, so the next one doesn't rebuild everything.
           cache-on-failure: true
 
-      # From here, each step runs even if one before it failed (unless the
+      # The coverage tool for the Rust tests (macOS: one system is enough for
+      # the coverage minimum; Windows runs the tests without it), at the
+      # version the project is checked with: a prebuilt, checksummed copy,
+      # in seconds (compiling it would take minutes on most runs).
+      - name: Install the Rust coverage tool's LLVM parts
+        if: ${{ runner.os == 'macOS' }}
+        run: rustup component add llvm-tools-preview
+      - name: Install cargo-llvm-cov 0.9.2
+        if: ${{ runner.os == 'macOS' }}
+        # Pinned to a commit (v2.90.11): a third party's code, run with ours.
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
+        with:
+          tool: cargo-llvm-cov@0.9.2
+
+      # From here, the same checks as the pre-commit hook (scripts/check.mjs),
+      # one step each. Each runs even if one before it failed (unless the
       # run was cancelled), so one run reports on all of them.
+
+      - name: Tool versions
+        run: node scripts/check.mjs versions
+
+      - name: Formatting (prettier, rustfmt)
+        if: ${{ !cancelled() }}
+        run: node scripts/check.mjs format
 
       - name: Lint (ESLint)
         if: ${{ !cancelled() }}
-        run: npm run lint
+        run: node scripts/check.mjs lint
 
       - name: Type check
         if: ${{ !cancelled() }}
-        run: npx tsc --noEmit
-
-      - name: Frontend tests
-        if: ${{ !cancelled() }}
-        run: npm test
+        run: node scripts/check.mjs types
 
       - name: Lint (Clippy)
         if: ${{ !cancelled() }}
-        run: npm run lint:rust
+        run: node scripts/check.mjs clippy
+
+      - name: Frontend tests, with coverage
+        if: ${{ !cancelled() }}
+        run: node scripts/check.mjs frontend
+
+      - name: Rust tests, with coverage
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: node scripts/check.mjs rust
 
       - name: Rust tests
-        if: ${{ !cancelled() }}
-        run: npm run test:rust
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: node scripts/check.mjs rust-tests
 
       # The Rust tests write the TypeScript bindings; they must match what's
       # committed, new files included. (macOS only: the files are the same.)
       - name: The committed TypeScript bindings are up to date
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        run: |
-          changed=$(git status --porcelain -- src/ipc/bindings)
-          if [ -n "$changed" ]; then
-            echo "These bindings differ from what's committed (commit them):"
-            echo "$changed"
-            exit 1
-          fi
+        run: node scripts/check.mjs bindings
 
       # The whole app, as a release build (installers come later).
       - name: Build the app

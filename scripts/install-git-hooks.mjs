@@ -1,5 +1,5 @@
 // Run by `npm install` (package.json's "prepare"): turns on this project's
-// Git hooks (.githooks/: the commit message's version line), in this clone
+// Git hooks (.githooks/: every commit's checks, and its version line), in this clone
 // only (`git config` without --global). Does nothing outside a Git clone,
 // or if the clone already uses other hooks.
 import { spawnSync } from "node:child_process";

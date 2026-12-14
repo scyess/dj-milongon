@@ -24,6 +24,8 @@ export default mergeConfig(
           "scripts/commit-version.mjs",
           "scripts/install-git-hooks.mjs",
           "scripts/build-installer.mjs",
+          // Only the runner: its decisions (check-steps.mjs) are covered.
+          "scripts/check.mjs",
           "src/main.tsx",
           "src/display/main.tsx",
         ],

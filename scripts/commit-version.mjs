@@ -189,6 +189,23 @@ function hook(messageFile) {
 }
 
 /**
+ * Git's pre-commit hook, first of all: a commit whose version wasn't bumped
+ * is refused at once, before the checks take half a minute (commit-msg
+ * checks the details later). An amend, or what may be one (it keeps
+ * HEAD's author date), and a merge are left to commit-msg.
+ */
+function preCommit() {
+  if (!hasHead() || existsSync(gitPath("MERGE_HEAD"))) return;
+  if (parents().length > 1 || parents()[0] !== "HEAD") return;
+  const staged = versionAt("", "package.json");
+  if (staged !== null && staged === versionAt("HEAD", "package.json")) {
+    fail([
+      `Commit refused: the version is still ${staged}. Run \`npm run bump -- <major|minor|patch>\` first, and put the "Version: …" line in the message.`,
+    ]);
+  }
+}
+
+/**
  * Git's prepare-commit-msg hook: notes whether this commit amends HEAD.
  * The message comes from a commit (`source` "commit") for `--amend`, but
  * also for `-c`/`-C` (reusing another commit's message): only an amend
@@ -264,6 +281,7 @@ function bumpCommand(keyword, flag) {
 
 const [command, ...rest] = process.argv.slice(2);
 if (command === "hook") hook(rest[0]);
+else if (command === "pre") preCommit();
 else if (command === "prepare") prepare(rest[1], rest[2]);
 else if (command === "ci") ci(rest[0] || `${RULE_START}..HEAD`);
 else if (command === "bump") bumpCommand(rest[0], rest[1]);

@@ -1,8 +1,12 @@
 #!/bin/sh
-# PreToolUse hook on Bash: before Claude runs `git commit`, require clippy,
-# eslint and the type check to pass, and every test to pass with enough
-# coverage (see the coverage scripts in package.json). Exit code 2 blocks the
-# commit and shows the errors to Claude.
+# PreToolUse hook on Bash: before Claude runs `git commit`, a quick check of
+# the version bump (an unbumped version would only fail later, in the
+# commit-msg hook). Exit code 2 blocks the commit and shows why to Claude.
+#
+# The real checks (formatting, lint, types, clippy, both test suites with
+# their coverage minimums, the bindings) are the repository's own Git
+# pre-commit hook (.githooks/pre-commit → scripts/check.mjs), which runs for
+# every commit from any tool, Claude's included: no need to run them twice.
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
 input=$(cat)
@@ -20,7 +24,14 @@ printf '%s' "$cmd" \
 
 cd "$CLAUDE_PROJECT_DIR" || exit 0
 
-# Fail fast, before the checks below take minutes: every commit bumps the
+# The repository's pre-commit hook runs the checks: never skip it
+# (`--no-verify`, or `-n` alone or among other one-letter options).
+if printf '%s' "$cmd" | grep -Eq '(^|[[:space:]])(--no-verify|-[a-zA-Z]*n[a-zA-Z]*)([[:space:]]|$)'; then
+  printf 'Commit blocked: it would skip the repository'"'"'s checks (--no-verify). Fix what they report instead; if a check is wrong, ask the owner.\n' >&2
+  exit 2
+fi
+
+# Fail fast, before the Git hook's checks take a minute: every commit bumps the
 # version (the commit-msg hook checks the details), so an unchanged staged
 # version is wrong, unless amending.
 case "$cmd" in
@@ -36,28 +47,4 @@ case "$cmd" in
     ;;
 esac
 
-if ! out=$(cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --quiet -- -D warnings 2>&1); then
-  printf 'Commit blocked: cargo clippy failed.\n%s\n' "$out" | tail -40 >&2
-  exit 2
-fi
-if ! out=$(npx --no-install eslint . 2>&1); then
-  printf 'Commit blocked: eslint failed.\n%s\n' "$out" | tail -40 >&2
-  exit 2
-fi
-if ! out=$(npx --no-install tsc --noEmit 2>&1); then
-  printf 'Commit blocked: the type check failed.\n%s\n' "$out" | tail -40 >&2
-  exit 2
-fi
-if ! command -v cargo-llvm-cov >/dev/null 2>&1; then
-  printf 'Commit blocked: cargo-llvm-cov is missing. Install it with:\n  rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --locked\n' >&2
-  exit 2
-fi
-if ! out=$(npm run --silent coverage:rust 2>&1); then
-  printf 'Commit blocked: Rust tests failed or coverage is below the minimum.\n%s\n' "$out" | tail -40 >&2
-  exit 2
-fi
-if ! out=$(npm run --silent coverage 2>&1); then
-  printf 'Commit blocked: frontend tests failed or coverage is below the minimum.\n%s\n' "$out" | tail -40 >&2
-  exit 2
-fi
 exit 0

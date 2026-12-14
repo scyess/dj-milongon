@@ -143,7 +143,7 @@ describe("npm run check-setup", () => {
     const noGh = report(checks(mac({ outputs: { gh: undefined } })));
     expect(noGh.ready).toBe(true);
     expect(noGh.text).toContain("– GitHub CLI (developing only)");
-    expect(text).toContain("– cargo-llvm-cov (developing only)");
+    expect(text).toContain("– cargo-llvm-cov (needed to commit)");
   });
 
   it("checks Windows for the Visual Studio build tools", () => {

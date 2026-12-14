@@ -1,0 +1,6 @@
+#!/bin/sh
+# A merge commit (`git merge`, or `git pull` without rebasing) is checked
+# like any other: Git runs this hook for it, not pre-commit. (Its version
+# comes from its branches: the quick version check is skipped.)
+export DJ_MILONGON_MERGE=1
+exec "$(dirname "$0")/pre-commit"

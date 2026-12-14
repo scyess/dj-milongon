@@ -72,7 +72,7 @@ export function projectFontLicenses(root = ROOT) {
   return fontLicensesText(fonts);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   writeFileSync(FONT_LICENSES_PATH, projectFontLicenses());
   console.log(`✓ ${FONT_LICENSES}`);
 }

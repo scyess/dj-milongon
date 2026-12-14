@@ -65,7 +65,10 @@ npx tsc --noEmit       # type check
 npm run format         # Prettier
 npm run coverage       # frontend coverage
 npm run coverage:rust  # Rust coverage (needs cargo-llvm-cov, below)
+npm run check          # all of the checks a commit must pass (below)
 ```
+
+**Every commit passes the checks first.** A Git hook, turned on by `npm install` for this project only, runs `npm run check` before each commit, whichever tool makes it: formatting (Prettier and rustfmt), ESLint, the type check, Clippy, both test suites with their coverage minimums, and the TypeScript bindings being committed. If one fails, the commit is refused, with the failure shown. It refuses a commit while something isn't staged (a new file forgotten would pass the checks here and fail on GitHub): stage it, or set it aside with `git stash push --keep-index --include-untracked`. It takes about half a minute, and needs cargo-llvm-cov (below). GitHub's "Checks" run the same checks on every push; `git commit --no-verify` skips the hook, but not those.
 
 **Every commit bumps the version.** Its message needs one line, by itself, saying how: `Version: major`, `Version: minor` or `Version: patch`. The commit must also set the version that gives (in `package.json` and `package-lock.json`). `npm run bump -- minor` (or `patch`, or `major`) sets and stages it. A Git hook, turned on by `npm install` for this project only, refuses a commit that breaks the rule and says why; GitHub checks pushed commits again. For example:
 
@@ -78,16 +81,16 @@ Undoing and rewriting under the rule:
 
 - **Amending the last commit**: the hook knows it's an amend, and checks against the commit before. To change its bump, `npm run bump -- patch --amend` (counting from the commit before), then amend.
 - **Undoing a commit**: `git revert --no-commit <commit>`, then `npm run bump -- patch`, then commit with `Version: patch`. (A plain `git revert` commits without the hook, and puts the version back.)
-- **Rebasing, squashing, cherry-picking**: Git doesn't run the hook for these, and each commit after a dropped or moved one conflicts in `package.json`: set each to its bump again (`npm run bump`). GitHub's check catches anything left.
+- **Rebasing, squashing, cherry-picking**: Git doesn't run the hooks for these (merges do get the checks, through `pre-merge-commit`), and each commit after a dropped or moved one conflicts in `package.json`: set each to its bump again (`npm run bump`). GitHub's check catches anything left.
 - **Commits made on GitHub's website** have no version line: GitHub's check fails, and the next `git pull --rebase` conflicts. Better avoided.
 
 Only for developing (`npm run check-setup` lists them as optional):
 
-- **cargo-llvm-cov**, for Rust coverage: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --locked`, in the project folder.
+- **cargo-llvm-cov**, for Rust coverage, which every commit's checks need: `rustup component add llvm-tools-preview && cargo install cargo-llvm-cov --version 0.9.2 --locked`, in the project folder.
 - **ffmpeg**, only to make the test audio files again (`src-tauri/tests/fixtures/make-fixtures.sh`): `brew install ffmpeg`, or from <https://ffmpeg.org>.
 - **rust-src**, for code navigation into Rust's standard library in your editor (rust-analyzer): `rustup component add rust-src`, in the project folder.
 
-The project is developed with [Claude Code](https://claude.com/claude-code): `CLAUDE.md` describes the architecture and conventions, and `docs/PLAN.md` the plan and its decisions. Its hooks (`.claude/hooks/`) format each edited file and, before a commit, run the checks above (with coverage); they need nothing beyond the tools listed here.
+The project is developed with [Claude Code](https://claude.com/claude-code): `CLAUDE.md` describes the architecture and conventions, and `docs/PLAN.md` the plan and its decisions. Its hooks (`.claude/hooks/`) format each edited file and, before a commit, check the version was bumped (the Git hook above runs the checks); they need nothing beyond the tools listed here.
 
 ## Build the installers
 
