@@ -1,0 +1,116 @@
+//! Tauri commands: the IPC surface the UI calls through `src/ipc/`.
+//!
+//! Commands stay thin. They lock state, call into the domain modules, and
+//! convert errors to strings the UI can show.
+
+pub mod display;
+pub mod error;
+pub mod menu;
+pub mod milonga;
+pub mod playback;
+pub mod settings;
+pub mod state;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
+
+use serde::{Deserialize, Serialize, Serializer};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
+use thiserror::Error;
+use ts_rs::TS;
+
+use crate::display::{DisplayFeed, DisplaySetup, DisplayView, Screen, screen_choice, screen_names};
+use crate::milonga::look::DisplayLook;
+use crate::milonga::model::{DEFAULT_FADE_MS, Milonga};
+use crate::playback::device::SystemDevices;
+use crate::playback::loader::FileLoader;
+use crate::playback::order::PlayPos;
+use crate::playback::outputs::{
+    AudioDevicesView, DeckEvents, DeviceError, OutputError, OutputRole, Outputs,
+};
+use crate::playback::player::{PlaybackError, PlaybackView, Player};
+use crate::playback::preview::{Preview, PreviewView};
+use crate::playback::silence::FileSilence;
+use crate::problems::{self, ProblemLog};
+use crate::recovery::{self, RecoveryCopy};
+use crate::session::{
+    DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos, milonga_name,
+    read_files,
+};
+use crate::settings::{Preferences, Settings, SettingsStore, Volumes};
+use crate::tracks::tags::{FoundTag, TagError, TagMapping, list_tags};
+use crate::tracks::{CortinaFolder, read_cortina_folder, read_dropped};
+
+use error::{CommandError, command_name};
+
+pub use menu::install_menu;
+pub use playback::run_event_loops;
+pub use state::{AppState, Parts};
+
+/// The event carrying a [`PlaybackView`] whenever the main output changes.
+pub const PLAYBACK_EVENT: &str = "playback";
+
+/// The event carrying an `Option<PreviewView>` whenever the preview changes.
+pub const PREVIEW_EVENT: &str = "preview";
+
+/// The event carrying a [`DisplayView`] to the display window when what it shows changes.
+pub const DISPLAY_EVENT: &str = "display";
+
+/// The event telling the main window whether the display window is open.
+pub const DISPLAY_OPEN_EVENT: &str = "display-open";
+
+/// The event carrying a [`DisplayLook`] to the display window when the milonga's look changes.
+pub const DISPLAY_LOOK_EVENT: &str = "display-look";
+
+/// The event asking the main window to show the Settings window.
+const OPEN_SETTINGS_EVENT: &str = "open-settings";
+
+/// The event telling the main window a command failed inside the app (it's
+/// in the problem log): the page asks the DJ to restart.
+const PROBLEM_EVENT: &str = "problem";
+
+/// The event asking the main window to show the About window.
+const OPEN_ABOUT_EVENT: &str = "open-about";
+
+/// The main window's label.
+pub const MAIN_WINDOW: &str = "main";
+
+/// The display window's label (Tauri's name for a window).
+pub const DISPLAY_WINDOW: &str = "display";
+
+/// Runs `work` on a blocking thread pool, so disk work never stalls Tauri's
+/// async runtime (which also serves the UI).
+async fn blocking<T, F>(app: AppHandle, work: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(&AppState) -> Result<T, CommandError> + Send + 'static,
+{
+    let worker = app.clone();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || work(worker.state::<AppState>().inner()))
+            .await
+            .unwrap_or_else(|err| Err(CommandError::Task(err.to_string())));
+    if let Err(err) = &result
+        && err.is_internal()
+    {
+        app.state::<AppState>()
+            .problems()
+            .record(command_name::<F>(), err);
+        // To the main window, whichever window asked: the DJ is there.
+        let _ = app.emit_to(MAIN_WINDOW, PROBLEM_EVENT, ());
+    }
+    result
+}
+
+/// Sends an event to the main window only: the display window needn't (and
+/// mustn't) hear about playback.
+fn emit<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: &T) {
+    // Fails only if the window is gone, e.g. while the app quits.
+    let _ = app.emit_to(MAIN_WINDOW, event, payload.clone());
+}
+
+fn window_error(err: tauri::Error) -> CommandError {
+    CommandError::Window(err.to_string())
+}

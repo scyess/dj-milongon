@@ -21,7 +21,7 @@ You review changes to DJ Milongón (Tauri 2: Rust core in `src-tauri/`, React + 
    - tags written to disk without the user asking
    - domain rules that are broken (see the CLAUDE.md glossary)
 2. **Architecture:**
-   - logic in `commands.rs` or React components that belongs in pure modules
+   - logic in the `commands/` wiring files (everything there but `state.rs` and `error.rs`, which are unit-tested) or React components that belongs in pure modules
    - derivation rules duplicated in TypeScript instead of coming from Rust
    - milonga file format changes that don't bump `schemaVersion`
 3. **Idiomatic Rust and TypeScript:**

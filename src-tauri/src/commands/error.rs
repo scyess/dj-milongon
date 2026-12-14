@@ -1,0 +1,99 @@
+//! How commands fail (`CommandError`), and what the page is told.
+
+use super::*;
+
+#[derive(Debug, Error)]
+pub enum CommandError {
+    #[error(transparent)]
+    Session(#[from] SessionError),
+    #[error(transparent)]
+    Playback(#[from] PlaybackError),
+    #[error(transparent)]
+    Output(#[from] OutputError),
+    #[error(transparent)]
+    Device(#[from] DeviceError),
+    #[error(transparent)]
+    Tags(#[from] TagError),
+    #[error("that file isn't in the open milonga")]
+    NotInMilonga,
+    #[error("there are no unsaved changes to restore")]
+    NoRecovery,
+    #[error("display window: {0}")]
+    Window(String),
+    #[error("internal error: a lock was poisoned by an earlier crash")]
+    Poisoned,
+    #[error("internal error: background task failed: {0}")]
+    Task(String),
+}
+
+impl CommandError {
+    /// A failure of the app itself, not of what the DJ asked for: it's
+    /// recorded in the problem log, and the DJ is told where that is.
+    pub(super) fn is_internal(&self) -> bool {
+        matches!(self, Self::Poisoned | Self::Task(_))
+    }
+}
+
+/// Tauri sends command errors to the UI as JSON. We send the message string,
+/// which the UI shows as-is; `invoke()` rejects its promise with it. An
+/// internal error also says where its details are.
+impl Serialize for CommandError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.is_internal() {
+            serializer.serialize_str(&format!(
+                "{self}. Restarting the app should help; Settings → Problem log says where the details are."
+            ))
+        } else {
+            serializer.serialize_str(&self.to_string())
+        }
+    }
+}
+
+/// The command a `blocking` closure belongs to, from its type's name:
+/// "dj_milongon::commands::milonga::milonga_open::{{closure}}::{{closure}}" →
+/// "milonga_open".
+pub(super) fn command_name<F>() -> &'static str {
+    std::any::type_name::<F>()
+        .split("::")
+        .take_while(|part| !part.starts_with('{'))
+        .last()
+        .unwrap_or("a command")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::milonga::model::EditError;
+
+    #[test]
+    fn errors_serialize_as_their_message() {
+        let err = CommandError::Session(SessionError::Edit(EditError::NoSuchTanda(2)));
+        assert_eq!(
+            serde_json::to_string(&err).unwrap(),
+            r#""there is no tanda 3""#
+        );
+    }
+
+    #[test]
+    fn an_internal_error_says_where_its_details_are() {
+        let message = serde_json::to_string(&CommandError::Poisoned).unwrap();
+        assert!(message.starts_with(r#""internal error: a lock was poisoned"#));
+        assert!(message.ends_with(r#"Settings → Problem log says where the details are.""#));
+        let task = serde_json::to_string(&CommandError::Task("cancelled".into())).unwrap();
+        assert!(task.contains("cancelled. Restarting the app"));
+        // What the DJ asked for that couldn't be done isn't the app's own failure.
+        assert!(!CommandError::NotInMilonga.is_internal());
+    }
+
+    #[test]
+    fn a_blocking_closure_is_named_after_its_command() {
+        fn name_of<F>(_: F) -> &'static str {
+            command_name::<F>()
+        }
+        assert_eq!(
+            name_of(|| ()),
+            "a_blocking_closure_is_named_after_its_command"
+        );
+        assert_eq!(command_name::<u8>(), "u8");
+    }
+}

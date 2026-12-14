@@ -1,7 +1,7 @@
 {
   "name": "dj-milongon",
   "private": true,
-  "version": "1.2.3",
+  "version": "1.2.4",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "engines": {
@@ -30,7 +30,7 @@
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "lint:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
     "coverage": "vitest run --coverage",
-    "coverage:rust": "cargo llvm-cov --manifest-path src-tauri/Cargo.toml --summary-only --ignore-filename-regex \"(src/(main|lib|commands)\\.rs|playback/(device|testing)\\.rs|/tests/)\" --fail-under-lines 95"
+    "coverage:rust": "cargo llvm-cov --manifest-path src-tauri/Cargo.toml --summary-only --ignore-filename-regex \"(src/(main|lib)\\.rs|commands/(mod|milonga|playback|settings|display|menu)\\.rs|playback/(device|testing)\\.rs|/tests/)\" --fail-under-lines 95"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

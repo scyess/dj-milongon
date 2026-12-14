@@ -9,7 +9,7 @@ import type { Replaced } from "./bindings/Replaced";
 import type { TrackPos } from "./bindings/TrackPos";
 
 /**
- * Typed wrappers for the milonga commands in `src-tauri/src/commands.rs`.
+ * Typed wrappers for the milonga commands in `src-tauri/src/commands/milonga.rs`.
  * The types come from Rust via ts-rs (`src/ipc/bindings/`), so a renamed
  * field on either side fails the TypeScript build.
  */

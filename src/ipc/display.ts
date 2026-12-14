@@ -7,7 +7,7 @@ import type { DisplayView } from "./bindings/DisplayView";
 
 /**
  * Typed wrappers for the display window's commands and events in
- * `src-tauri/src/commands.rs`. Rust works out what the display shows.
+ * `src-tauri/src/commands/display.rs`. Rust works out what the display shows.
  */
 
 /** What the display window shows now. */

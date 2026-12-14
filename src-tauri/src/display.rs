@@ -183,6 +183,31 @@ impl DisplayFeed {
         self.shown.clone().unwrap_or(DisplayView::Idle)
     }
 
+    /// What the display needs after playback or the milonga changed: a new
+    /// view, and a new look. The milonga's view is built (`milonga`) only
+    /// when the display may move: while the same item plays (position
+    /// ticks), unless the milonga itself changed, it isn't. The look is
+    /// looked at only when the milonga changed.
+    pub fn follow(
+        &mut self,
+        milonga: impl FnOnce() -> MilongaView,
+        look: &DisplayLook,
+        playback: &PlaybackView,
+        milonga_changed: bool,
+    ) -> (Option<DisplayView>, Option<DisplayLook>) {
+        let view = if milonga_changed || self.moves(playback) {
+            self.update(&milonga(), playback)
+        } else {
+            None
+        };
+        let look = if milonga_changed {
+            self.update_look(look)
+        } else {
+            None
+        };
+        (view, look)
+    }
+
     /// The look the display has (the default before any was sent).
     pub fn look(&self) -> DisplayLook {
         self.look.clone().unwrap_or_default()
@@ -473,6 +498,27 @@ mod tests {
         assert!(feed.moves(&stopped));
         assert_eq!(feed.update(&milonga, &stopped), Some(DisplayView::Idle));
         assert_eq!(feed.shown(), DisplayView::Idle);
+    }
+
+    #[test]
+    fn following_builds_the_milonga_view_only_when_the_display_may_move() {
+        let mut feed = DisplayFeed::default();
+        let look = DisplayLook::default();
+        let first = playback(PlayState::Playing, at_track(0, 0), true);
+        let (view, sent_look) = feed.follow(milonga, &look, &first, true);
+        assert!(matches!(view, Some(DisplayView::Tanda { .. })));
+        assert_eq!(sent_look, Some(look.clone()));
+        // A position tick: the milonga's view isn't even built.
+        let tick = feed.follow(|| unreachable!("not built"), &look, &first, false);
+        assert_eq!(tick, (None, None));
+        // The milonga changed (an edit): built, and the look checked again.
+        let cinzel = DisplayLook {
+            font: "Cinzel".into(),
+            ..look.clone()
+        };
+        let (view, sent_look) = feed.follow(milonga, &cinzel, &first, true);
+        assert_eq!(view, None, "the same tanda: nothing new to show");
+        assert_eq!(sent_look, Some(cinzel));
     }
 
     #[test]

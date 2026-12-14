@@ -1,0 +1,274 @@
+//! Commands for the open milonga (new, open, save, edit, drop, write tags)
+//! and the recovery copy of unsaved changes.
+
+use super::display::{close_display, follow_display};
+use super::state::Swap;
+use super::*;
+
+/// The open milonga.
+#[tauri::command]
+pub async fn milonga_view(app: AppHandle) -> Result<MilongaView, CommandError> {
+    blocking(app, |state| Ok(state.session()?.view())).await
+}
+
+/// What New or Open did.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum Replaced {
+    /// The other milonga is open. (Boxed: a `MilongaView` is large, and an
+    /// enum is as big as its largest variant.)
+    Done { view: Box<MilongaView> },
+    /// Nothing changed: the milonga is playing and the DJ hasn't agreed to
+    /// stop it. The UI asks, then calls again with `stop`.
+    Playing,
+}
+
+/// Replaces the open milonga with an empty one. The UI asks about unsaved
+/// changes first, and whether to stop the music (`stop`: see [`replace_milonga`]).
+#[tauri::command]
+pub async fn milonga_new(app: AppHandle, stop: bool) -> Result<Replaced, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        // The new milonga's fade time is the app's default now.
+        let fade_ms = state.settings()?.get().preferences.default_fade_ms;
+        let new = Session::with_fade_ms(fade_ms);
+        // No files, so no tags read: it can't come back `None` (were it
+        // to, an internal error, not a false "playing").
+        replace_milonga(&handle, state, new, stop, None)?
+            .ok_or_else(|| CommandError::Task("the new milonga wasn't put in place".into()))
+    })
+    .await
+}
+
+/// Opens a milonga file. The UI asks about unsaved changes first, and
+/// whether to stop the music (`stop`: see [`replace_milonga`]).
+#[tauri::command]
+pub async fn milonga_open(
+    app: AppHandle,
+    path: String,
+    stop: bool,
+) -> Result<Replaced, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        // Read the file and its tracks' tags before locking, so the UI stays
+        // responsive and a failed open leaves the current milonga (and the
+        // music) untouched.
+        let fade_ms = state.settings()?.get().preferences.default_fade_ms;
+        loop {
+            let mapping = state.tag_mapping()?;
+            let opened = Session::open(Path::new(&path), &mapping, fade_ms)?;
+            // None: the tag mapping changed while the files were read.
+            if let Some(replaced) = replace_milonga(&handle, state, opened, stop, Some(&mapping))? {
+                return Ok(replaced);
+            }
+        }
+    })
+    .await
+}
+
+/// Saves the milonga: to `path` if given (Save As), else where it was last saved.
+#[tauri::command]
+pub async fn milonga_save(
+    app: AppHandle,
+    path: Option<String>,
+) -> Result<MilongaView, CommandError> {
+    blocking(app, move |state| {
+        let mut session = state.session()?;
+        if let Some(err) = session
+            .save(path.as_deref().map(Path::new))?
+            .previous_not_kept
+        {
+            state
+                .problems()
+                .record("keeping the milonga's previous version", err);
+        }
+        // Saved: no unsaved changes to keep.
+        state.recovery().changed(session.unsaved());
+        Ok(session.view())
+    })
+    .await
+}
+
+/// Applies an edit made in the editor (move, remove, override...).
+#[tauri::command]
+pub async fn milonga_edit(app: AppHandle, edit: Edit) -> Result<MilongaView, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        let mut session = state.session()?;
+        session.apply(edit)?;
+        milonga_changed(&handle, state, &session)?;
+        Ok(session.view())
+    })
+    .await
+}
+
+/// "Write changes back to original file": saves a track's overrides into its audio file's tags.
+/// Only ever called from the DJ's explicit action; never as a side effect.
+#[tauri::command]
+pub async fn milonga_write_tags(app: AppHandle, at: TrackPos) -> Result<MilongaView, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        // In the lock order: the mapping (settings) is copied after the session.
+        let mut session = state.session()?;
+        session.write_tags(at, &state.tag_mapping()?)?;
+        // What the file now says can differ from the edit (a field cleared
+        // may come from a later tag), and the display shows it too.
+        milonga_changed(&handle, state, &session)?;
+        Ok(session.view())
+    })
+    .await
+}
+
+/// Adds files and folders dropped from Finder to the milonga.
+#[tauri::command]
+pub async fn milonga_drop(
+    app: AppHandle,
+    paths: Vec<String>,
+    target: DropTarget,
+) -> Result<DropResult, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+        // Reading tags is the slow part; do it before taking the lock.
+        let mapping = state.tag_mapping()?;
+        let mut dropped = read_dropped(&paths, &mapping);
+        let mut session = state.session()?;
+        // The DJ changed the tag mapping meanwhile, and its re-read may
+        // already be done: read them again with it (rare, so under the lock).
+        let now = state.tag_mapping()?;
+        if now != mapping {
+            dropped = read_dropped(&paths, &now);
+        }
+        let (added, unused) = session.add_tracks(dropped.tracks, target)?;
+        milonga_changed(&handle, state, &session)?;
+        Ok(DropResult {
+            view: session.view(),
+            added,
+            skipped: dropped.skipped,
+            unused,
+        })
+    })
+    .await
+}
+
+/// The milonga changed: the player re-checks what's next, and the UI gets
+/// positions that match the new layout.
+pub(super) fn milonga_changed(
+    app: &AppHandle,
+    state: &AppState,
+    session: &Session,
+) -> Result<(), CommandError> {
+    // Unsaved changes are kept for after a crash (written later, off the lock).
+    state.recovery().changed(session.unsaved());
+    let mut player = state.player()?;
+    player.refresh(session.milonga());
+    let view = state.playback_view(&player, session.milonga());
+    emit(app, PLAYBACK_EVENT, &view);
+    follow_display(app, state, session, &view, true)
+}
+
+/// Puts `milonga` in place of the open one, as [`AppState::swap_session`]
+/// decides (it says why not), then tells the windows; with `stop`, the
+/// display window closes too.
+///
+/// `read_with` is the tag mapping `milonga`'s files were read with. `None`
+/// back (nothing changed) if the DJ has changed the mapping since: the
+/// caller reads them again. (Checked under the session's lock, so a change
+/// saved later re-reads this milonga's files.)
+fn replace_milonga(
+    app: &AppHandle,
+    state: &AppState,
+    milonga: Session,
+    stop: bool,
+    read_with: Option<&TagMapping>,
+) -> Result<Option<Replaced>, CommandError> {
+    let view = {
+        let mut session = state.session()?;
+        match state.swap_session(&mut session, milonga, stop, read_with)? {
+            Swap::MappingChanged => return Ok(None),
+            Swap::Playing => return Ok(Some(Replaced::Playing)),
+            Swap::Done => {}
+        }
+        milonga_changed(app, state, &session)?;
+        session.view()
+    };
+    if stop {
+        close_display(app);
+    }
+    Ok(Some(Replaced::Done {
+        view: Box::new(view),
+    }))
+}
+
+/// Unsaved changes an earlier run left (it ended without saving them: a
+/// crash, a forced quit), offered back at startup.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RecoveryOffer {
+    /// The milonga's name, as the window shows it.
+    pub name: String,
+}
+
+/// What the last run left unsaved, if anything (see `recovery.rs`).
+#[tauri::command]
+pub async fn recovery_offer(app: AppHandle) -> Result<Option<RecoveryOffer>, CommandError> {
+    blocking(app, |state| {
+        Ok(state.recovery().offer().map(|snapshot| {
+            // Named as it will be once restored: without its file if that's gone.
+            let path = snapshot.path.filter(|path| path.is_file());
+            RecoveryOffer {
+                name: milonga_name(&snapshot.milonga, path.as_deref()),
+            }
+        }))
+    })
+    .await
+}
+
+/// Opens the unsaved changes the last run left, as unsaved changes to the
+/// milonga they belong to (see `Session::recovered`); the DJ agreed
+/// (`recovery_offer`). `stop` as for Open. The copy offered goes only once
+/// they're open.
+#[tauri::command]
+pub async fn recovery_restore(app: AppHandle, stop: bool) -> Result<Replaced, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        loop {
+            let mapping = state.tag_mapping()?;
+            let snapshot = state.recovery().offer().ok_or(CommandError::NoRecovery)?;
+            let session = Session::recovered(snapshot.milonga, snapshot.path, &mapping);
+            // None: the tag mapping changed while the files were read.
+            match replace_milonga(&handle, state, session, stop, Some(&mapping))? {
+                Some(Replaced::Playing) => return Ok(Replaced::Playing),
+                Some(done) => {
+                    state.recovery().discard_offer();
+                    return Ok(done);
+                }
+                None => {}
+            }
+        }
+    })
+    .await
+}
+
+/// Removes the unsaved changes the last run left: the DJ discarded them.
+#[tauri::command]
+pub async fn recovery_discard(app: AppHandle) -> Result<(), CommandError> {
+    blocking(app, |state| {
+        state.recovery().discard_offer();
+        Ok(())
+    })
+    .await
+}
+
+/// Removes this run's copy of unsaved changes: the window is closing, and
+/// the DJ discarded them (or there were none).
+#[tauri::command]
+pub async fn recovery_clear(app: AppHandle) -> Result<(), CommandError> {
+    blocking(app, |state| {
+        state.recovery().clear_now();
+        Ok(())
+    })
+    .await
+}

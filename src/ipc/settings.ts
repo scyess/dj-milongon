@@ -7,7 +7,7 @@ import type { TagMapping } from "./bindings/TagMapping";
 
 /**
  * Typed wrappers for the app's settings commands in
- * `src-tauri/src/commands.rs`. These belong to the app (kept in its
+ * `src-tauri/src/commands/settings.rs`. These belong to the app (kept in its
  * settings file), not to a milonga.
  */
 

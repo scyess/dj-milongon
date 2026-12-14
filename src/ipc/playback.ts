@@ -11,7 +11,7 @@ import type { Volumes } from "./bindings/Volumes";
 
 /**
  * Typed wrappers for the playback commands and events in
- * `src-tauri/src/commands.rs`. Rust owns playback; the UI sends actions and
+ * `src-tauri/src/commands/playback.rs`. Rust owns playback; the UI sends actions and
  * shows the state it's told about.
  */
 

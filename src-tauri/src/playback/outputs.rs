@@ -214,65 +214,10 @@ impl Outputs {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
-
     use super::*;
     use crate::milonga::model::{Tanda, TrackRef};
     use crate::playback::order::PlayPos;
-    use crate::playback::testing::{FakeLoader, FakeSilence, fake_deck};
-
-    /// Records what was opened and closed. A device named "broken" can't be opened.
-    #[derive(Clone, Default)]
-    struct FakeDevices {
-        log: Arc<Mutex<Vec<String>>>,
-    }
-
-    /// Logs "closed <device>" when dropped, like a real device closing.
-    struct FakeHandle {
-        name: String,
-        log: Arc<Mutex<Vec<String>>>,
-    }
-
-    impl Drop for FakeHandle {
-        fn drop(&mut self) {
-            self.log
-                .lock()
-                .unwrap()
-                .push(format!("closed {}", self.name));
-        }
-    }
-
-    impl OutputOpener for FakeDevices {
-        fn devices(&self) -> Vec<AudioDevice> {
-            vec![AudioDevice {
-                id: "phones".into(),
-                name: "Headphones".into(),
-            }]
-        }
-
-        fn open(
-            &self,
-            device: Option<&str>,
-            _: Sender<DeckEvent>,
-        ) -> Result<(Output, DeckLink), OutputError> {
-            let name = device.unwrap_or("default").to_owned();
-            if name == "broken" {
-                return Err(OutputError::Open("it's broken".into()));
-            }
-            self.log.lock().unwrap().push(format!("opened {name}"));
-            let handle = FakeHandle {
-                name,
-                log: self.log.clone(),
-            };
-            Ok((Output::new(handle), fake_deck().0))
-        }
-    }
-
-    impl FakeDevices {
-        fn log(&self) -> Vec<String> {
-            std::mem::take(&mut *self.log.lock().unwrap())
-        }
-    }
+    use crate::playback::testing::{FakeDevices, FakeLoader, FakeSilence};
 
     fn setup() -> (Outputs, FakeDevices, Player, Preview) {
         let devices = FakeDevices::default();

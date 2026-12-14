@@ -38,7 +38,7 @@ fn declared() -> BTreeSet<String> {
 
 /// The commands `lib.rs` registers: each entry of `generate_handler![…]`,
 /// by its last path segment (`commands::name`, or any other module's).
-fn registered() -> BTreeSet<String> {
+fn registered() -> Vec<String> {
     let lib = read(&src_tauri("src/lib.rs"));
     let start = lib.find("generate_handler![").unwrap() + "generate_handler![".len();
     let end = start + lib[start..].find("])").unwrap();
@@ -67,7 +67,7 @@ fn rust_files(dir: &Path) -> Vec<std::path::PathBuf> {
 }
 
 /// The functions marked `#[tauri::command…]`, in any module.
-fn defined() -> BTreeSet<String> {
+fn defined() -> Vec<String> {
     rust_files(&src_tauri("src"))
         .iter()
         .flat_map(|path| {
@@ -152,9 +152,18 @@ fn commands_in(permissions: &BTreeSet<String>) -> BTreeSet<String> {
 #[test]
 fn every_command_is_defined_registered_and_declared() {
     let declared = declared();
-    assert_eq!(COMMANDS.len(), declared.len(), "no name twice");
-    assert_eq!(defined(), declared);
-    assert_eq!(registered(), declared);
+    assert_eq!(COMMANDS.len(), declared.len(), "no name declared twice");
+    // The commands now span several files: a name defined or registered
+    // twice would vanish in a set, so the counts are checked too.
+    let (defined, registered) = (defined(), registered());
+    assert_eq!(defined.len(), declared.len(), "no command defined twice");
+    assert_eq!(
+        registered.len(),
+        declared.len(),
+        "no command registered twice"
+    );
+    assert_eq!(defined.into_iter().collect::<BTreeSet<_>>(), declared);
+    assert_eq!(registered.into_iter().collect::<BTreeSet<_>>(), declared);
 }
 
 #[test]
