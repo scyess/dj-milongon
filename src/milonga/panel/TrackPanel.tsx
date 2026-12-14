@@ -124,7 +124,7 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
       </div>
       <div className="panel-actions">
         <button type="button" className="danger" onClick={() => edit({ kind: "removeTrack", at })}>
-          Remove from milonga
+          Remove track
         </button>
       </div>
     </>

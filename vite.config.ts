@@ -14,6 +14,10 @@ export default defineConfig(() => ({
     // and it would put Vite's own code in the app, which
     // licenses/third-party.txt doesn't list (Vite is a build tool).
     modulePreload: { polyfill: false },
+    // Every asset (fonts, images) as a file of its own, never inlined as a
+    // data: URL: the content policy (tauri.conf.json) lets the pages load
+    // only the app's own files.
+    assetsInlineLimit: 0,
     rollupOptions: {
       input: { main: "index.html", display: "display.html" },
     },

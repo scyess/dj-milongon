@@ -350,9 +350,7 @@ describe("year and style", () => {
     const { user } = await setup(milonga());
     await selectTrack(user, "La yumba");
     expect(within(panel()).queryByRole("button", { name: /Move/ })).not.toBeInTheDocument();
-    expect(
-      within(panel()).getByRole("button", { name: "Remove from milonga" }),
-    ).toBeInTheDocument();
+    expect(within(panel()).getByRole("button", { name: "Remove track" })).toBeInTheDocument();
   });
 });
 
@@ -455,7 +453,7 @@ describe("removing", () => {
   it("removes the selected track with its panel button", async () => {
     const { user, calls } = await setup(milonga());
     const details = await selectTrack(user, "La yumba");
-    await user.click(details.getByRole("button", { name: "Remove from milonga" }));
+    await user.click(details.getByRole("button", { name: "Remove track" }));
     await waitFor(() =>
       expect(edits(calls)).toEqual([{ kind: "removeTrack", at: { tanda: 0, index: 1 } }]),
     );
