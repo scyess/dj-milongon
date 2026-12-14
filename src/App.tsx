@@ -69,6 +69,12 @@ function App() {
     void usePreferencesStore.getState().load();
   }, []);
 
+  // Unsaved changes an earlier run left (a crash, a forced quit): offered
+  // back once, at startup (after the milonga pane has loaded the milonga).
+  useEffect(() => {
+    void useMilongaStore.getState().offerRecovery();
+  }, []);
+
   useEffect(() => {
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
@@ -78,7 +84,7 @@ function App() {
   useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
-    onCloseRequested(() => useMilongaStore.getState().confirmDiscard()).then((fn) => {
+    onCloseRequested(() => useMilongaStore.getState().confirmClose()).then((fn) => {
       if (cancelled) fn();
       else unlisten = fn;
     });

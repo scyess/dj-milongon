@@ -41,6 +41,7 @@ describe("App", () => {
       ...displayHandlers(),
       ...settingsHandlers(),
       app_version: () => "0.0.0",
+      recovery_offer: () => null,
       milonga_view: () => makeView(),
     });
     render(<App />);
@@ -55,6 +56,7 @@ describe("App", () => {
       ...displayHandlers(),
       ...settingsHandlers(),
       app_version: () => "0.0.0",
+      recovery_offer: () => null,
       milonga_view: () => saturday,
       milonga_edit: ({ edit }) => ({
         ...saturday,
@@ -78,6 +80,7 @@ describe("App", () => {
       ...displayHandlers(),
       ...settingsHandlers(),
       app_version: () => "1.2.3",
+      recovery_offer: () => null,
       milonga_view: () => makeView(),
     });
     render(<App />);
@@ -91,6 +94,7 @@ describe("App", () => {
       ...displayHandlers(),
       ...settingsHandlers(),
       app_version: () => "0.0.0",
+      recovery_offer: () => null,
       milonga_view: () => ({ ...saturday, dirty: true }),
       milonga_save: () => saturday,
     });
@@ -110,6 +114,7 @@ describe("App", () => {
       ...displayHandlers(),
       ...settingsHandlers(),
       app_version: () => "0.0.0",
+      recovery_offer: () => null,
       milonga_view: () => saturday,
       milonga_edit: () => renamed,
       milonga_save: () => ({ ...renamed, dirty: false }),
@@ -142,6 +147,7 @@ describe("App", () => {
       ...displayHandlers(),
       ...settingsHandlers(),
       app_version: () => "0.0.0",
+      recovery_offer: () => null,
       milonga_view: () => saturday,
     });
     render(<App />);
@@ -183,6 +189,7 @@ describe("App", () => {
         { field: { kind: "grouping" }, value: "Traditional" },
       ]),
       app_version: () => "0.0.0",
+      recovery_offer: () => null,
       milonga_view: () =>
         reread ? { ...saturday, tandas: [makeTanda(["A, read again"])] } : saturday,
     });
@@ -216,6 +223,7 @@ describe("App", () => {
       ...displayHandlers(),
       ...settingsHandlers(),
       app_version: () => "0.0.0",
+      recovery_offer: () => null,
       milonga_view: () => saturday,
     });
     render(<App />);
@@ -230,6 +238,7 @@ describe("App", () => {
       ...displayHandlers(),
       ...settingsHandlers(),
       app_version: () => "0.0.0",
+      recovery_offer: () => null,
       milonga_view: () => ({ ...saturday, dirty: true }),
       "plugin:dialog|message": () => "Cancel",
     });

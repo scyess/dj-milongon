@@ -8,6 +8,7 @@ pub mod metadata;
 pub mod milonga;
 pub mod playback;
 pub mod problems;
+pub mod recovery;
 pub mod session;
 pub mod settings;
 pub mod tracks;
@@ -35,6 +36,19 @@ pub fn run() {
             match app.path().app_log_dir() {
                 Ok(dir) => app.state::<AppState>().problems().use_dir(dir),
                 Err(err) => eprintln!("no folder for the problem log: {err}"),
+            }
+            // The copy of unsaved changes, in the app's own folder: one an
+            // earlier run left is offered when the page asks.
+            match app.path().app_data_dir() {
+                Ok(dir) => {
+                    app.state::<AppState>()
+                        .recovery()
+                        .use_dir(dir.join("recovery"));
+                }
+                Err(err) => app
+                    .state::<AppState>()
+                    .problems()
+                    .record("finding the recovery folder", err),
             }
             if let Ok(dir) = app.path().app_config_dir() {
                 // Once, after the identifier changed (1.0.1 → 1.1.0): the
@@ -67,6 +81,10 @@ pub fn run() {
             commands::milonga_new,
             commands::milonga_open,
             commands::milonga_save,
+            commands::recovery_offer,
+            commands::recovery_restore,
+            commands::recovery_discard,
+            commands::recovery_clear,
             commands::milonga_drop,
             commands::milonga_edit,
             commands::milonga_write_tags,
@@ -99,6 +117,13 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Quitting (⌘Q too, which doesn't ask the window first): a
+            // change still waiting to be copied is written now.
+            if let tauri::RunEvent::Exit = event {
+                app.state::<AppState>().recovery().flush();
+            }
+        });
 }

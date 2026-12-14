@@ -218,6 +218,71 @@ fn temp_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.tmp"))
 }
 
+/// Where the version before the last save is kept: `Saturday.milonga` →
+/// `Saturday.milonga.previous`, in the same folder.
+pub fn previous_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".previous");
+    path.with_file_name(name)
+}
+
+/// Saves the milonga to `path` as [`save`] does, keeping the file it
+/// replaces as its previous version (`<name>.previous`: one version back).
+/// The old file is copied aside (and flushed to the disk) first, and put in
+/// place only once the save succeeded, so a failed save leaves the earlier
+/// previous version too. Saving what the file already says keeps the
+/// previous version as it is (⌘S out of habit mustn't throw it away).
+///
+/// If the previous version can't be kept, the save goes ahead: `Some` says
+/// why (not being able to save would be worse).
+pub fn save_keeping_previous(
+    path: &Path,
+    milonga: &Milonga,
+) -> Result<Option<io::Error>, FileError> {
+    let unchanged = fs::read_to_string(path).is_ok_and(|old| old == to_text_or_empty(milonga));
+    let staged = if unchanged {
+        Ok(None)
+    } else {
+        stage_previous(path)
+    };
+    if let Err(err) = save(path, milonga) {
+        if let Ok(Some(temp)) = &staged {
+            let _ = fs::remove_file(temp);
+        }
+        return Err(err);
+    }
+    Ok(match staged {
+        Ok(None) => None,
+        Ok(Some(temp)) => fs::rename(&temp, previous_path(path)).err().inspect(|_| {
+            let _ = fs::remove_file(&temp);
+        }),
+        Err(err) => Some(err),
+    })
+}
+
+fn to_text_or_empty(milonga: &Milonga) -> String {
+    to_text(milonga).unwrap_or_default()
+}
+
+/// A copy of the file at `path` (if any) beside its previous version's
+/// place, flushed to the disk: ready to become it.
+fn stage_previous(path: &Path) -> io::Result<Option<PathBuf>> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let temp = temp_path(&previous_path(path));
+    let staged = fs::copy(path, &temp)
+        .and_then(|_| fs::File::options().write(true).open(&temp))
+        .and_then(|file| file.sync_all());
+    match staged {
+        Ok(()) => Ok(Some(temp)),
+        Err(err) => {
+            let _ = fs::remove_file(&temp);
+            Err(err)
+        }
+    }
+}
+
 /// Adds the `.milonga` extension if the DJ typed a name without it.
 pub fn with_extension(path: &Path) -> PathBuf {
     let has_extension = path

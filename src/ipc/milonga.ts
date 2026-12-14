@@ -4,6 +4,7 @@ import type { DropResult } from "./bindings/DropResult";
 import type { DropTarget } from "./bindings/DropTarget";
 import type { Edit } from "./bindings/Edit";
 import type { MilongaView } from "./bindings/MilongaView";
+import type { RecoveryOffer } from "./bindings/RecoveryOffer";
 import type { Replaced } from "./bindings/Replaced";
 import type { TrackPos } from "./bindings/TrackPos";
 
@@ -121,5 +122,35 @@ export function confirmDiscard(name: string): Promise<boolean> {
     kind: "warning",
     okLabel: "Discard",
     cancelLabel: "Cancel",
+  });
+}
+
+/** Unsaved changes an earlier run left (it ended without saving them), if any. */
+export function getRecoveryOffer(): Promise<RecoveryOffer | null> {
+  return invoke<RecoveryOffer | null>("recovery_offer");
+}
+
+/** Opens those changes, as unsaved changes to their milonga (`stop` as for Open). */
+export function restoreRecovery(stop: boolean): Promise<Replaced> {
+  return invoke<Replaced>("recovery_restore", { stop });
+}
+
+/** Removes the unsaved changes the last run left: the DJ discarded them. */
+export function discardRecovery(): Promise<void> {
+  return invoke<void>("recovery_discard");
+}
+
+/** Removes this run's copy of unsaved changes: the window is closing, and they were discarded. */
+export function clearRecovery(): Promise<void> {
+  return invoke<void>("recovery_clear");
+}
+
+/** Asks whether to restore the unsaved changes an earlier run left. */
+export function confirmRestore(name: string): Promise<boolean> {
+  return ask(`DJ Milongón closed without saving your changes to “${name}”. Restore them?`, {
+    title: "Restore unsaved changes?",
+    kind: "warning",
+    okLabel: "Restore",
+    cancelLabel: "Discard",
   });
 }

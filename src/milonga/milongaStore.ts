@@ -62,6 +62,18 @@ export type MilongaState = {
   saveAs: () => Promise<void>;
   /** Asks about unsaved changes if there are any. True if it's fine to proceed. */
   confirmDiscard: () => Promise<boolean>;
+  /**
+   * Before the window closes: asks about unsaved changes, as `confirmDiscard`.
+   * If it's fine to close, the copy of unsaved changes goes too: they were
+   * discarded on purpose, so the next start mustn't offer them back.
+   */
+  confirmClose: () => Promise<boolean>;
+  /**
+   * At startup: if an earlier run ended without saving its changes (a crash,
+   * a forced quit), offers them back. Restored, they're unsaved changes to
+   * their milonga; discarded, they're gone. Nothing is restored unasked.
+   */
+  offerRecovery: () => Promise<void>;
 };
 
 export const initialMilongaState = {
@@ -213,6 +225,25 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     saveAs: () => enqueue(saveAs),
 
     select: (selection) => set({ selection }),
+
+    confirmClose: async () => {
+      if (!(await confirmDiscard())) return false;
+      // If this fails, the next start offers the discarded changes back:
+      // better than closing with them lost for sure, or not closing.
+      await ipc.clearRecovery().catch(() => {});
+      return true;
+    },
+
+    offerRecovery: () =>
+      enqueue(async () => {
+        const offer = await ipc.getRecoveryOffer();
+        if (!offer) return;
+        if (await ipc.confirmRestore(offer.name)) {
+          await replaceWith("open", false, ipc.restoreRecovery);
+        } else {
+          await ipc.discardRecovery();
+        }
+      }),
 
     edit: (edit, generation) =>
       enqueue(async () => {

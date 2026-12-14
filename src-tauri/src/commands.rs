@@ -26,8 +26,10 @@ use crate::playback::player::{PlaybackError, PlaybackView, Player};
 use crate::playback::preview::{Preview, PreviewView};
 use crate::playback::silence::FileSilence;
 use crate::problems::{self, ProblemLog};
+use crate::recovery::{self, RecoveryCopy};
 use crate::session::{
-    DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos, read_files,
+    DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos, milonga_name,
+    read_files,
 };
 use crate::settings::{Preferences, SettingsStore, Volumes};
 use crate::tracks::tags::{FoundTag, TagError, TagMapping, list_tags};
@@ -70,6 +72,8 @@ pub struct AppState {
     display: Mutex<DisplayFeed>,
     /// The app's record of what went wrong (`problems.log`).
     problems: ProblemLog,
+    /// The copy of unsaved changes, for after a crash (Vibe Check REL-02).
+    recovery: RecoveryCopy,
     /// An event from the main deck couldn't be handled: playback views say
     /// so from then on (`PlaybackView::behind`). Not a lock: it's read
     /// while others are held, and set when a lock itself failed.
@@ -88,6 +92,8 @@ impl AppState {
     /// come back separately, for [`run_event_loops`].
     pub fn new() -> (Self, DeckEvents) {
         let (outputs, events) = Outputs::new(Box::new(SystemDevices));
+        let problems = ProblemLog::start();
+        let recovery = RecoveryCopy::start(problems.clone(), recovery::QUIET, recovery::MAX_WAIT);
         let state = Self {
             // A placeholder: `use_settings` replaces it with one that has
             // the DJ's default fade time, before the window can ask for it.
@@ -97,7 +103,8 @@ impl AppState {
             outputs: Mutex::new(outputs),
             settings: Mutex::new(SettingsStore::default()),
             display: Mutex::new(DisplayFeed::default()),
-            problems: ProblemLog::start(),
+            problems,
+            recovery,
             behind: AtomicBool::new(false),
             #[cfg(debug_assertions)]
             test_problem: std::env::var_os("DJ_MILONGON_TEST_PROBLEM").is_some(),
@@ -163,6 +170,11 @@ impl AppState {
         &self.problems
     }
 
+    /// The copy of unsaved changes, for after a crash.
+    pub fn recovery(&self) -> &RecoveryCopy {
+        &self.recovery
+    }
+
     /// The player's view, saying whether the app fell behind playback.
     fn playback_view(&self, player: &Player, milonga: &Milonga) -> PlaybackView {
         player.view(milonga, self.behind.load(Ordering::Relaxed))
@@ -189,6 +201,8 @@ pub enum CommandError {
     Tags(#[from] TagError),
     #[error("that file isn't in the open milonga")]
     NotInMilonga,
+    #[error("there are no unsaved changes to restore")]
+    NoRecovery,
     #[error("display window: {0}")]
     Window(String),
     #[error("internal error: a lock was poisoned by an earlier crash")]
@@ -339,7 +353,16 @@ pub async fn milonga_save(
 ) -> Result<MilongaView, CommandError> {
     blocking(app, move |state| {
         let mut session = state.session()?;
-        session.save(path.as_deref().map(Path::new))?;
+        if let Some(err) = session
+            .save(path.as_deref().map(Path::new))?
+            .previous_not_kept
+        {
+            state
+                .problems()
+                .record("keeping the milonga's previous version", err);
+        }
+        // Saved: no unsaved changes to keep.
+        state.recovery.changed(session.unsaved());
         Ok(session.view())
     })
     .await
@@ -414,6 +437,8 @@ fn milonga_changed(
     state: &AppState,
     session: &Session,
 ) -> Result<(), CommandError> {
+    // Unsaved changes are kept for after a crash (written later, off the lock).
+    state.recovery.changed(session.unsaved());
     let mut player = state.player()?;
     player.refresh(session.milonga());
     let view = state.playback_view(&player, session.milonga());
@@ -480,6 +505,78 @@ fn replace_milonga(
     Ok(Some(Replaced::Done {
         view: Box::new(view),
     }))
+}
+
+/// Unsaved changes an earlier run left (it ended without saving them: a
+/// crash, a forced quit), offered back at startup.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RecoveryOffer {
+    /// The milonga's name, as the window shows it.
+    pub name: String,
+}
+
+/// What the last run left unsaved, if anything (see `recovery.rs`).
+#[tauri::command]
+pub async fn recovery_offer(app: AppHandle) -> Result<Option<RecoveryOffer>, CommandError> {
+    blocking(app, |state| {
+        Ok(state.recovery().offer().map(|snapshot| {
+            // Named as it will be once restored: without its file if that's gone.
+            let path = snapshot.path.filter(|path| path.is_file());
+            RecoveryOffer {
+                name: milonga_name(&snapshot.milonga, path.as_deref()),
+            }
+        }))
+    })
+    .await
+}
+
+/// Opens the unsaved changes the last run left, as unsaved changes to the
+/// milonga they belong to (see `Session::recovered`); the DJ agreed
+/// (`recovery_offer`). `stop` as for Open. The copy offered goes only once
+/// they're open.
+#[tauri::command]
+pub async fn recovery_restore(app: AppHandle, stop: bool) -> Result<Replaced, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        loop {
+            let mapping = state.tag_mapping()?;
+            let snapshot = state.recovery().offer().ok_or(CommandError::NoRecovery)?;
+            let session = Session::recovered(snapshot.milonga, snapshot.path, &mapping);
+            // None: the tag mapping changed while the files were read.
+            match replace_milonga(&handle, state, session, stop, Some(&mapping))? {
+                Some(Replaced::Playing) => return Ok(Replaced::Playing),
+                Some(done) => {
+                    state.recovery().discard_offer();
+                    return Ok(done);
+                }
+                None => {}
+            }
+        }
+    })
+    .await
+}
+
+/// Removes the unsaved changes the last run left: the DJ discarded them.
+#[tauri::command]
+pub async fn recovery_discard(app: AppHandle) -> Result<(), CommandError> {
+    blocking(app, |state| {
+        state.recovery().discard_offer();
+        Ok(())
+    })
+    .await
+}
+
+/// Removes this run's copy of unsaved changes: the window is closing, and
+/// the DJ discarded them (or there were none).
+#[tauri::command]
+pub async fn recovery_clear(app: AppHandle) -> Result<(), CommandError> {
+    blocking(app, |state| {
+        state.recovery().clear_now();
+        Ok(())
+    })
+    .await
 }
 
 /// Closes the display window if it's open. Best effort: the milonga has

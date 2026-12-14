@@ -41,6 +41,8 @@ async function setup(handlers: Handlers = {}) {
   const calls = fakeBackend({
     app_version: () => "0.0.0",
     milonga_view: () => view,
+    // Nothing left unsaved by an earlier run.
+    recovery_offer: () => null,
     ...playerHandlers(),
     ...displayHandlers(),
     ...settingsHandlers(),

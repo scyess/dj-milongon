@@ -249,4 +249,82 @@ describe("New and Open while a milonga plays", () => {
     expect(after.generation).toBe(before);
     expect(after.view?.name).toBe("Untitled milonga");
   });
+
+  describe("unsaved changes an earlier run left", () => {
+    function backend(offer: { name: string } | null, answer: "Restore" | "Discard") {
+      const recovered = makeView({ name: "Saturday", dirty: true });
+      const calls = fakeBackend({
+        milonga_view: () => makeView(),
+        recovery_offer: () => offer,
+        recovery_restore: () => done(recovered),
+        recovery_discard: () => null,
+        "plugin:dialog|message": () => answer,
+      });
+      const sent = (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.args);
+      const questions = () =>
+        sent("plugin:dialog|message").map((args) => (args as { message: string }).message);
+      return { sent, questions };
+    }
+
+    it("are offered back, and restored as unsaved changes", async () => {
+      const { sent, questions } = backend({ name: "Saturday" }, "Restore");
+      await useMilongaStore.getState().load();
+      await useMilongaStore.getState().offerRecovery();
+      expect(questions()).toEqual([
+        "DJ Milongón closed without saving your changes to “Saturday”. Restore them?",
+      ]);
+      expect(sent("recovery_restore")).toEqual([{ stop: false }]);
+      expect(useMilongaStore.getState().view?.name).toBe("Saturday");
+      expect(useMilongaStore.getState().view?.dirty).toBe(true);
+    });
+
+    it("are removed if the DJ discards them", async () => {
+      const { sent } = backend({ name: "Saturday" }, "Discard");
+      await useMilongaStore.getState().load();
+      await useMilongaStore.getState().offerRecovery();
+      expect(sent("recovery_restore")).toEqual([]);
+      expect(sent("recovery_discard")).toHaveLength(1);
+      expect(useMilongaStore.getState().view?.name).toBe("Untitled milonga");
+    });
+
+    it("aren't asked about when there are none", async () => {
+      const { sent, questions } = backend(null, "Restore");
+      await useMilongaStore.getState().offerRecovery();
+      expect(questions()).toEqual([]);
+      expect(sent("recovery_discard")).toEqual([]);
+    });
+  });
+
+  describe("closing the window", () => {
+    it("with unsaved changes asks, and discarding them removes their copy", async () => {
+      const calls = fakeBackend({
+        milonga_view: () => makeView({ name: "Saturday", dirty: true }),
+        recovery_clear: () => null,
+        "plugin:dialog|message": () => "Discard",
+      });
+      await useMilongaStore.getState().load();
+      expect(await useMilongaStore.getState().confirmClose()).toBe(true);
+      expect(calls.filter((c) => c.cmd === "recovery_clear")).toHaveLength(1);
+    });
+
+    it("cancelled keeps the changes and their copy", async () => {
+      const calls = fakeBackend({
+        milonga_view: () => makeView({ name: "Saturday", dirty: true }),
+        "plugin:dialog|message": () => "Cancel",
+      });
+      await useMilongaStore.getState().load();
+      expect(await useMilongaStore.getState().confirmClose()).toBe(false);
+      expect(calls.filter((c) => c.cmd === "recovery_clear")).toEqual([]);
+    });
+
+    it("with nothing unsaved closes, removing any copy left", async () => {
+      const calls = fakeBackend({
+        milonga_view: () => makeView(),
+        recovery_clear: () => null,
+      });
+      await useMilongaStore.getState().load();
+      expect(await useMilongaStore.getState().confirmClose()).toBe(true);
+      expect(calls.filter((c) => c.cmd === "recovery_clear")).toHaveLength(1);
+    });
+  });
 });

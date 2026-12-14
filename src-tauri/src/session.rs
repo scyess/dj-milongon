@@ -21,6 +21,7 @@ use crate::milonga::look::{DisplayLook, LookError};
 use crate::milonga::model::{
     EditError, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
 };
+use crate::recovery::Snapshot;
 use crate::tracks::Track;
 use crate::tracks::tags::{TagMapping, TagSources, read_track};
 use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
@@ -232,6 +233,25 @@ pub struct FilesToRead {
 /// replaced is ignored. (An atomic counter, like Java's `AtomicLong`.)
 static SESSIONS: AtomicU64 = AtomicU64::new(0);
 
+/// A milonga's name: the DJ's title, else its file's name without
+/// extension, else "Untitled milonga".
+pub fn milonga_name(milonga: &Milonga, path: Option<&Path>) -> String {
+    if let Some(title) = milonga.title() {
+        return title.to_owned();
+    }
+    path.and_then(Path::file_stem).map_or_else(
+        || "Untitled milonga".to_owned(),
+        |s| s.to_string_lossy().into_owned(),
+    )
+}
+
+/// A save that worked. If the file it replaced couldn't be kept as the
+/// previous version, why: for the problem log (the save went ahead).
+#[derive(Debug)]
+pub struct Saved {
+    pub previous_not_kept: Option<std::io::Error>,
+}
+
 /// No `Default` and no `new()`: every way to make one decides its fade time
 /// (like a Java class with no no-argument constructor).
 #[derive(Debug)]
@@ -290,16 +310,18 @@ impl Session {
         })
     }
 
-    /// Saves to `path` (Save As), or to where it was last saved (Save).
-    pub fn save(&mut self, path: Option<&Path>) -> Result<(), SessionError> {
+    /// Saves to `path` (Save As), or to where it was last saved (Save). The
+    /// file it replaces is kept as `<name>.previous` (Vibe Check REL-02; see
+    /// `file::save_keeping_previous`).
+    pub fn save(&mut self, path: Option<&Path>) -> Result<Saved, SessionError> {
         let path = match path {
             Some(path) => file::with_extension(path),
             None => self.path.clone().ok_or(SessionError::NoPath)?,
         };
-        file::save(&path, &self.milonga)?;
+        let previous_not_kept = file::save_keeping_previous(&path, &self.milonga)?;
         self.path = Some(path);
         self.dirty = false;
-        Ok(())
+        Ok(Saved { previous_not_kept })
     }
 
     /// Adds tracks (already read from disk) where they were dropped.
@@ -482,16 +504,34 @@ impl Session {
         &self.milonga
     }
 
-    /// The DJ's title, else the file's name without extension, else
-    /// "Untitled milonga".
     fn name(&self) -> String {
-        if let Some(title) = self.milonga.title() {
-            return title.to_owned();
+        milonga_name(&self.milonga, self.path.as_deref())
+    }
+
+    /// A milonga recovered from an earlier run's unsaved changes (Vibe
+    /// Check REL-02): its files' tags read, its changes still to save. It
+    /// keeps `path` (where it was saved) if that file is still there;
+    /// otherwise it's saved as a new one.
+    pub fn recovered(milonga: Milonga, path: Option<PathBuf>, mapping: &TagMapping) -> Self {
+        let files = read_files(milonga.paths(), mapping).0;
+        Self {
+            milonga,
+            path: path.filter(|path| path.is_file()),
+            dirty: true,
+            files,
+            id: SESSIONS.fetch_add(1, Ordering::Relaxed),
+            version: 0,
+            file_versions: HashMap::new(),
         }
-        self.path.as_deref().and_then(Path::file_stem).map_or_else(
-            || "Untitled milonga".to_owned(),
-            |s| s.to_string_lossy().into_owned(),
-        )
+    }
+
+    /// The milonga and where it's saved, if it has unsaved changes: what
+    /// the recovery copy keeps.
+    pub fn unsaved(&self) -> Option<Snapshot> {
+        self.dirty.then(|| Snapshot {
+            milonga: self.milonga.clone(),
+            path: self.path.clone(),
+        })
     }
 
     pub fn view(&self) -> MilongaView {
@@ -1226,6 +1266,135 @@ mod tests {
             }
         );
         assert_eq!(remaining_overrides(&overrides, &[]), overrides);
+    }
+
+    #[test]
+    fn saving_again_keeps_the_previous_version_beside_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Saturday.milonga");
+        let mut session = Session::with_fade_ms(3000);
+        session.save(Some(&path)).unwrap();
+        let first = std::fs::read_to_string(&path).unwrap();
+        session.apply(Edit::SetFadeMs { ms: 5000 }).unwrap();
+        session.save(None).unwrap();
+
+        let previous = file::previous_path(&path);
+        assert_eq!(std::fs::read_to_string(&previous).unwrap(), first);
+        assert_ne!(std::fs::read_to_string(&path).unwrap(), first);
+        // It's a milonga file like any other: renamed, it opens.
+        assert_eq!(file::load(&previous).unwrap().fade_ms(), 3000);
+        // One version back only: saving again replaces it.
+        session.apply(Edit::SetFadeMs { ms: 7000 }).unwrap();
+        session.save(None).unwrap();
+        assert_eq!(file::load(&previous).unwrap().fade_ms(), 5000);
+        // The first save had nothing to keep; no stray files either way.
+        let mut names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Saturday.milonga", "Saturday.milonga.previous"]);
+    }
+
+    #[test]
+    fn saving_without_changes_keeps_the_previous_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Saturday.milonga");
+        let mut session = Session::with_fade_ms(3000);
+        session.save(Some(&path)).unwrap();
+        session.apply(Edit::SetFadeMs { ms: 5000 }).unwrap();
+        session.save(None).unwrap();
+        // ⌘S again, out of habit: the previous version (3000) stays.
+        session.save(None).unwrap();
+        assert_eq!(
+            file::load(&file::previous_path(&path)).unwrap().fade_ms(),
+            3000
+        );
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_previous_version_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Saturday.milonga");
+        let mut session = Session::with_fade_ms(3000);
+        session.save(Some(&path)).unwrap();
+        session.apply(Edit::SetFadeMs { ms: 5000 }).unwrap();
+        session.save(None).unwrap();
+        // The save itself fails (something in its temporary file's place).
+        std::fs::create_dir(dir.path().join(".Saturday.milonga.tmp")).unwrap();
+        session.apply(Edit::SetFadeMs { ms: 7000 }).unwrap();
+        assert!(session.save(None).is_err());
+        assert_eq!(file::load(&path).unwrap().fade_ms(), 5000);
+        assert_eq!(
+            file::load(&file::previous_path(&path)).unwrap().fade_ms(),
+            3000
+        );
+        assert!(!dir.path().join(".Saturday.milonga.previous.tmp").exists());
+    }
+
+    #[test]
+    fn a_previous_version_that_cant_be_kept_doesnt_stop_the_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Saturday.milonga");
+        let mut session = Session::with_fade_ms(3000);
+        assert!(
+            session
+                .save(Some(&path))
+                .unwrap()
+                .previous_not_kept
+                .is_none()
+        );
+        // Something in the previous version's place.
+        std::fs::create_dir(file::previous_path(&path)).unwrap();
+        session.apply(Edit::SetFadeMs { ms: 5000 }).unwrap();
+        let saved = session.save(None).unwrap();
+        assert!(
+            saved.previous_not_kept.is_some(),
+            "the reason, for the problem log"
+        );
+        assert_eq!(
+            file::load(&path).unwrap().fade_ms(),
+            5000,
+            "saved all the same"
+        );
+        assert!(!session.view().dirty);
+        assert!(!dir.path().join(".Saturday.milonga.previous.tmp").exists());
+    }
+
+    #[test]
+    fn only_unsaved_changes_are_kept_for_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Saturday.milonga");
+        let mut session = Session::with_fade_ms(3000);
+        assert_eq!(session.unsaved(), None, "nothing to lose");
+        session.apply(Edit::SetFadeMs { ms: 5000 }).unwrap();
+        let unsaved = session.unsaved().unwrap();
+        assert_eq!((unsaved.milonga.fade_ms(), unsaved.path), (5000, None));
+        session.save(Some(&path)).unwrap();
+        assert_eq!(session.unsaved(), None);
+        session.apply(Edit::SetFadeMs { ms: 6000 }).unwrap();
+        assert_eq!(session.unsaved().unwrap().path, Some(path));
+    }
+
+    #[test]
+    fn a_recovered_milonga_has_its_changes_still_to_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Saturday.milonga");
+        let mut milonga = Milonga::default();
+        milonga.set_fade_ms(4500);
+        // Its file is gone (moved, deleted): it's saved as a new one.
+        let mut gone =
+            Session::recovered(milonga.clone(), Some(path.clone()), &TagMapping::default());
+        assert!(gone.view().dirty);
+        assert_eq!(gone.view().name, "Untitled milonga");
+        assert!(matches!(gone.save(None), Err(SessionError::NoPath)));
+        // Its file is there: Save writes to it.
+        std::fs::write(&path, "").unwrap();
+        let mut there = Session::recovered(milonga, Some(path.clone()), &TagMapping::default());
+        assert_eq!(there.view().name, "Saturday");
+        assert_eq!(there.view().fade_ms, 4500);
+        there.save(None).unwrap();
+        assert_eq!(file::load(&path).unwrap().fade_ms(), 4500);
     }
 
     #[test]
