@@ -19,7 +19,7 @@ use super::control::{DeckDriver, file_name, millis};
 pub use super::control::{DeckLink, PlaybackError};
 use super::deck::{DeckCommand, DeckEvent, Queued, Token};
 use super::loader::Loader;
-use super::order::{Cursor, Entry, Gap, PlayPos, find, gap_after, play_order};
+use super::order::{Cursor, Entry, Gap, PlayPos, as_it_is_now, find, gap_after, play_order};
 use super::silence::{SilenceCache, SilenceMeter};
 use crate::milonga::model::Milonga;
 
@@ -66,6 +66,10 @@ pub struct PlaybackView {
 pub struct NowPlaying {
     /// Where it is in the milonga, or `None` if it's no longer there.
     pub at: Option<PlayPos>,
+    /// It's a cortina ("Fade cortina" applies): as it is now (dragged
+    /// between a tanda and a slot, it changes), or as it started if it's no
+    /// longer in the milonga.
+    pub cortina: bool,
     pub path: String,
     pub position_ms: u32,
     pub duration_ms: Option<u32>,
@@ -274,7 +278,11 @@ impl Player {
     /// "Fade cortina": fades the playing cortina over the milonga's fade
     /// time, then 1 s of silence, then the next tanda.
     pub fn fade(&mut self, milonga: &Milonga) -> Result<(), PlaybackError> {
-        let is_cortina = self.current.as_ref().is_some_and(|c| c.entry.is_cortina());
+        let order = play_order(milonga);
+        let is_cortina = self
+            .current
+            .as_ref()
+            .is_some_and(|c| as_it_is_now(&order, &c.entry).is_cortina());
         if self.state != PlayState::Playing || !is_cortina {
             return Err(PlaybackError::NotACortina);
         }
@@ -401,9 +409,11 @@ impl Player {
         };
         let order = play_order(milonga);
         let mut index = cursor.next_index(&order);
-        // What the gap follows: the playing item, as it started (a track
-        // removed since still gets its gap; its file, for "Minimum gap").
-        let before = last.clone();
+        // What the gap follows: the playing item, as it is now (a track
+        // dragged into a cortina slot is a cortina), or as it started if
+        // it's gone (a track removed since still gets its gap); its file,
+        // for "Minimum gap".
+        let before = as_it_is_now(&order, last);
         let gap = gap_after(&before, milonga.track_gap());
 
         while let Some(candidate) = order.get(index) {
@@ -483,6 +493,7 @@ impl Player {
         let order = play_order(milonga);
         let now_playing = |item: &Item| NowPlaying {
             at: order.iter().find(|e| e.id == item.entry.id).map(|e| e.at),
+            cortina: as_it_is_now(&order, &item.entry).is_cortina(),
             path: item.entry.path.clone(),
             position_ms: item.position_ms,
             duration_ms: item.duration_ms,
@@ -791,6 +802,49 @@ mod tests {
     /// The gap queued before the next item.
     fn queued_gap(player: &Player) -> Gap {
         player.queued.as_ref().unwrap().gap
+    }
+
+    #[test]
+    fn an_item_moved_between_a_tanda_and_a_cortina_slot_is_what_it_is_now() {
+        let gap = Gap::Fixed(Duration::from_secs(2));
+        let fresh = player;
+        // The playing track moved into a slot: a cortina now. It can be
+        // faded, and no gap follows it.
+        let (mut player, _deck) = fresh();
+        let mut m = milonga(&[&["a1", "a2"], &["b1"]], &[""]);
+        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
+        player.play_from(&m, track(0, 0)).unwrap();
+        m.move_track_to_cortina((0, 0), 0).unwrap();
+        player.refresh(&m);
+        let view = player.view(&m, false);
+        assert!(view.current.unwrap().cortina);
+        assert_eq!(view.next.unwrap().path, "b1");
+        assert_eq!(queued_gap(&player), Gap::None);
+        player.fade(&m).unwrap();
+
+        // The playing cortina moved into a tanda: a track, with its gap,
+        // and no fade.
+        let (mut player, _deck) = fresh();
+        let mut m = milonga(&[&["a1"], &["b1", "b2"]], &["c"]);
+        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
+        player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
+        m.move_cortina_to_track(0, (1, 1)).unwrap();
+        player.refresh(&m);
+        assert!(!player.view(&m, false).current.unwrap().cortina);
+        assert_eq!(player.view(&m, false).next.unwrap().path, "b2");
+        assert_eq!(queued_gap(&player), gap);
+        assert_eq!(player.fade(&m), Err(PlaybackError::NotACortina));
+
+        // The playing cortina replaced by a track dropped on its slot: no
+        // longer in the milonga, it's still the cortina it started as.
+        let (mut player, _deck) = fresh();
+        let mut m = milonga(&[&["a1", "a2"], &["b1"]], &["c"]);
+        player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
+        m.move_track_to_cortina((0, 1), 0).unwrap();
+        player.refresh(&m);
+        let current = player.view(&m, false).current.unwrap();
+        assert_eq!((current.at, current.cortina), (None, true));
+        player.fade(&m).unwrap();
     }
 
     #[test]

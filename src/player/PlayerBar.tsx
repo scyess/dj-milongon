@@ -71,7 +71,8 @@ function MainRow({
   const current = playback?.current ?? null;
   const next = playback?.next ?? null;
   const hasTracks = view?.tandas.some((t) => t.tracks.length > 0) ?? false;
-  const cortinaPlaying = state === "playing" && current?.at?.kind === "cortina";
+  // Rust says what it is now (dragged into a slot, a track is a cortina).
+  const cortinaPlaying = state === "playing" && current?.cortina === true;
   const fadeSeconds = (playback?.fadeMs ?? 0) / 1000;
 
   let nowPlaying;

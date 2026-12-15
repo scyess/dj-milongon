@@ -127,7 +127,7 @@ describe("MilongaPane", () => {
     it("shows an empty cortina slot as a placeholder between tandas", async () => {
       await renderPane(twoTandas);
       const slot = screen.getByRole("group", { name: "Cortina 1" });
-      expect(slot).toHaveTextContent("Empty: drop a file here");
+      expect(slot).toHaveTextContent("Empty: drop a file or a track here");
       expect(screen.queryByRole("group", { name: "Cortina 2" })).not.toBeInTheDocument();
     });
 

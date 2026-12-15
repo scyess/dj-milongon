@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { countOverrides, textOverride, titleOverride, yearOverride } from "./overrides";
+import {
+  countOverrides,
+  overriddenFields,
+  textOverride,
+  titleOverride,
+  yearOverride,
+} from "./overrides";
 
 describe("textOverride", () => {
   it("is none when the typed value matches the file's", () => {
@@ -46,5 +52,14 @@ describe("countOverrides", () => {
   it("counts set fields, including blanks", () => {
     expect(countOverrides({})).toBe(0);
     expect(countOverrides({ singer: "", year: 1946, title: null })).toBe(2);
+  });
+});
+
+describe("overriddenFields", () => {
+  it("names the fields changed in the milonga, in the panel's order", () => {
+    expect(overriddenFields({})).toEqual([]);
+    expect(overriddenFields({ genre: "Vals", title: "", year: null, orchestra: "Canaro" })).toEqual(
+      ["Title", "Orchestra", "Genre"],
+    );
   });
 });

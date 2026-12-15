@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { makeTanda, makeView } from "../test/milonga";
 import {
   collision,
+  isBelow,
+  cortinaDrop,
+  cortinaInsertion,
   finishMove,
   layoutOf,
   moveAcross,
@@ -23,7 +26,9 @@ describe("ids", () => {
     expect(parseId("tanda:0")).toEqual({ kind: "tanda", index: 0 });
     expect(parseId(NEW_TANDA_ID)).toEqual({ kind: "newTanda" });
     expect(parseId(null)).toBeNull();
-    expect(parseId("cortina:0")).toBeNull();
+    expect(parseId("cortina:0")).toEqual({ kind: "cortina", slot: 0 });
+    expect(parseId("slot:2")).toEqual({ kind: "slot", slot: 2 });
+    expect(parseId("lane:0")).toBeNull();
     expect(parseId("track:x:1")).toBeNull();
   });
 });
@@ -92,6 +97,37 @@ describe("trackDrop", () => {
   });
 });
 
+describe("between tandas and cortina slots", () => {
+  it("moves a track into a cortina slot, gone from its tanda meanwhile", () => {
+    // Even after crossing into another tanda while dragging.
+    const crossed = moveAcross(layoutOf(view), "track:0:1", "track:1:0");
+    expect(trackDrop(crossed, "track:0:1", "slot:1")).toEqual({
+      layout: [["track:0:0", "track:0:2"], ["track:1:0"], []],
+      edit: { kind: "moveTrackToCortina", from: { tanda: 0, index: 1 }, slot: 1 },
+    });
+  });
+
+  it("puts a cortina before or after the track it's over, or at the end of a tanda", () => {
+    const layout = layoutOf(view);
+    expect(cortinaInsertion(layout, "track:0:1", false)).toEqual({ tanda: 0, index: 1 });
+    expect(cortinaInsertion(layout, "track:0:1", true)).toEqual({ tanda: 0, index: 2 });
+    expect(cortinaInsertion(layout, "tracks:2", false)).toEqual({ tanda: 2, index: 0 });
+    expect(cortinaInsertion(layout, "tracks:0", true)).toEqual({ tanda: 0, index: 3 });
+    expect(cortinaInsertion(layout, "slot:0", true)).toBeNull();
+    expect(cortinaInsertion(layout, null, true)).toBeNull();
+  });
+
+  it("moves a cortina into a tanda where it's dropped, or nowhere", () => {
+    expect(cortinaDrop("cortina:1", { tanda: 0, index: 2 })).toEqual({
+      kind: "moveCortinaToTrack",
+      slot: 1,
+      to: { tanda: 0, index: 2 },
+    });
+    expect(cortinaDrop("cortina:1", null)).toBeNull();
+    expect(cortinaDrop("track:0:0", { tanda: 0, index: 2 })).toBeNull();
+  });
+});
+
 describe("tanda drags", () => {
   it("moves to the position of the tanda it's dropped on", () => {
     expect(tandaMoveEdit("tanda:0", "tanda:2")).toEqual({ kind: "moveTanda", from: 0, to: 2 });
@@ -119,6 +155,7 @@ describe("collision", () => {
     ["tanda:0", rect(0, 60)],
     ["tracks:0", rect(30, 30)],
     ["track:0:0", rect(30)],
+    ["slot:0", rect(70)],
     ["newTanda", rect(100, 100)],
   ]);
   const collide = (active: string, pointerY: number) =>
@@ -136,7 +173,27 @@ describe("collision", () => {
     expect(collide("track:0:0", 40)).not.toContain("newTanda");
   });
 
+  it("drops a track in a cortina slot only while the pointer is in it", () => {
+    expect(collide("track:0:0", 75)).toEqual(["slot:0"]);
+    expect(collide("track:0:0", 40)).not.toContain("slot:0");
+  });
+
+  it("drops a cortina only among tracks, while the pointer is in a tanda", () => {
+    expect(collide("cortina:0", 40)[0]).toMatch(/^track/);
+    // Its own slot (a slip of the mouse) or the new-tanda zone: nowhere.
+    expect(collide("cortina:0", 75)).toEqual([]);
+    expect(collide("cortina:0", 150)).toEqual([]);
+  });
+
   it("drops a tanda only among tandas", () => {
     expect(collide("tanda:0", 150)).toEqual(["tanda:0"]);
+  });
+});
+
+describe("isBelow", () => {
+  it("compares the middles, and is false without rectangles", () => {
+    expect(isBelow({ top: 15, height: 20 }, { top: 0, height: 20 })).toBe(true);
+    expect(isBelow({ top: -5, height: 20 }, { top: 0, height: 20 })).toBe(false);
+    expect(isBelow(null, { top: 0, height: 20 })).toBe(false);
   });
 });

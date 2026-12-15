@@ -14,7 +14,9 @@ import type { MilongaView } from "../ipc/bindings/MilongaView";
  * - `track:T:I` a track, by its position in the view when the drag started;
  * - `tracks:T`  the track area of tanda T (so you can drop into an empty tanda);
  * - `tanda:T`   a tanda, dragged by its handle;
- * - `newTanda`  the zone below the last tanda: a track dropped there starts a new tanda.
+ * - `newTanda`  the zone below the last tanda: a track dropped there starts a new tanda;
+ * - `cortina:S` the cortina in slot S, dragged into a tanda;
+ * - `slot:S`    cortina slot S, where a track can be dropped (replacing its cortina).
  *
  * During a track drag, a "layout" (the track ids of each tanda, in display
  * order) is updated as the track crosses into other tandas, so the UI can
@@ -26,12 +28,16 @@ export type DragId =
   | { kind: "track"; tanda: number; index: number }
   | { kind: "tracks"; tanda: number }
   | { kind: "tanda"; index: number }
-  | { kind: "newTanda" };
+  | { kind: "newTanda" }
+  | { kind: "cortina"; slot: number }
+  | { kind: "slot"; slot: number };
 
 export const trackId = (tanda: number, index: number) => `track:${tanda}:${index}`;
 export const tracksId = (tanda: number) => `tracks:${tanda}`;
 export const tandaId = (index: number) => `tanda:${index}`;
 export const NEW_TANDA_ID = "newTanda";
+export const cortinaId = (slot: number) => `cortina:${slot}`;
+export const slotId = (slot: number) => `slot:${slot}`;
 
 export function parseId(id: string | number | null): DragId | null {
   if (id === NEW_TANDA_ID) return { kind: "newTanda" };
@@ -42,21 +48,31 @@ export function parseId(id: string | number | null): DragId | null {
     return { kind, tanda: n, index: m };
   if (kind === "tracks" && Number.isInteger(n)) return { kind, tanda: n };
   if (kind === "tanda" && Number.isInteger(n)) return { kind, index: n };
+  if ((kind === "cortina" || kind === "slot") && Number.isInteger(n)) return { kind, slot: n };
   return null;
 }
 
 /**
  * Only consider drop zones of the kind being dragged: tandas land among
- * tandas; tracks among tracks and track areas, or in the new-tanda zone when
- * the pointer is in it (otherwise the nearest track would always win).
+ * tandas; tracks among tracks and track areas, or in a cortina slot or the
+ * new-tanda zone when the pointer is in it (otherwise the nearest track
+ * would always win); cortinas among tracks too, but only while the pointer
+ * is in a tanda: let go anywhere else (its own slot, say, after a slip of
+ * the mouse), a cortina stays where it is.
  */
 export const collision: CollisionDetection = (args) => {
   const dragging = parseId(args.active.id)?.kind;
   const only = (...kinds: string[]) =>
     args.droppableContainers.filter((c) => kinds.includes(parseId(c.id)?.kind ?? ""));
   if (dragging === "tanda") return closestCenter({ ...args, droppableContainers: only("tanda") });
-  const inNewTanda = pointerWithin({ ...args, droppableContainers: only("newTanda") });
-  if (inNewTanda.length > 0) return inNewTanda;
+  if (dragging === "track") {
+    const within = pointerWithin({ ...args, droppableContainers: only("slot", "newTanda") });
+    if (within.length > 0) return within;
+  }
+  if (dragging === "cortina") {
+    const inTanda = pointerWithin({ ...args, droppableContainers: only("tanda") });
+    if (inTanda.length === 0) return [];
+  }
   return closestCorners({ ...args, droppableContainers: only("track", "tracks") });
 };
 
@@ -134,7 +150,19 @@ export function trackDrop(
 ): { layout: Layout; edit: Edit | null } {
   const original = parseId(activeId);
   if (original?.kind !== "track") return { layout, edit: null };
-  if (parseId(overId)?.kind === "newTanda") {
+  const over = parseId(overId);
+  if (over?.kind === "slot") {
+    // It shows in the slot with Rust's view; until then it's just gone.
+    return {
+      layout: layout.map((ids) => ids.filter((id) => id !== activeId)),
+      edit: {
+        kind: "moveTrackToCortina",
+        from: { tanda: original.tanda, index: original.index },
+        slot: over.slot,
+      },
+    };
+  }
+  if (over?.kind === "newTanda") {
     // The new tanda appears with Rust's view; until then the track is just gone.
     return {
       layout: layout.map((ids) => ids.filter((id) => id !== activeId)),
@@ -152,7 +180,45 @@ export function trackDrop(
 export function tandaMoveEdit(activeId: string, overId: string | null): Edit | null {
   const from = parseId(activeId);
   const over = overId === null ? null : parseId(overId);
-  if (from?.kind !== "tanda" || over === null || over.kind === "newTanda") return null;
+  if (from?.kind !== "tanda" || over === null) return null;
+  if (over.kind !== "tanda" && over.kind !== "track" && over.kind !== "tracks") return null;
   const to = over.kind === "tanda" ? over.index : over.tanda;
   return from.index === to ? null : { kind: "moveTanda", from: from.index, to };
+}
+
+/** Where a cortina dragged into a tanda would land. */
+export type Insertion = { tanda: number; index: number };
+
+/**
+ * Where a cortina being dragged would land: before the track it's over, or
+ * after it when it's over the track's lower half (`below`); at the end of a
+ * tanda's track area. Null over anything else.
+ */
+export function cortinaInsertion(
+  layout: Layout,
+  overId: string | null,
+  below: boolean,
+): Insertion | null {
+  const over = parseId(overId);
+  if (over?.kind === "tracks") return { tanda: over.tanda, index: layout[over.tanda]?.length ?? 0 };
+  if (over?.kind !== "track" || overId === null) return null;
+  const index = layout[over.tanda]?.indexOf(overId) ?? -1;
+  if (index === -1) return null;
+  return { tanda: over.tanda, index: below ? index + 1 : index };
+}
+
+/** The edit for a cortina dropped at `insertion`, or null. */
+export function cortinaDrop(activeId: string, insertion: Insertion | null): Edit | null {
+  const from = parseId(activeId);
+  if (from?.kind !== "cortina" || insertion === null) return null;
+  return { kind: "moveCortinaToTrack", slot: from.slot, to: insertion };
+}
+
+/** Whether the dragged item's middle is below the middle of what it's over. */
+export function isBelow(
+  dragged: { top: number; height: number } | null | undefined,
+  over: { top: number; height: number } | null | undefined,
+): boolean {
+  if (!dragged || !over) return false;
+  return dragged.top + dragged.height / 2 > over.top + over.height / 2;
 }

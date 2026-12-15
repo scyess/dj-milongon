@@ -5,4 +5,10 @@ export type NowPlaying = {
 /**
  * Where it is in the milonga, or `None` if it's no longer there.
  */
-at: PlayPos | null, path: string, positionMs: number, durationMs: number | null, };
+at: PlayPos | null, 
+/**
+ * It's a cortina ("Fade cortina" applies): as it is now (dragged
+ * between a tanda and a slot, it changes), or as it started if it's no
+ * longer in the milonga.
+ */
+cortina: boolean, path: string, positionMs: number, durationMs: number | null, };

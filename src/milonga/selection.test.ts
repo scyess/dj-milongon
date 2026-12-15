@@ -28,6 +28,23 @@ describe("selectionAfter", () => {
     expect(selectionAfter(before, after, track(0, 0))).toEqual(track(0, 0));
   });
 
+  it("follows a track into a cortina slot, and a cortina into a tanda", () => {
+    // B dragged into the slot: the slot takes B's id.
+    const intoSlot = makeView({
+      tandas: [{ ...tandaOf(a), id: first.id }, second],
+      cortinas: [b],
+      cortinaIds: [b.id],
+    });
+    expect(selectionAfter(before, intoSlot, track(0, 1))).toEqual({ kind: "cortina", slot: 0 });
+    // The cortina dragged into the second tanda: its id goes with it.
+    const intoTanda = makeView({
+      tandas: [first, { ...tandaOf(cortina, c), id: second.id }],
+      cortinas: [null],
+      cortinaIds: [nextId()],
+    });
+    expect(selectionAfter(before, intoTanda, { kind: "cortina", slot: 0 })).toEqual(track(1, 0));
+  });
+
   it("follows a tanda, and a cortina slot, wherever Rust moved them", () => {
     const slot = before.cortinaIds[0];
     const after = makeView({

@@ -7,7 +7,7 @@ import type { TrackPos } from "../ipc/bindings/TrackPos";
 import * as ipc from "../ipc/milonga";
 import { usePlayerStore } from "../player/playerStore";
 import { describeDrop } from "./format";
-import { countOverrides } from "./overrides";
+import { countOverrides, overriddenFields } from "./overrides";
 import { selectionAfter, type Selection, type SideTab } from "./selection";
 import { fileName } from "../shared/path";
 
@@ -52,6 +52,11 @@ export type MilongaState = {
    * by the time its turn comes (it was made in the one before).
    */
   edit: (edit: Edit, generation?: number) => Promise<void>;
+  /**
+   * Moves a track into a cortina slot (replacing the cortina there). Its
+   * edits are left behind, as a cortina shows as tagged: a notice says which.
+   */
+  moveTrackToCortina: (from: TrackPos, slot: number) => Promise<void>;
   /** Removes the selected track or tanda (asking first for a tanda with tracks), or empties the selected cortina slot. */
   removeSelected: () => Promise<void>;
   /** "Write changes back to original file" for a track, after asking. */
@@ -266,6 +271,18 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     edit: (edit, generation) =>
       enqueue(async () => {
         if (generation === undefined || generation === get().generation) await applyEdit(edit);
+      }),
+
+    moveTrackToCortina: (from, slot) =>
+      enqueue(async () => {
+        const track = get().view?.tandas[from.tanda]?.tracks[from.index];
+        await applyEdit({ kind: "moveTrackToCortina", from, slot });
+        const left = track ? overriddenFields(track.overrides) : [];
+        if (track && left.length > 0) {
+          set({
+            notice: `“${track.tags.title}” is now cortina ${slot + 1}. Its changes to ${left.join(", ")} were left behind: a cortina shows as tagged.`,
+          });
+        }
       }),
 
     removeSelected: () =>

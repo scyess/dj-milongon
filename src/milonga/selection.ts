@@ -48,7 +48,9 @@ function find(view: MilongaView, kind: NonNullable<Selection>["kind"], id: ItemI
  * Keeps the selection on the same track, tanda or cortina slot when the
  * milonga changes from `before` to `after` (an edit, a drop): Rust names
  * each item with an id that follows it through edits, so the page needs no
- * rules of its own about where things go. Null if the item is gone.
+ * rules of its own about where things go. A track dragged into a cortina
+ * slot is found there, and a cortina dragged into a tanda among its tracks.
+ * Null if the item is gone.
  */
 export function selectionAfter(
   before: MilongaView | null,
@@ -56,7 +58,10 @@ export function selectionAfter(
   selection: Selection,
 ): Selection {
   const id = before && selectedId(before, selection);
-  return selection && id !== null ? find(after, selection.kind, id) : null;
+  if (!selection || id === null) return null;
+  const other = { track: "cortina", cortina: "track", tanda: null } as const;
+  const moved = other[selection.kind];
+  return find(after, selection.kind, id) ?? (moved && find(after, moved, id));
 }
 
 /** A tab of the side panel: the milonga's, a tanda's, or a track's or cortina's. */

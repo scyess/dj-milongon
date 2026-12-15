@@ -26,7 +26,7 @@ async function setup(handlers: Handlers = {}) {
 const openFromMenu = () => act(() => emit("open-settings"));
 const dialog = () => screen.getByRole("dialog", { name: "Settings" });
 const checkbox = () =>
-  screen.getByRole("checkbox", { name: "Double-click a track to start playing" });
+  screen.getByRole("checkbox", { name: "Double-click a track or cortina to start playing" });
 
 describe("the Settings window", () => {
   beforeEach(() => usePreferencesStore.setState(initialPreferencesState));

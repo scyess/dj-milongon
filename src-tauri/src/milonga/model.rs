@@ -24,6 +24,8 @@ pub enum EditError {
     NoSuchTrack { tanda: usize, index: usize },
     #[error("there is no cortina slot {}", .0 + 1)]
     NoSuchSlot(usize),
+    #[error("cortina slot {} is empty", .0 + 1)]
+    EmptySlot(usize),
 }
 
 /// A milonga: items in play order.
@@ -542,6 +544,11 @@ impl Milonga {
 
     /// Cortina slot `slot`'s own look for the display.
     pub fn cortina_look_mut(&mut self, slot: usize) -> Option<&mut OwnLook> {
+        self.slot_mut(slot).map(|slot| &mut slot.display)
+    }
+
+    /// Cortina slot `slot`.
+    fn slot_mut(&mut self, slot: usize) -> Option<&mut CortinaSlot> {
         self.items
             .iter_mut()
             .filter_map(|item| match item {
@@ -549,7 +556,6 @@ impl Milonga {
                 Item::Tanda(_) => None,
             })
             .nth(slot)
-            .map(|slot| &mut slot.display)
     }
 
     /// Drops the tandas' and slots' own looks that fail their checks (a
@@ -585,15 +591,7 @@ impl Milonga {
     /// Fills (`Some(path)`) or empties (`None`) the `slot`-th cortina slot.
     /// Returns `false` if there is no such slot.
     pub fn set_cortina(&mut self, slot: usize, path: Option<String>) -> bool {
-        let found = self
-            .items
-            .iter_mut()
-            .filter_map(|item| match item {
-                Item::Cortina(slot) => Some(slot),
-                Item::Tanda(_) => None,
-            })
-            .nth(slot);
-        match found {
+        match self.slot_mut(slot) {
             Some(existing) => {
                 existing.path = path;
                 true
@@ -677,6 +675,55 @@ impl Milonga {
     ) -> Result<(), EditError> {
         let track = self.remove_track(tanda, index)?;
         self.push_tanda(Tanda::new(vec![track]));
+        Ok(())
+    }
+
+    /// Moves a track into cortina slot `slot`, replacing the cortina there
+    /// (owner's rules, 2026-12-15). Its overrides are left behind (a cortina
+    /// shows as tagged; the page says which, from its view before). The
+    /// slot takes the track's id, so playback and the page's selection
+    /// follow it.
+    pub fn move_track_to_cortina(
+        &mut self,
+        (tanda, index): (usize, usize),
+        slot: usize,
+    ) -> Result<(), EditError> {
+        // Check both ends before changing anything.
+        self.track(tanda, index)?;
+        self.slot_mut(slot).ok_or(EditError::NoSuchSlot(slot))?;
+        let track = self.remove_track(tanda, index)?;
+        let target = self.slot_mut(slot).ok_or(EditError::NoSuchSlot(slot))?;
+        target.path = Some(track.path);
+        target.id = track.id;
+        Ok(())
+    }
+
+    /// Moves cortina slot `slot`'s cortina into a tanda, at `index` once
+    /// there (past the end: last). The slot is left empty, with a new id:
+    /// the cortina's goes with it, for playback and the selection.
+    pub fn move_cortina_to_track(
+        &mut self,
+        slot: usize,
+        (tanda, index): (usize, usize),
+    ) -> Result<(), EditError> {
+        self.tanda(tanda)?;
+        let source = self.slot_mut(slot).ok_or(EditError::NoSuchSlot(slot))?;
+        let path = source.path.take().ok_or(EditError::EmptySlot(slot))?;
+        let id = source.id;
+        source.id = ItemId::default();
+        let tracks = &mut self
+            .tanda_mut(tanda)
+            .ok_or(EditError::NoSuchTanda(tanda))?
+            .tracks;
+        let at = index.min(tracks.len());
+        tracks.insert(
+            at,
+            TrackRef {
+                path,
+                overrides: TrackOverrides::default(),
+                id,
+            },
+        );
         Ok(())
     }
 
@@ -845,6 +892,78 @@ mod tests {
         assert_eq!(milonga.cortinas().next().unwrap().id, id);
         assert!(milonga.set_cortina(0, None));
         assert_eq!(milonga.cortinas().next().unwrap().id, id);
+    }
+
+    #[test]
+    fn a_track_moves_into_a_cortina_slot_replacing_its_cortina_and_leaving_its_edits() {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(tanda(&["A", "A2"]));
+        milonga.push_tanda(tanda(&["B"]));
+        milonga.set_cortina(0, Some("c".into()));
+        let track = milonga.track(0, 1).unwrap().id;
+        milonga
+            .set_track_overrides(
+                0,
+                1,
+                TrackOverrides {
+                    title: Some("Mine".into()),
+                    ..TrackOverrides::default()
+                },
+            )
+            .unwrap();
+        milonga.move_track_to_cortina((0, 1), 0).unwrap();
+        assert_eq!(describe(&milonga), "A |A2| B");
+        // The slot takes the track's id: playback and the selection follow it.
+        assert_eq!(milonga.cortinas().next().unwrap().id, track);
+
+        // Nothing there: nothing changes.
+        // A refused move changes nothing, ids included (equality skips them).
+        let ids = |m: &Milonga| m.cortinas().map(|s| s.id).collect::<Vec<_>>();
+        let (before, before_ids) = (milonga.clone(), ids(&milonga));
+        assert_eq!(
+            milonga.move_track_to_cortina((0, 5), 0),
+            Err(EditError::NoSuchTrack { tanda: 0, index: 5 })
+        );
+        assert_eq!(
+            milonga.move_track_to_cortina((0, 0), 3),
+            Err(EditError::NoSuchSlot(3))
+        );
+        assert_eq!((&milonga, ids(&milonga)), (&before, before_ids));
+    }
+
+    #[test]
+    fn a_cortina_moves_into_a_tanda_leaving_its_slot_empty() {
+        let mut milonga = layout(&["A", "B"], &["c"]);
+        let cortina = milonga.cortinas().next().unwrap().id;
+        milonga.move_cortina_to_track(0, (1, 0)).unwrap();
+        assert_eq!(describe(&milonga), "A || c+B");
+        // The cortina's id goes with it; the slot gets a new one.
+        assert_eq!(milonga.track(1, 0).unwrap().id, cortina);
+        assert_ne!(milonga.cortinas().next().unwrap().id, cortina);
+        // Past the end: last.
+        milonga.move_track_to_cortina((1, 0), 0).unwrap();
+        milonga.move_cortina_to_track(0, (0, 9)).unwrap();
+        assert_eq!(describe(&milonga), "A+c || B");
+
+        // A refused move changes nothing, ids included (equality skips them).
+        let ids = |m: &Milonga| m.cortinas().map(|s| s.id).collect::<Vec<_>>();
+        let (before, before_ids) = (milonga.clone(), ids(&milonga));
+        assert_eq!(
+            milonga.move_cortina_to_track(0, (0, 0)),
+            Err(EditError::EmptySlot(0))
+        );
+        assert_eq!(
+            milonga.move_cortina_to_track(4, (0, 0)),
+            Err(EditError::NoSuchSlot(4))
+        );
+        assert_eq!((&milonga, ids(&milonga)), (&before, before_ids));
+        milonga.set_cortina(0, Some("c".into()));
+        let (before, before_ids) = (milonga.clone(), ids(&milonga));
+        assert_eq!(
+            milonga.move_cortina_to_track(0, (7, 0)),
+            Err(EditError::NoSuchTanda(7))
+        );
+        assert_eq!((&milonga, ids(&milonga)), (&before, before_ids));
     }
 
     #[test]

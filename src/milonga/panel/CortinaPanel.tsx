@@ -64,7 +64,7 @@ export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }
         </>
       ) : (
         <p className="panel-hint">
-          Empty: pick a cortina below, or drag a file from Finder onto this slot.
+          Empty: pick a cortina below, or drag a file from Finder or a track onto this slot.
         </p>
       )}
       <CortinaPicker slot={slot} current={cortina?.track.path ?? null} />

@@ -70,6 +70,18 @@ pub enum Edit {
     MoveTrackToNewTanda {
         from: TrackPos,
     },
+    /// Moves a track into a cortina slot, replacing the cortina there. Its
+    /// edits are left behind: a cortina shows as tagged.
+    MoveTrackToCortina {
+        from: TrackPos,
+        slot: u32,
+    },
+    /// Moves a slot's cortina into a tanda (`to.index`: its position there
+    /// once moved), leaving the slot empty.
+    MoveCortinaToTrack {
+        slot: u32,
+        to: TrackPos,
+    },
     /// Cortina slots stay where they are.
     MoveTanda {
         from: u32,
@@ -466,6 +478,12 @@ impl Session {
         match edit {
             Edit::MoveTrack { from, to } => milonga.move_track(from.get(), to.get())?,
             Edit::MoveTrackToNewTanda { from } => milonga.move_track_to_new_tanda(from.get())?,
+            Edit::MoveTrackToCortina { from, slot } => {
+                milonga.move_track_to_cortina(from.get(), slot as usize)?;
+            }
+            Edit::MoveCortinaToTrack { slot, to } => {
+                milonga.move_cortina_to_track(slot as usize, to.get())?;
+            }
             Edit::MoveTanda { from, to } => milonga.move_tanda(from as usize, to as usize)?,
             Edit::RemoveTrack { at } => {
                 let (tanda, index) = at.get();
@@ -1102,6 +1120,47 @@ mod tests {
         session.apply(Edit::RemoveTrack { at: pos(0, 0) }).unwrap();
         session.apply(Edit::RemoveTanda { index: 1 }).unwrap();
         assert_eq!(titles(&session.view()), [vec!["A"]]);
+    }
+
+    #[test]
+    fn a_track_moves_into_a_cortina_slot_and_a_cortina_into_a_tanda() {
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        for tanda in [vec!["A", "B"], vec!["C"]] {
+            let tracks = tanda.iter().map(|t| track(t, None)).collect();
+            session.add_tracks(tracks, DropTarget::NewTanda).unwrap();
+        }
+        session
+            .apply(Edit::MoveTrackToCortina {
+                from: pos(0, 1),
+                slot: 0,
+            })
+            .unwrap();
+        let view = session.view();
+        assert_eq!(titles(&view), [vec!["A"], vec!["C"]]);
+        assert_eq!(
+            view.cortinas[0].as_ref().map(|c| c.track.title.as_str()),
+            Some("B")
+        );
+        assert!(view.dirty);
+
+        session
+            .apply(Edit::MoveCortinaToTrack {
+                slot: 0,
+                to: pos(1, 0),
+            })
+            .unwrap();
+        let view = session.view();
+        assert_eq!(titles(&view), [vec!["A"], vec!["B", "C"]]);
+        assert!(view.cortinas[0].is_none());
+        // An empty slot has nothing to move.
+        assert!(
+            session
+                .apply(Edit::MoveCortinaToTrack {
+                    slot: 0,
+                    to: pos(0, 0)
+                })
+                .is_err()
+        );
     }
 
     #[test]

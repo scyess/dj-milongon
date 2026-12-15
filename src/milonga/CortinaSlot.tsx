@@ -1,10 +1,14 @@
+import type { PointerEventHandler } from "react";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
 import type { TrackView } from "../ipc/bindings/TrackView";
+import { cortinaId, parseId, slotId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { formatDuration } from "../shared/duration";
 import { useMilongaStore } from "./milongaStore";
 import { samePos } from "../player/nowPlaying";
 import { PreviewButton } from "../player/PreviewButton";
 import { usePlayerStore } from "../player/playerStore";
+import { usePreferencesStore } from "../settings/preferencesStore";
 
 type Props = {
   cortina: TrackView | null;
@@ -16,7 +20,8 @@ type Props = {
 /**
  * The slot between two tandas. Empty slots are placeholders; nothing fills
  * them automatically. Click it to see it in the side panel (play from it,
- * preview it).
+ * preview it). Its cortina can be dragged into a tanda, and a track dropped
+ * on it (replacing its cortina).
  */
 export function CortinaSlot({ cortina, slot, hovered }: Props) {
   const edit = useMilongaStore((s) => s.edit);
@@ -26,10 +31,26 @@ export function CortinaSlot({ cortina, slot, hovered }: Props) {
   );
   const playingAt = usePlayerStore((s) => s.playback?.current?.at);
   const playing = samePos(playingAt, { kind: "cortina", slot });
+  const doubleClickToPlay = usePreferencesStore((s) => s.preferences.doubleClickToPlay);
+  // Destructured: the objects hold ref callbacks (see TandaBlock).
+  const { setNodeRef: setDropRef, isOver, active } = useDroppable({ id: slotId(slot) });
+  const {
+    listeners,
+    setNodeRef: setDragRef,
+    isDragging,
+  } = useDraggable({ id: cortinaId(slot), disabled: !cortina });
+  // Dragged with the pointer only: the keyboard can't aim a cortina at a
+  // tanda's tracks (they're found by the pointer), and the slot's own keys
+  // must reach its buttons (Enter on ×). So no dnd-kit attributes either:
+  // the slot stays a plain group, not a tab stop.
+  // (dnd-kit types its listeners loosely, as `Function`.)
+  const onPointerDown = listeners?.onPointerDown as PointerEventHandler | undefined;
+  const trackOver = isOver && parseId(active?.id ?? null)?.kind === "track";
   const classes = [
     "cortina-slot",
     cortina ? "filled" : "empty",
-    hovered && "drop-hover",
+    (hovered || trackOver) && "drop-hover",
+    isDragging && "dragging-item",
     cortina?.missing && "track-missing",
     playing && "playing",
     selected && "selected",
@@ -37,10 +58,28 @@ export function CortinaSlot({ cortina, slot, hovered }: Props) {
 
   return (
     <div
+      ref={(node) => {
+        setDropRef(node);
+        setDragRef(node);
+      }}
+      onPointerDown={onPointerDown}
       role="group"
       aria-label={`Cortina ${slot + 1}`}
       aria-current={playing || undefined}
       onClick={() => select({ kind: "cortina", slot })}
+      // As for a track (the same setting): plays the milonga from this
+      // cortina, as its "Play from here" button does; not for a missing
+      // file, an empty slot, or a double-click on its buttons. The second
+      // press would otherwise select the word under the pointer.
+      onMouseDown={(event) => {
+        if (doubleClickToPlay && event.detail > 1) event.preventDefault();
+      }}
+      onDoubleClick={(event) => {
+        if (!doubleClickToPlay || !cortina || cortina.missing) return;
+        if (event.target instanceof Element && event.target.closest("button")) return;
+        select({ kind: "cortina", slot });
+        void usePlayerStore.getState().playFrom({ kind: "cortina", slot });
+      }}
       className={classes.filter(Boolean).join(" ")}
       title={cortina?.missing ? `File not found: ${cortina.track.path}` : cortina?.track.path}
       {...{ [DROP_TARGET_ATTRIBUTE]: encodeTarget({ kind: "cortina", slot }) }}
@@ -74,7 +113,7 @@ export function CortinaSlot({ cortina, slot, hovered }: Props) {
           </button>
         </>
       ) : (
-        <span className="cortina-placeholder">Empty: drop a file here</span>
+        <span className="cortina-placeholder">Empty: drop a file or a track here</span>
       )}
     </div>
   );

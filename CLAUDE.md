@@ -37,7 +37,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
   - **Years:** a range from the earliest to the latest track (`1939 – 1943`), or a single year if all the same.
   - **Genre:** Tango, Vals or Milonga (most common value).
   - **Style:** Traditional, Nuevo or Alternative. Set on the tanda (default Traditional, or None for no style at all); **not** read from tags, and tracks have no style.
-- **Cortina:** a short non-tango interlude between tandas. It is **not part of a tanda** and lives in the milonga's cortina slots.
+- **Cortina:** a short non-tango interlude between tandas. It is **not part of a tanda** and lives in the milonga's cortina slots. A track can be dragged into a slot (replacing its cortina; its overrides are left behind, with a notice), and a cortina into a tanda (leaving its slot empty).
   - Slots are **never auto-filled**. Empty slots appear as placeholders.
   - An optional cortina folder is set in app settings; a selected cortina slot's panel lists its audio files (and its subfolders') to preview and pick from.
   - A cortina plays its **full file** by default. The DJ can press **Fade cortina**, which fades it over the fade time and then plays **1 second of silence** before the next tanda.

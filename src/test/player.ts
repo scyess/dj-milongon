@@ -18,7 +18,13 @@ export function makePlayback(overrides: Partial<PlaybackView> = {}): PlaybackVie
 }
 
 export function nowPlaying(at: PlayPos, positionMs = 0): NowPlaying {
-  return { at, path: "/music/x.mp3", positionMs, durationMs: 180_000 };
+  return {
+    at,
+    cortina: at.kind === "cortina",
+    path: "/music/x.mp3",
+    positionMs,
+    durationMs: 180_000,
+  };
 }
 
 export const DEVICES: AudioDevicesView = {

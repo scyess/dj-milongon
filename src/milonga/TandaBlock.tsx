@@ -22,10 +22,12 @@ type Props = {
   lookup: (id: string) => TrackView | undefined;
   /** Files from Finder are being dragged over this tanda. */
   hovered: boolean;
+  /** Where a cortina being dragged here would land (a line shows it), or null. */
+  insertAt?: number | null;
 };
 
 /** One tanda: its derived header, then its tracks in play order. Both can be dragged. */
-export function TandaBlock({ tanda, index, trackIds, lookup, hovered }: Props) {
+export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt = null }: Props) {
   const selection = useMilongaStore((s) => s.selection);
   const select = useMilongaStore((s) => s.select);
   // Destructured: the object holds a ref callback, and reading fields off it
@@ -102,10 +104,30 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered }: Props) {
           </tr>
         </thead>
         <SortableContext items={trackIds} strategy={verticalListSortingStrategy}>
-          <tbody ref={setTracksRef} className={trackIds.length === 0 ? "empty" : undefined}>
+          <tbody
+            ref={setTracksRef}
+            className={
+              [
+                trackIds.length === 0 && "empty",
+                insertAt !== null && insertAt >= trackIds.length && "insert-end",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+          >
             {trackIds.map((id, position) => {
               const item = lookup(id);
-              return item && <TrackRow key={id} id={id} item={item} position={position + 1} />;
+              return (
+                item && (
+                  <TrackRow
+                    key={id}
+                    id={id}
+                    item={item}
+                    position={position + 1}
+                    insertBefore={insertAt === position}
+                  />
+                )
+              );
             })}
             {trackIds.length === 0 && (
               <tr className="empty-tanda">
@@ -119,7 +141,18 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered }: Props) {
   );
 }
 
-function TrackRow({ id, item, position }: { id: string; item: TrackView; position: number }) {
+function TrackRow({
+  id,
+  item,
+  position,
+  insertBefore,
+}: {
+  id: string;
+  item: TrackView;
+  position: number;
+  /** A cortina being dragged would land just above this track. */
+  insertBefore: boolean;
+}) {
   const selection = useMilongaStore((s) => s.selection);
   const select = useMilongaStore((s) => s.select);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -147,6 +180,7 @@ function TrackRow({ id, item, position }: { id: string; item: TrackView; positio
     selected && "selected",
     playing && "playing",
     isDragging && "dragging-item",
+    insertBefore && "insert-before",
   ];
 
   return (

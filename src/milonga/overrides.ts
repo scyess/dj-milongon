@@ -39,3 +39,18 @@ export function yearOverride(
 export function countOverrides(overrides: TrackOverrides | TandaOverrides): number {
   return Object.values(overrides).filter((v) => v !== null && v !== undefined).length;
 }
+
+const TRACK_FIELDS: [keyof TrackOverrides, string][] = [
+  ["title", "Title"],
+  ["orchestra", "Orchestra"],
+  ["singer", "Singer"],
+  ["year", "Year"],
+  ["genre", "Genre"],
+];
+
+/** The names of a track's overridden fields, in the side panel's order. */
+export function overriddenFields(overrides: TrackOverrides): string[] {
+  return TRACK_FIELDS.filter(
+    ([key]) => overrides[key] !== null && overrides[key] !== undefined,
+  ).map(([, label]) => label);
+}

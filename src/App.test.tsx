@@ -158,7 +158,7 @@ describe("App", () => {
     await act(() => emit("open-settings"));
     // Clicking the dialog's text keeps the focus in it, but the keys must
     // leave the selection alone wherever the focus is.
-    await user.click(screen.getByText(/Plays the milonga from that track/));
+    await user.click(screen.getByText(/Plays the milonga from there/));
     await user.keyboard("{Backspace}{Delete}");
     (document.activeElement as HTMLElement).blur();
     await user.keyboard("{Backspace}{Meta>}n{/Meta}{Meta>}o{/Meta}");

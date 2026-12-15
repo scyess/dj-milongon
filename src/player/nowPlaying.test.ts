@@ -9,7 +9,7 @@ const view = makeView({
 });
 
 function item(at: NowPlaying["at"], path = "/music/x.mp3"): NowPlaying {
-  return { at, path, positionMs: 0, durationMs: null };
+  return { at, cortina: at?.kind === "cortina", path, positionMs: 0, durationMs: null };
 }
 
 describe("describeItem", () => {

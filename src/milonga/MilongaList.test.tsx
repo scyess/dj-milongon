@@ -1,8 +1,9 @@
 import type { ComponentProps } from "react";
 import type { DragEndEvent } from "@dnd-kit/core";
 import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { makeTanda, makeView } from "../test/milonga";
+import { makeTanda, makeTrackView, makeView } from "../test/milonga";
 import { MilongaList } from "./MilongaList";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
@@ -34,8 +35,15 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
 const drag = (active: string, over: string | null = null) =>
   ({ active: { id: active }, over: over ? { id: over } : null }) as unknown as DragEndEvent;
 
+/** A drag with layout: the dragged item's and the target's rectangles. */
+const dragAt = (active: string, over: string, draggedTop: number, overTop: number) =>
+  ({
+    active: { id: active, rect: { current: { translated: { top: draggedTop, height: 20 } } } },
+    over: { id: over, rect: { top: overTop, height: 20 } },
+  }) as unknown as DragEndEvent;
+
 async function fire(
-  handler: "onDragStart" | "onDragOver" | "onDragEnd" | "onDragCancel",
+  handler: "onDragStart" | "onDragOver" | "onDragMove" | "onDragEnd" | "onDragCancel",
   event?: DragEndEvent,
 ) {
   await act(async () => {
@@ -53,10 +61,12 @@ const titlesIn = (tanda: number) =>
 
 describe("MilongaList drag and drop", () => {
   const edit = vi.fn(async () => {});
+  const moveTrackToCortina = vi.fn(async () => {});
 
   beforeEach(() => {
     edit.mockClear();
-    useMilongaStore.setState({ ...initialMilongaState, view, edit });
+    moveTrackToCortina.mockClear();
+    useMilongaStore.setState({ ...initialMilongaState, view, edit, moveTrackToCortina });
     render(<MilongaList view={view} hover={null} />);
   });
 
@@ -129,6 +139,52 @@ describe("MilongaList drag and drop", () => {
       from: { tanda: 0, index: 0 },
     });
     expect(zone.className).not.toContain("armed");
+  });
+
+  it("moves a track into a cortina slot, gone from its tanda meanwhile", async () => {
+    await fire("onDragStart", drag("track:0:1"));
+    await fire("onDragEnd", drag("track:0:1", "slot:0"));
+    expect(moveTrackToCortina).toHaveBeenCalledWith({ tanda: 0, index: 1 }, 0);
+    expect(edit).not.toHaveBeenCalled();
+  });
+
+  it("shows where a cortina would land in a tanda, and moves it there", async () => {
+    await fire("onDragStart", drag("cortina:0"));
+    // Over the upper half of tanda 1's second track: before it.
+    await fire("onDragMove", dragAt("cortina:0", "track:0:1", 95, 100));
+    const rows = () =>
+      within(screen.getByRole("table", { name: "Tanda 1 tracks" })).getAllByRole("row");
+    expect(rows()[2]).toHaveClass("insert-before");
+    // Over the lower half of tanda 2's only track: after it, at the end.
+    await fire("onDragMove", dragAt("cortina:0", "track:1:0", 115, 100));
+    expect(rows()[2]).not.toHaveClass("insert-before");
+    const tanda2 = screen.getByRole("table", { name: "Tanda 2 tracks" });
+    expect(tanda2.querySelector("tbody")).toHaveClass("insert-end");
+
+    await fire("onDragEnd", dragAt("cortina:0", "track:1:0", 115, 100));
+    expect(edit).toHaveBeenCalledWith({
+      kind: "moveCortinaToTrack",
+      slot: 0,
+      to: { tanda: 1, index: 1 },
+    });
+    expect(tanda2.querySelector("tbody")).not.toHaveClass("insert-end");
+  });
+
+  it("keeps the slot a plain group whose buttons answer the keyboard", async () => {
+    const withCortina = makeView({
+      tandas: [makeTanda(["Recuerdo"]), makeTanda(["Gallo ciego"])],
+      cortinas: [makeTrackView({ title: "Fly me to the moon" })],
+    });
+    useMilongaStore.setState({ view: withCortina });
+    const { unmount } = render(<MilongaList view={withCortina} hover={null} />);
+    const slots = screen.getAllByRole("group", { name: "Cortina 1" });
+    const slot = slots[slots.length - 1];
+    expect(slot).not.toHaveAttribute("tabindex");
+    expect(slot).not.toHaveAttribute("aria-roledescription");
+    within(slot).getByRole("button", { name: "Remove cortina 1" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(edit).toHaveBeenCalledWith({ kind: "clearCortina", slot: 0 });
+    unmount();
   });
 
   it("puts the preview back when the drag is cancelled", async () => {

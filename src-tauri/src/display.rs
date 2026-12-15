@@ -542,6 +542,7 @@ mod tests {
             fade_ms: 3000,
             current: playing.then(|| NowPlaying {
                 at,
+                cortina: false,
                 path: String::new(),
                 position_ms: 0,
                 duration_ms: None,

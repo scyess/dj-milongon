@@ -66,11 +66,11 @@ export function SettingsDialog({
           checked={preferences.doubleClickToPlay}
           onChange={(e) => void change({ doubleClickToPlay: e.target.checked })}
         />
-        Double-click a track to start playing
+        Double-click a track or cortina to start playing
       </label>
       <p className="setting-hint">
-        Plays the milonga from that track, like its “Play from here” button, even while another
-        track plays.
+        Plays the milonga from there, like its “Play from here” button, even while something else
+        plays.
       </p>
       <div className="panel-field">
         <label htmlFor="field-appearance">Appearance</label>

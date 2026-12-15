@@ -66,6 +66,19 @@ pub fn play_order(milonga: &Milonga) -> Vec<Entry> {
     order
 }
 
+/// `entry` as it is in `order` now (an item dragged between a tanda and a
+/// cortina slot keeps its id but changes kind and place), or as it was if
+/// it's no longer there. Its file stays the one it started with.
+pub fn as_it_is_now(order: &[Entry], entry: &Entry) -> Entry {
+    match order.iter().find(|e| e.id == entry.id) {
+        Some(now) => Entry {
+            at: now.at,
+            ..entry.clone()
+        },
+        None => entry.clone(),
+    }
+}
+
 /// The playing (or last played) item, and what came after it in the play
 /// order when last seen. If it's removed from the milonga, playback
 /// continues with the first of those still there: after a removed track,
@@ -225,6 +238,26 @@ mod tests {
         let order = play_order(&m);
         assert_eq!(paths(&order), ["a2", "a1", "cortina", "b1"]);
         assert_eq!(order[cursor.next_index(&order)].path, "cortina");
+    }
+
+    #[test]
+    fn playback_follows_a_track_moved_into_a_cortina_slot_and_back() {
+        let mut m = milonga(&[&["a1", "a2"], &["b1", "b2"]], &[""]);
+        let mut cursor = Cursor::new(&play_order(&m), 0).unwrap(); // a1 is playing
+        // a1 becomes the cortina: what follows it is the next tanda.
+        m.move_track_to_cortina((0, 0), 0).unwrap();
+        let order = play_order(&m);
+        assert_eq!(paths(&order), ["a2", "a1", "b1", "b2"]);
+        assert_eq!(
+            order[cursor.locate(&order).unwrap()].at,
+            PlayPos::Cortina { slot: 0 }
+        );
+        assert_eq!(order[cursor.next_index(&order)].path, "b1");
+        // And back, into the second tanda's middle.
+        m.move_cortina_to_track(0, (1, 1)).unwrap();
+        let order = play_order(&m);
+        assert_eq!(paths(&order), ["a2", "b1", "a1", "b2"]);
+        assert_eq!(order[cursor.next_index(&order)].path, "b2");
     }
 
     #[test]

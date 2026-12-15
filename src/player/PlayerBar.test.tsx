@@ -109,6 +109,23 @@ describe("the player bar", () => {
     expect(press(2)).toBe(true);
   });
 
+  it("plays from a cortina when it's double-clicked, not from its buttons", async () => {
+    const { user, calls } = await setup({
+      playback_play_from: ({ at }) => playing({ current: nowPlaying(at as PlayPos) }),
+      preview_play: () => null,
+    });
+    const cortina = screen.getByRole("group", { name: "Cortina 1" });
+    await user.dblClick(within(cortina).getByText(/Fly me to the moon/));
+    expect(sent(calls, "playback_play_from")).toEqual([{ at: { kind: "cortina", slot: 0 } }]);
+    expect(panel().getByRole("heading", { name: "Cortina 1" })).toBeInTheDocument();
+    await user.dblClick(within(cortina).getByRole("button", { name: "Preview cortina 1" }));
+    expect(sent(calls, "playback_play_from")).toHaveLength(1);
+
+    await act(() => usePreferencesStore.getState().change({ doubleClickToPlay: false }));
+    await user.dblClick(within(cortina).getByText(/Fly me to the moon/));
+    expect(sent(calls, "playback_play_from")).toHaveLength(1);
+  });
+
   it("doesn't play from a double-click when it's turned off, on a missing track, or on 🎧", async () => {
     const withMissing = makeView({
       tandas: [

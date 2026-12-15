@@ -56,6 +56,33 @@ describe("the milonga store", () => {
     });
   });
 
+  it("says which edits a track moved into a cortina slot left behind", async () => {
+    const tanda = makeTanda(["Recuerdo", "Bahía Blanca"]);
+    tanda.tracks[1] = {
+      ...tanda.tracks[1],
+      overrides: { orchestra: "Di Sarli", genre: "Vals" },
+    };
+    const calls = fakeBackend({
+      milonga_edit: () => makeView({ tandas: [makeTanda(["Recuerdo"])] }),
+    });
+    useMilongaStore.setState({ view: makeView({ tandas: [tanda, makeTanda(["Uno"])] }) });
+    await useMilongaStore.getState().moveTrackToCortina({ tanda: 0, index: 1 }, 0);
+    expect(calls.map((c) => c.args.edit)).toEqual([
+      { kind: "moveTrackToCortina", from: { tanda: 0, index: 1 }, slot: 0 },
+    ]);
+    expect(useMilongaStore.getState().notice).toBe(
+      "“Bahía Blanca” is now cortina 1. Its changes to Orchestra, Genre were left behind: a cortina shows as tagged.",
+    );
+
+    // No edits: nothing to say.
+    useMilongaStore.setState({
+      view: makeView({ tandas: [makeTanda(["A", "B"]), makeTanda(["C"])] }),
+      notice: null,
+    });
+    await useMilongaStore.getState().moveTrackToCortina({ tanda: 0, index: 1 }, 0);
+    expect(useMilongaStore.getState().notice).toBeNull();
+  });
+
   it("opens the selection's own tab on every selection, and keeps the DJ's through edits", async () => {
     const tanda = makeTanda(["A"]);
     fakeBackend({ milonga_edit: () => makeView({ tandas: [tanda] }) });
