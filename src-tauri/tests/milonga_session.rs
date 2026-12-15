@@ -191,6 +191,66 @@ mod write_to_file {
     }
 
     #[test]
+    fn writing_one_copy_of_a_file_leaves_the_other_copys_edits() {
+        // Vibe Check INV-03 question 3: the same file twice, with different
+        // edits; one is written back. Edits belong to each copy in the
+        // milonga, so the other keeps its own; both read the file's new tags.
+        let music = music();
+        let (mut session, path) = session_with(
+            &music,
+            TrackOverrides {
+                singer: Some("Roberto Chanel".into()),
+                ..TrackOverrides::default()
+            },
+        );
+        drop_on(
+            &mut session,
+            std::slice::from_ref(&path),
+            DropTarget::NewTanda,
+        );
+        let second = TrackPos { tanda: 1, index: 0 };
+        session
+            .apply(Edit::SetTrackOverrides {
+                at: second,
+                overrides: TrackOverrides {
+                    singer: Some("Jorge Maciel".into()),
+                    ..TrackOverrides::default()
+                },
+            })
+            .unwrap();
+
+        session.write_tags(FIRST, &TagMapping::default()).unwrap();
+
+        let view = session.view();
+        let (first, other) = (&view.tandas[0].tracks[0], &view.tandas[1].tracks[0]);
+        assert_eq!(
+            first.tags.singer.as_deref(),
+            Some("Roberto Chanel"),
+            "written"
+        );
+        assert_eq!(
+            first.overrides,
+            TrackOverrides::default(),
+            "nothing left to write"
+        );
+        assert_eq!(
+            other.tags.singer.as_deref(),
+            Some("Roberto Chanel"),
+            "the file's new tag"
+        );
+        assert_eq!(
+            other.track.singer.as_deref(),
+            Some("Jorge Maciel"),
+            "its own edit shown"
+        );
+        assert_eq!(other.overrides.singer.as_deref(), Some("Jorge Maciel"));
+        assert!(
+            view.dirty,
+            "the other copy's edit is still the milonga's to save"
+        );
+    }
+
+    #[test]
     fn writes_the_overrides_to_the_file_and_clears_them() {
         let music = music();
         let (mut session, path) = session_with(
