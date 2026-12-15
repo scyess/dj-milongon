@@ -97,6 +97,7 @@ pub fn app<R: Runtime>(
                     .record("copying the settings from the earlier folder", err);
             }
             state.use_settings(settings::settings_path(&folders.config))?;
+            commands::settings::apply_saved_appearance(app.handle());
             commands::run_event_loops(app.handle(), events);
             more_setup(app.handle())?;
             Ok(())

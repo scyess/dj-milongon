@@ -207,9 +207,25 @@ impl AppState {
     }
 }
 
+/// The system theme for the DJ's appearance (`None`: the system's own).
+pub(super) fn window_theme(appearance: Appearance) -> Option<tauri::Theme> {
+    match appearance {
+        Appearance::System => None,
+        Appearance::Light => Some(tauri::Theme::Light),
+        Appearance::Dark => Some(tauri::Theme::Dark),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_appearance_sets_the_systems_theme_or_leaves_it_to_the_system() {
+        assert_eq!(window_theme(Appearance::System), None);
+        assert_eq!(window_theme(Appearance::Light), Some(tauri::Theme::Light));
+        assert_eq!(window_theme(Appearance::Dark), Some(tauri::Theme::Dark));
+    }
     use crate::milonga::model::{Tanda, TrackRef};
     use crate::playback::player::PlayState;
     use crate::playback::testing::{FakeDevices, FakeLoader, FakeSilence};

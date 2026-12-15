@@ -43,7 +43,7 @@ use crate::session::{
     DropResult, DropTarget, Edit, MilongaView, Session, SessionError, TrackPos, milonga_name,
     read_files,
 };
-use crate::settings::{Preferences, Settings, SettingsStore, Volumes};
+use crate::settings::{Appearance, Preferences, Settings, SettingsStore, Volumes};
 use crate::tracks::tags::{FoundTag, TagError, TagMapping, list_tags};
 use crate::tracks::{CortinaFolder, read_cortina_folder, read_dropped};
 

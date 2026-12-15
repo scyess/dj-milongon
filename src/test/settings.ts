@@ -22,7 +22,12 @@ export const DEFAULT_TAG_MAPPING: TagMapping = {
  * folder picked, or null for Cancel. Every file has the tags in `tags`.
  */
 export function settingsHandlers(
-  preferences: Preferences = { doubleClickToPlay: true, defaultFadeMs: 3000, cortinaFolder: null },
+  preferences: Preferences = {
+    doubleClickToPlay: true,
+    defaultFadeMs: 3000,
+    cortinaFolder: null,
+    appearance: "system",
+  },
   choose: () => string | null = () => null,
   tags: FoundTag[] = [],
 ) {

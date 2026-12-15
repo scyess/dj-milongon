@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import type { Appearance } from "../ipc/bindings/Appearance";
 import type { TagMapping } from "../ipc/bindings/TagMapping";
 import type { TrackView } from "../ipc/bindings/TrackView";
 import { getProblemLog, onOpenSettings } from "../ipc/settings";
@@ -10,6 +11,17 @@ import { useTagMappingStore } from "./tagMappingStore";
 import { TagMappingEditor } from "./TagMappingEditor";
 import { TrackTags } from "./TrackTags";
 import { fileName } from "../shared/path";
+
+/** The appearances, in the order offered (a type error if Rust's change). */
+const APPEARANCES: Record<Appearance, string> = {
+  system: "System default",
+  light: "Light",
+  dark: "Dark",
+};
+
+function isAppearance(value: string): value is Appearance {
+  return value in APPEARANCES;
+}
 
 /**
  * The Settings window, opened from the app's menu (Settings…, ⌘,). The DJ's
@@ -59,6 +71,26 @@ export function SettingsDialog({
       <p className="setting-hint">
         Plays the milonga from that track, like its “Play from here” button, even while another
         track plays.
+      </p>
+      <div className="panel-field">
+        <label htmlFor="field-appearance">Appearance</label>
+        <select
+          id="field-appearance"
+          value={preferences.appearance}
+          onChange={(e) => {
+            const appearance = e.target.value;
+            if (isAppearance(appearance)) void change({ appearance });
+          }}
+        >
+          {Object.entries(APPEARANCES).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="setting-hint under-field">
+        System default follows your computer’s light or dark setting.
       </p>
       <SecondsField
         key={`fade:${preferences.defaultFadeMs}`}

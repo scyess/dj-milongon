@@ -46,9 +46,28 @@ describe("the Settings window", () => {
     await user.click(checkbox());
     expect(checkbox()).not.toBeChecked();
     expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
-      { preferences: { doubleClickToPlay: false, defaultFadeMs: 3000, cortinaFolder: null } },
+      {
+        preferences: {
+          doubleClickToPlay: false,
+          defaultFadeMs: 3000,
+          cortinaFolder: null,
+          appearance: "system",
+        },
+      },
     ]);
     expect(usePreferencesStore.getState().preferences.doubleClickToPlay).toBe(false);
+  });
+
+  it("chooses the appearance, System default to start with", async () => {
+    const { user, calls } = await setup();
+    await openFromMenu();
+    const appearance = screen.getByLabelText("Appearance");
+    expect(appearance).toHaveValue("system");
+    await user.selectOptions(appearance, "Dark");
+    expect(appearance).toHaveValue("dark");
+    expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
+      { preferences: expect.objectContaining({ appearance: "dark" }) },
+    ]);
   });
 
   it("makes everything behind it inert while it's open", async () => {
@@ -89,7 +108,14 @@ describe("the Settings window", () => {
   });
 
   it("shows the preference as Rust last kept it", async () => {
-    await setup({ ...settingsHandlers({ doubleClickToPlay: false, defaultFadeMs: 4500 }) });
+    await setup({
+      ...settingsHandlers({
+        doubleClickToPlay: false,
+        defaultFadeMs: 4500,
+        cortinaFolder: null,
+        appearance: "system",
+      }),
+    });
     await openFromMenu();
     expect(checkbox()).not.toBeChecked();
     expect(screen.getByLabelText("Default cortina fade (seconds)")).toHaveValue(4.5);
@@ -103,7 +129,14 @@ describe("the Settings window", () => {
     await user.clear(fade());
     await user.type(fade(), "4.5{Enter}");
     expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
-      { preferences: { doubleClickToPlay: true, defaultFadeMs: 4500, cortinaFolder: null } },
+      {
+        preferences: {
+          doubleClickToPlay: true,
+          defaultFadeMs: 4500,
+          cortinaFolder: null,
+          appearance: "system",
+        },
+      },
     ]);
     await waitFor(() => expect(fade()).toHaveValue(4.5));
 
@@ -113,7 +146,12 @@ describe("the Settings window", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const saved = calls.filter((c) => c.cmd === "preferences_set");
     expect(saved[saved.length - 1].args).toEqual({
-      preferences: { doubleClickToPlay: true, defaultFadeMs: 6000, cortinaFolder: null },
+      preferences: {
+        doubleClickToPlay: true,
+        defaultFadeMs: 6000,
+        cortinaFolder: null,
+        appearance: "system",
+      },
     });
     await openFromMenu();
 

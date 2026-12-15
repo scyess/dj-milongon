@@ -13,6 +13,7 @@ import { AboutDialog } from "./about/AboutDialog";
 import { usePlayerStore } from "./player/playerStore";
 import { ProblemBanner } from "./shared/ProblemBanner";
 import { SettingsDialog } from "./settings/SettingsDialog";
+import { useAppearance } from "./settings/useAppearance";
 import "./shared/fields.css";
 import "./App.css";
 
@@ -58,6 +59,7 @@ function App() {
   const behind = usePlayerStore((s) => s.playback?.behind ?? false);
   const selection = useMilongaStore((s) => s.selection);
   const generation = useMilongaStore((s) => s.generation);
+  useAppearance();
 
   useEffect(() => {
     getAppVersion()

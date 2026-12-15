@@ -15,10 +15,14 @@
   font-size: 13px;
   color: var(--text);
   background: var(--bg);
+  /* The browser's own parts (scrollbars, form controls) match. */
+  color-scheme: light;
 }
 
+/* Dark: the system's setting, unless the DJ chose Light or Dark in Settings
+   (`data-theme` on <html>, set by useAppearance). The same colors twice. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #18181b;
     --pane-bg: #232326;
     --text: #ececee;
@@ -31,7 +35,24 @@
     --warning-border: #b45309;
     --row-alt: #29292d;
     --row-hover: #2e3448;
+    color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #18181b;
+  --pane-bg: #232326;
+  --text: #ececee;
+  --muted: #9a9aa2;
+  --border: #3a3a40;
+  --accent: #60a5fa;
+  --error: #f87171;
+  --warning-bg: #422006;
+  --warning-text: #fde68a;
+  --warning-border: #b45309;
+  --row-alt: #29292d;
+  --row-hover: #2e3448;
+  color-scheme: dark;
 }
 
 * {

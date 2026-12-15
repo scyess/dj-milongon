@@ -32,16 +32,50 @@ pub async fn preferences_set<R: Runtime>(
     preferences: Preferences,
 ) -> Result<Preferences, CommandError> {
     let preferences = preferences.tidy();
+    let handle = app.clone();
     // The default fade time only decides a new milonga's (or one opened
     // from a file without its own): the open milonga keeps its own.
-    blocking(app, move |state| {
+    let kept = blocking(app, move |state| {
         let mut settings = state.settings()?;
         state.remember(&mut settings, "saving the settings", |s| {
             s.preferences = preferences
         });
         Ok(settings.get().preferences.clone())
     })
-    .await
+    .await?;
+    // Once the settings are free again: on Windows, the window answers
+    // from the main thread, which mustn't be waited on with a lock held.
+    apply_appearance(&handle, kept.appearance);
+    Ok(kept)
+}
+
+/// At startup: the appearance the DJ chose last time.
+pub fn apply_saved_appearance<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<AppState>();
+    let appearance = match state.settings() {
+        Ok(settings) => settings.get().preferences.appearance,
+        Err(err) => {
+            state
+                .problems()
+                .record("setting the window's appearance", err);
+            return;
+        }
+    };
+    apply_appearance(app, appearance);
+}
+
+/// Gives the system's parts of the app the DJ's appearance: on macOS the
+/// whole app (title bars, menus, dialogs), on Windows the main window's
+/// title bar and menu. The page sets its own colors from the same choice.
+/// Best effort: the page still changes.
+pub fn apply_appearance<R: Runtime>(app: &AppHandle<R>, appearance: Appearance) {
+    if let Some(main) = app.get_webview_window(MAIN_WINDOW)
+        && let Err(err) = main.set_theme(state::window_theme(appearance))
+    {
+        app.state::<AppState>()
+            .problems()
+            .record("setting the window's appearance", err);
+    }
 }
 
 /// Which tags each track field is read from (the Settings window).

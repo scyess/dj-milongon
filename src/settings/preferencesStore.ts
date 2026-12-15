@@ -8,6 +8,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   doubleClickToPlay: true,
   defaultFadeMs: 3000,
   cortinaFolder: null,
+  appearance: "system",
 };
 
 /**

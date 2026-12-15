@@ -35,6 +35,26 @@ pub struct Preferences {
     /// files in it (and its subfolders) to pick from. `None`: not set.
     #[ts(optional = nullable)]
     pub cortina_folder: Option<String>,
+    /// Light or dark: the system's (the default), or always one of them.
+    /// A value this version doesn't know (a later version's, a hand edit)
+    /// is the default, without losing the other preferences.
+    #[serde(deserialize_with = "or_default")]
+    pub appearance: Appearance,
+}
+
+/// The app's appearance (the Settings window's choice): the main window's
+/// colors, and the system's parts of the app (title bars, menus, dialogs:
+/// app-wide on macOS, the main window's on Windows). The display window's
+/// page keeps the milonga's look.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Appearance {
+    /// Follows the system's setting, as it changes.
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 /// Written by hand: a derived `Default` would make every `bool` false.
@@ -44,6 +64,7 @@ impl Default for Preferences {
             double_click_to_play: true,
             default_fade_ms: DEFAULT_FADE_MS,
             cortina_folder: None,
+            appearance: Appearance::System,
         }
     }
 }
@@ -294,6 +315,7 @@ mod tests {
                 double_click_to_play: false,
                 default_fade_ms: 5000,
                 cortina_folder: Some("/Music/Cortinas".into()),
+                appearance: Appearance::Light,
             },
             volumes: Volumes {
                 main: 80,
@@ -438,6 +460,32 @@ mod tests {
         assert_eq!(settings.volumes.main, 40);
         assert_eq!(settings.preferences, Preferences::default());
         assert_eq!(settings.tag_mapping, TagMapping::default());
+    }
+
+    #[test]
+    fn the_appearance_follows_the_system_by_default_and_round_trips() {
+        assert_eq!(Preferences::default().appearance, Appearance::System);
+        // A file from before the choice existed.
+        let older: Preferences = serde_json::from_str(r#"{"defaultFadeMs": 3000}"#).unwrap();
+        assert_eq!(older.appearance, Appearance::System);
+        let dark = Preferences {
+            appearance: Appearance::Dark,
+            ..Preferences::default()
+        };
+        let text = serde_json::to_string(&dark).unwrap();
+        assert!(text.contains(r#""appearance":"dark""#), "{text}");
+        assert_eq!(serde_json::from_str::<Preferences>(&text).unwrap(), dark);
+    }
+
+    #[test]
+    fn an_unknown_appearance_is_the_default_and_the_rest_is_kept() {
+        let later: Preferences = serde_json::from_str(
+            r#"{"appearance": "sepia", "defaultFadeMs": 5000, "doubleClickToPlay": false}"#,
+        )
+        .unwrap();
+        assert_eq!(later.appearance, Appearance::System);
+        assert_eq!(later.default_fade_ms, 5000);
+        assert!(!later.double_click_to_play);
     }
 
     #[test]

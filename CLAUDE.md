@@ -93,7 +93,7 @@ src/
   milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; panel/: one file per tab's view
                         and their parts, with the fields and editing hook they share) player/
-  settings/             the Settings window (Settings… in the app menu; in the File menu on Windows) and the preferences and tag mapping stores
+  settings/             the Settings window (Settings… in the app menu; in the File menu on Windows) and the preferences and tag mapping stores; useAppearance applies the light or dark choice to the main window's page
   display/              the display window's page (display.html → main.tsx), and the main window's Display section
                         (opening the window, and the look; App passes it to the side panel)
 ```
