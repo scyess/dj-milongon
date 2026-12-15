@@ -105,6 +105,27 @@ npm run build-installer -- --publish    # and put it on the version's download p
 
 It builds only committed code, since the installer is labelled with that commit's version (`-- --force` builds anyway, to test), with the packages `package-lock.json` says (else: `npm ci`). On a Mac it checks the app inside is signed. The `installers/` folder isn't committed. `--publish` adds only this system's installer to the page; the other is added by its own `--publish` or the workflow. On Windows, write `node scripts/build-installer.mjs --publish` (PowerShell's npm can drop the `--`, and the option with it).
 
+## Keeping dependencies up to date
+
+Two free checks watch the app's dependencies (the Rust crates in `src-tauri/Cargo.lock` and the npm packages in `package-lock.json`):
+
+- **Dependabot alerts** (repository **Settings** → **Advanced Security**: "Dependency graph" and "Dependabot alerts" on) email you when a security advisory is published for a version the app uses. Leave "Dependabot security updates" off: its automatic pull requests wouldn't carry the version bump every commit needs.
+- The **Dependencies** workflow (`.github/workflows/dependencies.yml`) runs on the 1st of each month, and from the **Actions** tab (**Dependencies** → **Run workflow**). It **fails**, and GitHub emails you, when a dependency has a known vulnerability (Rust or npm, of any severity), or a Rust crate has a memory-safety bug ("unsound") or a version withdrawn by its author ("yanked"). Either way, its run's **summary page** lists the newer versions available, and the crates marked "unmaintained" (some come with Tauri; listed only). GitHub pauses the monthly run after 60 days without activity in the repository: the Actions tab offers to enable it again.
+
+To act on it (deliberately, in a normal commit):
+
+```sh
+cargo update --manifest-path src-tauri/Cargo.toml -p <crate>    # one Rust crate, within Cargo.toml's versions
+                                                                # (two versions of it in Cargo.lock: -p <crate>@<version>)
+cargo update --manifest-path src-tauri/Cargo.toml               # or all of them
+npm update <package>                                            # one npm package, within package.json's versions
+npm audit fix                                                   # a vulnerable package the app doesn't name itself
+npm run third-party-licenses                                    # the licenses list must follow (a test checks)
+npm run check                                                   # then commit, with a version bump
+```
+
+A newer major version (listed by the workflow but outside what `Cargo.toml` or `package.json` allow) means changing the version there first, and reading that package's release notes. `cargo update` stays within what the pinned Rust can build.
+
 ## Troubleshooting
 
 - **`npm run tauri dev` opens nothing, or brings the installed DJ Milongón forward**: only one copy of the app runs at a time, and the development build counts as the same app. Quit the installed one first.

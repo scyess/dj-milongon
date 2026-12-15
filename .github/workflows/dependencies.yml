@@ -1,0 +1,126 @@
+# Looks at the app's dependencies once a month (Vibe Check EXT-02): known
+# security problems, which fail the run (GitHub then emails whoever last
+# changed the schedule below), and newer versions, listed on the run's
+# summary page for the owner to update deliberately, in a normal commit.
+# Nothing here changes the code. See the README's "Keeping dependencies up
+# to date".
+#
+# Runs on the 1st of each month, and by hand (Actions tab → Dependencies →
+# Run workflow). The repo is public, so it costs nothing. GitHub pauses a
+# schedule after 60 days without activity in the repository: re-enable it
+# there. Dependabot alerts (Settings → Advanced Security) also report new
+# advisories as they're published, between runs.
+
+name: Dependencies
+
+on:
+  schedule:
+    # 09:23 UTC on the 1st of each month (not on the hour, when GitHub
+    # delays, and sometimes drops, scheduled runs).
+    - cron: "23 9 1 * *"
+  workflow_dispatch:
+
+# Only read the code: this workflow publishes nothing.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Advisories and newer versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          # Nothing here pushes, so the packages npm installs don't get the token.
+          persist-credentials: false
+
+      # The pinned Rust (rust-toolchain.toml), then cargo-audit built with it
+      # (a few minutes, once a month), pinned like the other tools. First, so
+      # a failure further on can't hide behind "no such command: audit".
+      - name: Install the pinned Rust
+        run: rustup toolchain install
+
+      - name: Install cargo-audit 0.23.0
+        run: cargo install cargo-audit --version 0.23.0 --locked
+
+      - name: Install Node.js (the version in .nvmrc)
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      # `npm outdated` compares against what's installed. No install scripts:
+      # nothing here needs them (and no npm cache shared with Checks).
+      - name: Install the JavaScript packages
+        if: ${{ !cancelled() }}
+        run: npm ci --ignore-scripts
+
+      # Lists only: `--dry-run` leaves Cargo.lock as it is. Rust lists what
+      # Cargo.toml's versions allow (and, as "Unchanged", newer ones they
+      # don't); npm lists what package.json allows ("Wanted") and the newest.
+      - name: Newer versions
+        if: ${{ !cancelled() }}
+        run: |
+          # A failure shows as such, not as "nothing newer".
+          rust=$(cargo update --manifest-path src-tauri/Cargo.toml --dry-run --verbose 2>&1) \
+            || { echo "$rust"; exit 1; }
+          # npm outdated exits 1 when anything is outdated, so its errors
+          # show in its output instead.
+          javascript=$(npm outdated 2>&1) || true
+          {
+            echo "## Newer versions"
+            echo
+            echo "### Rust"
+            echo '```'
+            echo "$rust" | grep -E '^ +(Updating|Adding|Removing|Unchanged) [^ ]+ v[0-9]' \
+              || echo "Nothing newer."
+            echo '```'
+            echo
+            echo "### JavaScript"
+            echo '```'
+            echo "${javascript:-Nothing newer.}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Fails on a vulnerability, an unsound crate (a memory-safety bug) or a
+      # yanked version. "Unmaintained" crates are listed, not failed on: some
+      # come with Tauri, which the app can't replace on its own.
+      - name: Rust security advisories
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          report="$RUNNER_TEMP/cargo-audit.txt"
+          cargo audit --file src-tauri/Cargo.lock --deny unsound --deny yanked > "$report" 2>&1
+          status=$?
+          cat "$report"
+          {
+            echo "## Rust security advisories"
+            echo
+            echo '```'
+            cat "$report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      # Fails on any known vulnerability in the JavaScript packages, of any
+      # severity, the build tools' too (Vite and Tauri's command line make
+      # the app): the safe default, at the cost of an email for a minor one.
+      - name: JavaScript security advisories
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          report="$RUNNER_TEMP/npm-audit.txt"
+          npm audit > "$report" 2>&1
+          status=$?
+          cat "$report"
+          {
+            echo "## JavaScript security advisories"
+            echo
+            echo '```'
+            cat "$report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
