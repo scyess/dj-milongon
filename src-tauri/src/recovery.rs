@@ -179,6 +179,7 @@ impl RecoveryError {
             RecoveryError::File(FileError::Io { source, .. }) | RecoveryError::Io(source) => {
                 source.kind().to_string()
             }
+            RecoveryError::File(FileError::TooLarge) => "too large".into(),
             RecoveryError::File(_) => "could not be read".into(),
         }
     }

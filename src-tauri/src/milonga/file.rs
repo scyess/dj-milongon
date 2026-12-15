@@ -51,7 +51,7 @@
 //! the list above, and converting the old version in [`from_text`].
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -83,7 +83,16 @@ pub enum FileError {
     NewerSchema { found: u32 },
     #[error("the milonga file is damaged: {0}")]
     Invalid(String),
+    #[error("this file is too large to be a milonga (over {} MB)", MAX_FILE_BYTES / (1024 * 1024))]
+    TooLarge,
 }
+
+/// The largest milonga file read: far beyond any real one (a 67-track
+/// milonga is under 8 KB), with room for more metadata in later formats
+/// (the owner's limit, 2026-12-14). A larger file is refused before it's
+/// read: the YAML reader's own limits apply only once the text is in memory
+/// (Vibe Check INV-04, `tests/hostile_milonga.rs`).
+pub const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Just enough of the file to see which version it is.
 #[derive(Deserialize)]
@@ -177,10 +186,28 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
 }
 
 pub fn load(path: &Path) -> Result<Milonga, FileError> {
-    let text = fs::read_to_string(path).map_err(|source| FileError::Io {
+    let io_error = |source| FileError::Io {
         path: path.to_owned(),
         source,
-    })?;
+    };
+    let file = fs::File::open(path).map_err(io_error)?;
+    let size = file.metadata().map_err(io_error)?.len();
+    if size > MAX_FILE_BYTES {
+        return Err(FileError::TooLarge);
+    }
+    // Reads no further than just past the limit, should the file have grown
+    // since (or be a device that reports no size): memory stays bounded.
+    // As bytes first, so a character cut at the limit can't pass for a
+    // damaged file; sized up front, so the buffer isn't grown by doubling.
+    let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(FileError::TooLarge);
+    }
+    let text = String::from_utf8(bytes)
+        .map_err(|err| io_error(io::Error::new(io::ErrorKind::InvalidData, err)))?;
     from_text(&text)
 }
 
@@ -240,7 +267,11 @@ pub fn save_keeping_previous(
     path: &Path,
     milonga: &Milonga,
 ) -> Result<Option<io::Error>, FileError> {
-    let unchanged = fs::read_to_string(path).is_ok_and(|old| old == to_text_or_empty(milonga));
+    // The file is read only if it's the same size (a large file chosen by
+    // Save As isn't read at all).
+    let new = to_text_or_empty(milonga);
+    let unchanged = fs::metadata(path).is_ok_and(|old| old.len() == new.len() as u64)
+        && fs::read_to_string(path).is_ok_and(|old| old == new);
     let staged = if unchanged {
         Ok(None)
     } else {
