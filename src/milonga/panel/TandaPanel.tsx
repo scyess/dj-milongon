@@ -4,6 +4,7 @@ import { usePlayerStore } from "../../player/playerStore";
 import { useMilongaStore } from "../milongaStore";
 import { textOverride } from "../overrides";
 import { StyleField, TextField } from "./fields";
+import { OwnDisplay } from "./OwnDisplay";
 import { useOverrideEditor } from "./useOverrideEditor";
 
 type TandaKey = "orchestra" | "singer" | "years" | "genre";
@@ -70,6 +71,7 @@ export function TandaPanel({ view, index }: { view: MilongaView; index: number }
           Remove tanda
         </button>
       </div>
+      <OwnDisplay owner={{ kind: "tanda", index }} own={tanda.display} item={tanda.id} />
     </>
   );
 }

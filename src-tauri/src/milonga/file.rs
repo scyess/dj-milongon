@@ -46,6 +46,9 @@
 //! - 8: `fadeMs` renamed `cortinaFadeMs`, and always written (every milonga
 //!   has its own fade time). Older files' `fadeMs` is read as `cortinaFadeMs`
 //!   (a serde alias); a file with neither gets the app's default on opening.
+//! - 9: optional `display` on a tanda and on a cortina slot (its own look,
+//!   and whether to use it: see `OwnLook`). Older files have none: the
+//!   milonga's look everywhere.
 //!
 //! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
 //! the list above, and converting the old version in [`from_text`].
@@ -60,7 +63,7 @@ use thiserror::Error;
 use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -167,21 +170,24 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let mut milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Versions 2 to 7 are subsets of 8 (a missing `trackGap` means none,
-        // a missing `display` the default look, a missing `imageFade` no
-        // fade, a missing `title` the file's name; `fadeMs` is read as
-        // `cortinaFadeMs`), apart from version 2's track `style` overrides,
-        // which serde skips as unknown fields.
-        2..=8 => parse::<File<Milonga>>(text)?.milonga,
+        // Versions 2 to 8 are subsets of 9 (a missing `trackGap` means none,
+        // a missing `display` the default look, or for a tanda or slot the
+        // milonga's, a missing `imageFade` no fade, a missing `title` the
+        // file's name; `fadeMs` is read as `cortinaFadeMs`), apart from
+        // version 2's track `style` overrides, which serde skips as unknown
+        // fields.
+        2..=9 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
     milonga.check().map_err(FileError::Invalid)?;
     // A look that fails its checks (a hand-edited file) is dropped for the
-    // default, rather than refusing the whole milonga.
+    // default (a tanda's or slot's: for the milonga's), rather than refusing
+    // the whole milonga.
     if milonga.display().check().is_err() {
         milonga.set_display(DisplayLook::default());
     }
+    milonga.drop_invalid_looks();
     Ok(milonga)
 }
 
@@ -333,7 +339,9 @@ pub fn with_extension(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::milonga::model::{TandaOverrides, TrackGap, TrackOverrides, TrackRef, YearOverride};
+    use crate::milonga::model::{
+        OwnLook, TandaOverrides, TrackGap, TrackOverrides, TrackRef, YearOverride,
+    };
 
     fn sample() -> Milonga {
         let mut milonga = Milonga::default();
@@ -373,7 +381,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 8\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 9\n"),
             "{text}"
         );
 
@@ -645,6 +653,73 @@ items:
         );
         assert!(text.contains("imageFade: 40"), "{text}");
         assert_eq!(from_text(&text).unwrap(), milonga);
+    }
+
+    #[test]
+    fn a_tandas_and_a_slots_own_looks_round_trip_and_are_left_out_when_unused() {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new("/Music/a.mp3")]));
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new("/Music/b.mp3")]));
+        let plain = to_text(&milonga).unwrap();
+        assert!(!plain.contains("display"), "{plain}");
+
+        let look = DisplayLook {
+            font: "Cinzel".into(),
+            ..DisplayLook::default()
+        };
+        // A tanda using its own look; a slot that has one but uses the
+        // milonga's (kept all the same).
+        let own = milonga.tanda_look_mut(1).unwrap();
+        own.use_milonga = false;
+        own.look = Some(look.clone());
+        milonga.cortina_look_mut(0).unwrap().look = Some(look);
+        let text = to_text(&milonga).unwrap();
+        assert!(text.contains("useMilonga: false"), "{text}");
+        assert_eq!(text.matches("font: Cinzel").count(), 2, "{text}");
+        assert!(text.starts_with(&format!(
+            "# DJ Milongón milonga\nschemaVersion: {SCHEMA_VERSION}"
+        )));
+        assert_eq!(from_text(&text).unwrap(), milonga);
+    }
+
+    #[test]
+    fn version_8_files_load_with_the_milongas_look_everywhere() {
+        let v8 = "schemaVersion: 8
+cortinaFadeMs: 3000
+items:
+- type: tanda
+  tracks:
+  - path: /a.mp3
+- type: cortina
+- type: tanda
+  tracks:
+  - path: /b.mp3
+";
+        let milonga = from_text(v8).unwrap();
+        assert_eq!(milonga.tanda(0).unwrap().display, OwnLook::default());
+        assert_eq!(
+            milonga.cortinas().next().unwrap().display,
+            OwnLook::default()
+        );
+    }
+
+    #[test]
+    fn an_invalid_own_look_in_a_file_is_dropped_for_the_milongas() {
+        let text = "schemaVersion: 9
+cortinaFadeMs: 3000
+items:
+- type: tanda
+  tracks:
+  - path: /a.mp3
+  display:
+    useMilonga: false
+    look:
+      textColor: not a color
+";
+        let milonga = from_text(text).unwrap();
+        let own = &milonga.tanda(0).unwrap().display;
+        assert!(!own.use_milonga, "the choice stays");
+        assert_eq!(own.look, None, "the look goes");
     }
 
     #[test]

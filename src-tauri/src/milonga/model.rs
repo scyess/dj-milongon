@@ -141,6 +141,73 @@ pub enum Item {
     Cortina(CortinaSlot),
 }
 
+/// A tanda's or cortina slot's own look for the display window, used
+/// instead of the milonga's while it plays, if the DJ chooses (owner's
+/// rules, 2026-12-15). Its look is kept while the milonga's is used, to use
+/// again later.
+///
+/// In the file: `display: {useMilonga: false, look: {…}}`; none means the
+/// milonga's look, with no look of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OwnLook {
+    /// Use the milonga's look ("Use Milonga Display", on by default).
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub use_milonga: bool,
+    /// Its own look, once it has one (kept while unused).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub look: Option<DisplayLook>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(value: &bool) -> bool {
+    *value
+}
+
+impl Default for OwnLook {
+    fn default() -> Self {
+        Self {
+            use_milonga: true,
+            look: None,
+        }
+    }
+}
+
+impl OwnLook {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The look the display uses for it: its own, or the milonga's.
+    pub fn effective<'a>(&'a self, milonga: &'a DisplayLook) -> &'a DisplayLook {
+        match &self.look {
+            Some(own) if !self.use_milonga => own,
+            _ => milonga,
+        }
+    }
+
+    /// Uses its own look (`true`) or the milonga's. Its own starts as a copy
+    /// of the milonga's (`milonga`), the first time; after that it's kept.
+    pub fn use_own(&mut self, own: bool, milonga: &DisplayLook) {
+        self.use_milonga = !own;
+        if own && self.look.is_none() {
+            self.look = Some(milonga.clone());
+        }
+    }
+
+    /// Drops its own look if it fails its checks (a hand-edited file).
+    fn drop_invalid(&mut self) {
+        if self.look.as_ref().is_some_and(|look| look.check().is_err()) {
+            self.look = None;
+        }
+    }
+}
+
 /// A place for a cortina. Empty (`path: None`) until the DJ fills it:
 /// cortinas are never filled automatically.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -149,6 +216,9 @@ pub struct CortinaSlot {
     /// Absolute path to the audio file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The display's look while this slot's cortina plays.
+    #[serde(default, skip_serializing_if = "OwnLook::is_default")]
+    pub display: OwnLook,
     #[serde(skip)]
     pub id: ItemId,
 }
@@ -159,8 +229,12 @@ pub struct CortinaSlot {
 // (`Session::apply`: not marked unsaved).
 impl PartialEq for CortinaSlot {
     fn eq(&self, other: &Self) -> bool {
-        let Self { path, id: _ } = self;
-        *path == other.path
+        let Self {
+            path,
+            display,
+            id: _,
+        } = self;
+        *path == other.path && *display == other.display
     }
 }
 
@@ -171,6 +245,9 @@ pub struct Tanda {
     pub tracks: Vec<TrackRef>,
     #[serde(default, skip_serializing_if = "TandaOverrides::is_empty")]
     pub overrides: TandaOverrides,
+    /// The display's look while this tanda plays.
+    #[serde(default, skip_serializing_if = "OwnLook::is_default")]
+    pub display: OwnLook,
     #[serde(skip)]
     pub id: ItemId,
 }
@@ -180,9 +257,10 @@ impl PartialEq for Tanda {
         let Self {
             tracks,
             overrides,
+            display,
             id: _,
         } = self;
-        *tracks == other.tracks && *overrides == other.overrides
+        *tracks == other.tracks && *overrides == other.overrides && *display == other.display
     }
 }
 
@@ -445,6 +523,44 @@ impl Milonga {
 
     pub fn set_display(&mut self, look: DisplayLook) {
         self.display = look;
+    }
+
+    /// Every look in the milonga: its own, then the tandas' and cortina
+    /// slots' (kept, used or not).
+    pub fn looks(&self) -> impl Iterator<Item = &DisplayLook> {
+        let own = self.items.iter().filter_map(|item| match item {
+            Item::Tanda(tanda) => tanda.display.look.as_ref(),
+            Item::Cortina(slot) => slot.display.look.as_ref(),
+        });
+        std::iter::once(&self.display).chain(own)
+    }
+
+    /// The `index`-th tanda's own look for the display.
+    pub fn tanda_look_mut(&mut self, index: usize) -> Option<&mut OwnLook> {
+        self.tanda_mut(index).map(|tanda| &mut tanda.display)
+    }
+
+    /// Cortina slot `slot`'s own look for the display.
+    pub fn cortina_look_mut(&mut self, slot: usize) -> Option<&mut OwnLook> {
+        self.items
+            .iter_mut()
+            .filter_map(|item| match item {
+                Item::Cortina(slot) => Some(slot),
+                Item::Tanda(_) => None,
+            })
+            .nth(slot)
+            .map(|slot| &mut slot.display)
+    }
+
+    /// Drops the tandas' and slots' own looks that fail their checks (a
+    /// hand-edited file): they use the milonga's.
+    pub fn drop_invalid_looks(&mut self) {
+        for item in &mut self.items {
+            match item {
+                Item::Tanda(tanda) => tanda.display.drop_invalid(),
+                Item::Cortina(slot) => slot.display.drop_invalid(),
+            }
+        }
     }
 
     /// Appends a tanda, with an empty cortina slot before it if it isn't the first.
@@ -755,6 +871,80 @@ mod tests {
                 "{cortinas:?}: the earlier one"
             );
         }
+    }
+
+    fn colored(color: &str) -> DisplayLook {
+        DisplayLook {
+            background_color: color.into(),
+            ..DisplayLook::default()
+        }
+    }
+
+    #[test]
+    fn a_tanda_or_slot_uses_the_milongas_look_until_given_its_own() {
+        let mut milonga = layout(&["A", "B"], &["c"]);
+        milonga.set_display(colored("#111111"));
+        let tanda = milonga.tanda(0).unwrap();
+        assert_eq!(tanda.display, OwnLook::default());
+        assert!(tanda.display.use_milonga);
+        assert_eq!(
+            tanda.display.effective(milonga.display()),
+            milonga.display()
+        );
+
+        // Its own, the first time: a copy of the milonga's, to change from.
+        let milonga_look = milonga.display().clone();
+        let own = milonga.tanda_look_mut(0).unwrap();
+        own.use_own(true, &milonga_look);
+        assert_eq!(own.look.as_ref(), Some(&milonga_look));
+        own.look = Some(colored("#222222"));
+        let own = milonga.tanda(0).unwrap().display.clone();
+        assert_eq!(own.effective(milonga.display()), &colored("#222222"));
+
+        // Back to the milonga's: its own is kept, just not used; and used
+        // again as it was.
+        let own = milonga.tanda_look_mut(0).unwrap();
+        own.use_own(false, &milonga_look);
+        assert_eq!(own.look, Some(colored("#222222")));
+        assert_eq!(own.effective(&milonga_look), &milonga_look);
+        own.use_own(true, &milonga_look);
+        assert_eq!(own.effective(&milonga_look), &colored("#222222"));
+
+        // A cortina slot alike.
+        let slot = milonga.cortina_look_mut(0).unwrap();
+        slot.use_own(true, &milonga_look);
+        assert_eq!(slot.look.as_ref(), Some(&milonga_look));
+        assert!(milonga.cortina_look_mut(1).is_none(), "one slot only");
+        assert_eq!(
+            milonga.looks().count(),
+            3,
+            "the milonga's, the tanda's, the slot's"
+        );
+    }
+
+    #[test]
+    fn an_own_look_is_part_of_the_milonga() {
+        // Changing it is a change (to save): equality compares it.
+        let before = layout(&["A", "B"], &["c"]);
+        let mut milonga = before.clone();
+        milonga.tanda_look_mut(0).unwrap().use_milonga = false;
+        assert_ne!(milonga, before);
+        let mut milonga = before.clone();
+        milonga.cortina_look_mut(0).unwrap().look = Some(colored("#222222"));
+        assert_ne!(milonga, before);
+    }
+
+    #[test]
+    fn an_invalid_own_look_is_dropped() {
+        let mut milonga = layout(&["A", "B"], &["c"]);
+        milonga.tanda_look_mut(0).unwrap().look = Some(colored("not a color"));
+        milonga.cortina_look_mut(0).unwrap().look = Some(colored("#222222"));
+        milonga.drop_invalid_looks();
+        assert_eq!(milonga.tanda(0).unwrap().display.look, None);
+        assert_eq!(
+            milonga.cortinas().next().unwrap().display.look,
+            Some(colored("#222222"))
+        );
     }
 
     #[test]

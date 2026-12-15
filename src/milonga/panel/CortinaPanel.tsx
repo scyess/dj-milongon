@@ -4,6 +4,7 @@ import { usePlayerStore } from "../../player/playerStore";
 import { formatDuration } from "../../shared/duration";
 import { useMilongaStore } from "../milongaStore";
 import { CortinaPicker } from "./CortinaPicker";
+import { OwnDisplay } from "./OwnDisplay";
 import { fileName } from "../../shared/path";
 
 /** A cortina slot: what's in it (read-only), and playing or previewing it. */
@@ -67,6 +68,11 @@ export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }
         </p>
       )}
       <CortinaPicker slot={slot} current={cortina?.track.path ?? null} />
+      <OwnDisplay
+        owner={{ kind: "cortina", slot }}
+        own={view.cortinaLooks[slot]}
+        item={view.cortinaIds[slot]}
+      />
     </>
   );
 }

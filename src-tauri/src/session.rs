@@ -19,7 +19,7 @@ use crate::metadata::derive::{
 use crate::milonga::file::{self, FileError};
 use crate::milonga::look::{DisplayLook, LookError};
 use crate::milonga::model::{
-    EditError, ItemId, Milonga, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
+    EditError, ItemId, Milonga, OwnLook, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
 };
 use crate::recovery::Snapshot;
 use crate::tracks::Track;
@@ -105,6 +105,31 @@ pub enum Edit {
     SetDisplayLook {
         look: DisplayLook,
     },
+    /// A tanda's own look for the display (used while it plays, when it
+    /// doesn't use the milonga's).
+    SetTandaLook {
+        index: u32,
+        look: DisplayLook,
+    },
+    /// Whether a tanda uses the milonga's look ("Use Milonga Display"). Its
+    /// own is kept either way; the first time it's used, it starts as a copy
+    /// of the milonga's.
+    #[serde(rename_all = "camelCase")]
+    SetTandaUsesMilongaLook {
+        index: u32,
+        use_milonga: bool,
+    },
+    /// A cortina slot's own look for the display, as a tanda's.
+    SetCortinaLook {
+        slot: u32,
+        look: DisplayLook,
+    },
+    /// Whether a cortina slot uses the milonga's look, as a tanda's.
+    #[serde(rename_all = "camelCase")]
+    SetCortinaUsesMilongaLook {
+        slot: u32,
+        use_milonga: bool,
+    },
     /// Renames the milonga (the file keeps its name). Blank or `None` names
     /// it after its file again.
     SetTitle {
@@ -133,6 +158,8 @@ pub struct MilongaView {
     pub tandas: Vec<TandaView>,
     /// Each cortina slot's id, in slot order (`cortinas` holds what's in them).
     pub cortina_ids: Vec<ItemId>,
+    /// Each cortina slot's own look for the display, in slot order.
+    pub cortina_looks: Vec<OwnLook>,
     /// `cortinas[i]` sits between `tandas[i]` and `tandas[i + 1]`.
     pub cortinas: Vec<Option<TrackView>>,
     /// How long the tandas take, without the cortinas.
@@ -151,6 +178,8 @@ pub struct TandaView {
     /// The header as derived from the tracks, before the tanda's overrides.
     pub derived: TandaInfo,
     pub overrides: TandaOverrides,
+    /// Its own look for the display, and whether it's used.
+    pub display: OwnLook,
     pub tracks: Vec<TrackView>,
     /// How long the tanda takes, with the gap after each of its tracks.
     pub time: RunningTime,
@@ -461,17 +490,38 @@ impl Session {
             Edit::SetTrackGap { gap } => milonga.set_track_gap(gap),
             Edit::SetTitle { title } => milonga.set_title(title.as_deref()),
             Edit::SetDisplayLook { look } => {
-                let look = look.checked()?;
-                // A newly chosen image must be there. One that's missing
-                // already (a milonga from another machine) doesn't block
-                // changing the rest.
-                if let Some(path) = &look.image
-                    && look.image != milonga.display().image
-                    && !Path::new(path).is_file()
-                {
-                    return Err(LookError::ImageNotFound(path.clone()).into());
-                }
+                let look = checked_look(look, Some(milonga.display()))?;
                 milonga.set_display(look);
+            }
+            Edit::SetTandaLook { index, look } => {
+                let index = index as usize;
+                let own = milonga
+                    .tanda_look_mut(index)
+                    .ok_or(EditError::NoSuchTanda(index))?;
+                own.look = Some(checked_look(look, own.look.as_ref())?);
+            }
+            Edit::SetCortinaLook { slot, look } => {
+                let slot = slot as usize;
+                let own = milonga
+                    .cortina_look_mut(slot)
+                    .ok_or(EditError::NoSuchSlot(slot))?;
+                own.look = Some(checked_look(look, own.look.as_ref())?);
+            }
+            Edit::SetTandaUsesMilongaLook { index, use_milonga } => {
+                let index = index as usize;
+                let milonga_look = milonga.display().clone();
+                milonga
+                    .tanda_look_mut(index)
+                    .ok_or(EditError::NoSuchTanda(index))?
+                    .use_own(!use_milonga, &milonga_look);
+            }
+            Edit::SetCortinaUsesMilongaLook { slot, use_milonga } => {
+                let slot = slot as usize;
+                let milonga_look = milonga.display().clone();
+                milonga
+                    .cortina_look_mut(slot)
+                    .ok_or(EditError::NoSuchSlot(slot))?
+                    .use_own(!use_milonga, &milonga_look);
             }
         }
         if self.milonga != before {
@@ -559,6 +609,7 @@ impl Session {
                     info: apply_tanda_overrides(derived.clone(), &tanda.overrides),
                     derived,
                     overrides: tanda.overrides.clone(),
+                    display: tanda.display.clone(),
                     time: tanda_time(
                         tracks.iter().map(|t| TrackTime {
                             ms: t.track.duration_ms,
@@ -591,6 +642,11 @@ impl Session {
             time: milonga_time(tandas.iter().map(|t| t.time)),
             tandas,
             cortina_ids: self.milonga.cortinas().map(|slot| slot.id).collect(),
+            cortina_looks: self
+                .milonga
+                .cortinas()
+                .map(|slot| slot.display.clone())
+                .collect(),
             cortinas,
         }
     }
@@ -614,6 +670,23 @@ impl Session {
             missing: true,
         })
     }
+}
+
+/// A look for the display, checked; a newly chosen image must be there (one
+/// that's missing already, `before`'s, from another machine say, doesn't
+/// block changing the rest).
+fn checked_look(
+    look: DisplayLook,
+    before: Option<&DisplayLook>,
+) -> Result<DisplayLook, SessionError> {
+    let look = look.checked()?;
+    if let Some(path) = &look.image
+        && Some(&look.image) != before.map(|before| &before.image)
+        && !Path::new(path).is_file()
+    {
+        return Err(LookError::ImageNotFound(path.clone()).into());
+    }
+    Ok(look)
 }
 
 /// The tag writes that would make the file match the overrides.
@@ -708,7 +781,7 @@ fn placeholder_track(path: &Path) -> Track {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::milonga::model::{DEFAULT_FADE_MS, YearOverride};
+    use crate::milonga::model::{DEFAULT_FADE_MS, OwnLook, YearOverride};
     use crate::tracks::tags::TagField;
     use std::fs;
 
@@ -800,6 +873,126 @@ mod tests {
         let filled = view.cortinas[0].as_ref().map(|cortina| cortina.id);
         assert_eq!(filled, Some(view.cortina_ids[0]));
         assert_eq!(view.cortina_ids, before.cortina_ids, "the same slot");
+    }
+
+    #[test]
+    fn a_tanda_or_slot_gets_its_own_display_look() {
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        for tanda in [["A"], ["B"]] {
+            let tracks = tanda.iter().map(|t| track(t, None)).collect();
+            session.add_tracks(tracks, DropTarget::NewTanda).unwrap();
+        }
+        let milonga_look = DisplayLook {
+            font: "Cinzel".into(),
+            ..DisplayLook::default()
+        };
+        session
+            .apply(Edit::SetDisplayLook {
+                look: milonga_look.clone(),
+            })
+            .unwrap();
+        let before = session.view();
+        assert_eq!(before.tandas[1].display, OwnLook::default());
+        assert_eq!(before.cortina_looks, [OwnLook::default()]);
+
+        // Its own, unchecked the first time: a copy of the milonga's.
+        session
+            .apply(Edit::SetTandaUsesMilongaLook {
+                index: 1,
+                use_milonga: false,
+            })
+            .unwrap();
+        let own = &session.view().tandas[1].display;
+        assert!(!own.use_milonga);
+        assert_eq!(own.look.as_ref(), Some(&milonga_look));
+
+        let red = DisplayLook {
+            text_color: "#ff0000".into(),
+            ..DisplayLook::default()
+        };
+        session
+            .apply(Edit::SetTandaLook {
+                index: 1,
+                look: red.clone(),
+            })
+            .unwrap();
+        assert_eq!(session.view().tandas[1].display.look, Some(red.clone()));
+
+        // A slot alike.
+        session
+            .apply(Edit::SetCortinaLook {
+                slot: 0,
+                look: red.clone(),
+            })
+            .unwrap();
+        session
+            .apply(Edit::SetCortinaUsesMilongaLook {
+                slot: 0,
+                use_milonga: false,
+            })
+            .unwrap();
+        let slot = &session.view().cortina_looks[0];
+        assert_eq!(
+            (slot.use_milonga, slot.look.as_ref()),
+            (false, Some(&red)),
+            "its own look, kept"
+        );
+        assert!(session.view().dirty);
+
+        // Nothing there, or a look that fails its checks: refused.
+        assert!(
+            session
+                .apply(Edit::SetTandaUsesMilongaLook {
+                    index: 9,
+                    use_milonga: false
+                })
+                .is_err()
+        );
+        let broken = DisplayLook {
+            text_color: "red".into(),
+            ..DisplayLook::default()
+        };
+        assert!(
+            session
+                .apply(Edit::SetCortinaLook {
+                    slot: 0,
+                    look: broken
+                })
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_page_sends_the_look_choice_in_camel_case() {
+        let edit: Edit = serde_json::from_str(
+            r#"{"kind": "setCortinaUsesMilongaLook", "slot": 2, "useMilonga": false}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            edit,
+            Edit::SetCortinaUsesMilongaLook {
+                slot: 2,
+                use_milonga: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_tandas_own_image_must_be_there_when_chosen() {
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        session
+            .add_tracks(vec![track("A", None)], DropTarget::NewTanda)
+            .unwrap();
+        let missing = std::env::temp_dir().join("no-such-image-for-a-tanda.jpg");
+        let look = DisplayLook {
+            image: Some(missing.to_string_lossy().into_owned()),
+            ..DisplayLook::default()
+        };
+        assert!(
+            session
+                .apply(Edit::SetTandaLook { index: 0, look })
+                .is_err()
+        );
     }
 
     #[test]

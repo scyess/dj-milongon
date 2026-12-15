@@ -20,6 +20,7 @@ use ts_rs::TS;
 
 use crate::metadata::derive::TandaInfo;
 use crate::milonga::look::DisplayLook;
+use crate::milonga::model::Milonga;
 use crate::playback::order::PlayPos;
 use crate::playback::player::{PlayState, PlaybackView};
 use crate::session::{MilongaView, TandaView};
@@ -56,6 +57,25 @@ pub struct DisplayTrack {
     pub title: String,
     /// Only when it differs from the tanda's orchestra.
     pub orchestra: Option<String>,
+}
+
+/// The display's look at `at` (`None`: nothing playing): the tanda's or
+/// cortina slot's own, if it uses its own, otherwise the milonga's (also for
+/// a place the milonga no longer has).
+pub fn look_at(milonga: &Milonga, at: Option<PlayPos>) -> &DisplayLook {
+    let own = match at {
+        Some(PlayPos::Track { tanda, .. }) => {
+            milonga.tanda(tanda as usize).ok().map(|t| &t.display)
+        }
+        Some(PlayPos::Cortina { slot }) => {
+            milonga.cortinas().nth(slot as usize).map(|s| &s.display)
+        }
+        None => None,
+    };
+    match own {
+        Some(own) => own.effective(milonga.display()),
+        None => milonga.display(),
+    }
 }
 
 /// The display for the item at `at` (`None`: nothing playing). A position
@@ -186,26 +206,46 @@ impl DisplayFeed {
     /// What the display needs after playback or the milonga changed: a new
     /// view, and a new look. The milonga's view is built (`milonga`) only
     /// when the display may move: while the same item plays (position
-    /// ticks), unless the milonga itself changed, it isn't. The look is
-    /// looked at only when the milonga changed.
+    /// ticks), unless the milonga itself changed, it isn't. The look
+    /// (`look_at` the display's position) is looked at only when the
+    /// display moves to another item or the milonga changed, and not while
+    /// it holds between items: its position may then be out of date (the
+    /// tandas moved, or the playing one was removed), so it keeps its look
+    /// until the next item starts.
     pub fn follow(
         &mut self,
         milonga: impl FnOnce() -> MilongaView,
-        look: &DisplayLook,
+        look_at: impl FnOnce(Option<PlayPos>) -> DisplayLook,
         playback: &PlaybackView,
         milonga_changed: bool,
     ) -> (Option<DisplayView>, Option<DisplayLook>) {
+        let before = self.at;
         let view = if milonga_changed || self.moves(playback) {
             self.update(&milonga(), playback)
         } else {
             None
         };
-        let look = if milonga_changed {
-            self.update_look(look)
+        // The look of what's shown: it changes with the item (a tanda or
+        // cortina slot may have its own), and holds between items as the
+        // view does.
+        let held = Self::holding(playback) && self.look.is_some();
+        let look = if !held && (milonga_changed || self.at != before || self.look.is_none()) {
+            self.update_look(&look_at(self.at))
         } else {
             None
         };
         (view, look)
+    }
+
+    /// Where in the milonga the display is (`None`: nothing playing), for
+    /// its look ([`look_at`]).
+    pub fn at(&self) -> Option<PlayPos> {
+        self.at
+    }
+
+    /// Whether a look has been worked out yet.
+    pub fn has_look(&self) -> bool {
+        self.look.is_some()
     }
 
     /// The look the display has (the default before any was sent).
@@ -213,8 +253,8 @@ impl DisplayFeed {
         self.look.clone().unwrap_or_default()
     }
 
-    /// Follows the milonga's look. Returns it if the display doesn't have
-    /// it yet. A look that fails its checks (a hand-edited file) is shown
+    /// Follows the look of what's shown ([`look_at`]). Returns it if the
+    /// display doesn't have it yet. A look that fails its checks (a hand-edited file) is shown
     /// as the default.
     pub fn update_look(&mut self, look: &DisplayLook) -> Option<DisplayLook> {
         let look = match look.check() {
@@ -336,7 +376,9 @@ pub fn screen_choice(screens: &[Screen], remembered: Option<&str>) -> Option<Str
 mod tests {
     use super::*;
     use crate::metadata::derive::RunningTime;
-    use crate::milonga::model::{ItemId, TandaOverrides, TrackGap, TrackOverrides};
+    use crate::milonga::model::{
+        ItemId, Milonga, OwnLook, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
+    };
     use crate::playback::player::NowPlaying;
     use crate::session::TrackView;
     use crate::tracks::Track;
@@ -378,6 +420,7 @@ mod tests {
             info: info(orchestra),
             derived: info(orchestra),
             overrides: TandaOverrides::default(),
+            display: OwnLook::default(),
             tracks,
             time: RunningTime::default(),
         }
@@ -406,6 +449,7 @@ mod tests {
                 tanda("Osvaldo Pugliese", vec![track("Recuerdo", None)]),
             ],
             cortina_ids: vec![ItemId::default(), ItemId::default()],
+            cortina_looks: vec![OwnLook::default(), OwnLook::default()],
             cortinas: vec![
                 Some(track("Fly me to the moon", Some("Frank Sinatra"))),
                 None,
@@ -556,20 +600,128 @@ mod tests {
         let mut feed = DisplayFeed::default();
         let look = DisplayLook::default();
         let first = playback(PlayState::Playing, at_track(0, 0), true);
-        let (view, sent_look) = feed.follow(milonga, &look, &first, true);
+        let (view, sent_look) = feed.follow(milonga, |_| look.clone(), &first, true);
         assert!(matches!(view, Some(DisplayView::Tanda { .. })));
         assert_eq!(sent_look, Some(look.clone()));
-        // A position tick: the milonga's view isn't even built.
-        let tick = feed.follow(|| unreachable!("not built"), &look, &first, false);
+        // A position tick: neither the milonga's view nor the look is built.
+        let tick = feed.follow(
+            || unreachable!("not built"),
+            |_| unreachable!("not looked at"),
+            &first,
+            false,
+        );
         assert_eq!(tick, (None, None));
         // The milonga changed (an edit): built, and the look checked again.
         let cinzel = DisplayLook {
             font: "Cinzel".into(),
             ..look.clone()
         };
-        let (view, sent_look) = feed.follow(milonga, &cinzel, &first, true);
+        let (view, sent_look) = feed.follow(milonga, |_| cinzel.clone(), &first, true);
         assert_eq!(view, None, "the same tanda: nothing new to show");
         assert_eq!(sent_look, Some(cinzel));
+    }
+
+    #[test]
+    fn the_display_takes_the_look_of_what_plays_and_holds_it_between_items() {
+        let mut feed = DisplayFeed::default();
+        let milonga_look = DisplayLook::default();
+        let tanda_look = DisplayLook {
+            font: "Cinzel".into(),
+            ..DisplayLook::default()
+        };
+        // The first tanda has its own look; everything else the milonga's.
+        let look_at = |at: Option<PlayPos>| match at {
+            Some(PlayPos::Track { tanda: 0, .. }) => tanda_look.clone(),
+            _ => milonga_look.clone(),
+        };
+        let tanda = playback(PlayState::Playing, at_track(0, 0), true);
+        let (_, sent) = feed.follow(milonga, look_at, &tanda, false);
+        assert_eq!(sent, Some(tanda_look.clone()));
+        // The next track of the same tanda: the same look, not sent again.
+        let next = playback(PlayState::Playing, at_track(0, 1), true);
+        assert_eq!(feed.follow(milonga, look_at, &next, false).1, None);
+        // Between items (a gap): the tanda's look stays.
+        let between = playback(PlayState::Playing, None, true);
+        assert_eq!(feed.follow(milonga, look_at, &between, false).1, None);
+        assert_eq!(feed.look(), tanda_look);
+        // The cortina: the milonga's.
+        let cortina = playback(PlayState::Playing, Some(PlayPos::Cortina { slot: 0 }), true);
+        assert_eq!(
+            feed.follow(milonga, look_at, &cortina, false).1,
+            Some(milonga_look.clone())
+        );
+        // Stopped: the milonga's (asked for with no position).
+        let stopped = playback(PlayState::Stopped, None, false);
+        feed.follow(milonga, look_at, &tanda, false);
+        let (_, sent) = feed.follow(
+            milonga,
+            |at| {
+                assert_eq!(at, None);
+                milonga_look.clone()
+            },
+            &stopped,
+            false,
+        );
+        assert_eq!(sent, Some(milonga_look));
+        assert_eq!(feed.at(), None);
+    }
+
+    #[test]
+    fn the_look_holds_between_items_even_if_the_milonga_changes() {
+        let mut feed = DisplayFeed::default();
+        let tanda_look = DisplayLook {
+            font: "Cinzel".into(),
+            ..DisplayLook::default()
+        };
+        let tanda = playback(PlayState::Playing, at_track(0, 0), true);
+        feed.follow(milonga, |_| tanda_look.clone(), &tanda, false);
+        // In the gap, the tandas are moved (or the playing one removed): the
+        // position it had now names another tanda, with another look.
+        let between = playback(PlayState::Playing, None, true);
+        let (_, sent) = feed.follow(
+            milonga,
+            |_| unreachable!("not looked at while holding"),
+            &between,
+            true,
+        );
+        assert_eq!(sent, None);
+        assert_eq!(feed.look(), tanda_look);
+    }
+
+    #[test]
+    fn each_place_in_the_milonga_has_its_look() {
+        let mut milonga = Milonga::default();
+        for path in ["/a.mp3", "/b.mp3"] {
+            milonga.push_tanda(Tanda::new(vec![TrackRef::new(path)]));
+        }
+        let cinzel = DisplayLook {
+            font: "Cinzel".into(),
+            ..DisplayLook::default()
+        };
+        let red = DisplayLook {
+            text_color: "#ff0000".into(),
+            ..DisplayLook::default()
+        };
+        milonga.set_display(cinzel.clone());
+        let tanda = milonga.tanda_look_mut(1).unwrap();
+        tanda.use_milonga = false;
+        tanda.look = Some(red.clone());
+        // A slot with its own look, not used.
+        milonga.cortina_look_mut(0).unwrap().look = Some(red.clone());
+
+        assert_eq!(look_at(&milonga, None), &cinzel);
+        assert_eq!(look_at(&milonga, at_track(0, 0)), &cinzel);
+        assert_eq!(look_at(&milonga, at_track(1, 0)), &red);
+        assert_eq!(
+            look_at(&milonga, Some(PlayPos::Cortina { slot: 0 })),
+            &cinzel
+        );
+        // A place the milonga no longer has (just removed): the milonga's.
+        assert_eq!(look_at(&milonga, at_track(5, 0)), &cinzel);
+        assert_eq!(
+            look_at(&milonga, Some(PlayPos::Cortina { slot: 5 })),
+            &cinzel
+        );
     }
 
     #[test]

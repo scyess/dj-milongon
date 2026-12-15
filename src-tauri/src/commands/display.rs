@@ -12,9 +12,15 @@ pub(super) fn follow_display<R: Runtime>(
     playback: &PlaybackView,
     milonga_changed: bool,
 ) -> Result<(), CommandError> {
+    if milonga_changed {
+        // Every look the milonga has: the main window's previews show them.
+        for look in session.milonga().looks() {
+            allow_image(app, look);
+        }
+    }
     let (view, look) = state.display()?.follow(
         || session.view(),
-        session.milonga().display(),
+        |at| look_at(session.milonga(), at).clone(),
         playback,
         milonga_changed,
     );
@@ -229,15 +235,22 @@ pub async fn display_is_fullscreen<R: Runtime>(app: AppHandle<R>) -> Result<bool
     .await
 }
 
-/// How the display looks: the open milonga's look. (Asking for it also lets
-/// the display window read the image, through the asset protocol.)
+/// How the display looks: the look of what it shows (the playing tanda's or
+/// cortina's own, or the milonga's). Asking for it also lets the display
+/// window read the image, through the asset protocol.
 #[tauri::command]
 pub async fn display_look<R: Runtime>(app: AppHandle<R>) -> Result<DisplayLook, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         let session = state.session()?;
         let mut feed = state.display()?;
-        feed.update_look(session.milonga().display());
+        // The feed keeps its look up to date (`follow_display`, after every
+        // change), holding it between items (see `DisplayFeed::follow`); it
+        // has none only before the first.
+        if !feed.has_look() {
+            let at = feed.at();
+            feed.update_look(look_at(session.milonga(), at));
+        }
         let look = feed.look();
         allow_image(&handle, &look);
         Ok(look)

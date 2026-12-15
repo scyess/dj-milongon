@@ -72,6 +72,8 @@ export function makeTanda(titles: string[], info: Partial<TandaView["info"]> = {
     // A copy: tests change `info` to simulate overrides, and `derived` must not follow.
     derived: { ...header },
     overrides: {},
+    // Rust leaves the default (the milonga's look) out.
+    display: {},
     tracks,
     // As Rust would time them with no gap.
     time: { ms: tracks.reduce((sum, t) => sum + (t.track.durationMs ?? 0), 0), unknown: 0 },
@@ -92,6 +94,7 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
     tandas,
     cortinas,
     cortinaIds: cortinas.map((cortina) => cortina?.id ?? nextId()),
+    cortinaLooks: cortinas.map(() => ({})),
     time: {
       ms: tandas.reduce((sum, t) => sum + t.time.ms, 0),
       unknown: tandas.reduce((sum, t) => sum + t.time.unknown, 0),

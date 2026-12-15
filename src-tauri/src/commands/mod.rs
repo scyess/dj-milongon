@@ -21,7 +21,9 @@ use tauri_plugin_dialog::DialogExt;
 use thiserror::Error;
 use ts_rs::TS;
 
-use crate::display::{DisplayFeed, DisplaySetup, DisplayView, Screen, screen_choice, screen_names};
+use crate::display::{
+    DisplayFeed, DisplaySetup, DisplayView, Screen, look_at, screen_choice, screen_names,
+};
 use crate::milonga::look::DisplayLook;
 use crate::milonga::model::{DEFAULT_FADE_MS, Milonga};
 use crate::playback::deck::{DeckEvent, OutputId};
