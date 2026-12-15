@@ -82,7 +82,11 @@
   color: var(--error);
 }
 
+/* Positioned, as the side panel is: what's positioned inside (the
+   screen-reader-only labels) stays inside the scrolling area, instead of
+   stretching the page from far down a long milonga. */
 .milonga-scroll {
+  position: relative;
   min-height: 0;
   overflow: auto;
   display: flex;
@@ -401,6 +405,7 @@
 /* --- side panel --- */
 
 .side-panel {
+  position: relative;
   min-height: 0;
   overflow: auto;
   border: 1px solid var(--border);

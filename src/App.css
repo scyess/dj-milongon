@@ -42,6 +42,15 @@ body {
   margin: 0;
 }
 
+/* The app fills the window exactly (.app), the player bar at the bottom:
+   the page itself has nothing to scroll (the milonga and the side panel
+   scroll inside it), so it shows no scrollbar and doesn't bounce. The
+   window's minimum size (tauri.conf.json) keeps everything in view. */
+html {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .app {
   display: flex;
   flex-direction: column;
@@ -115,6 +124,7 @@ body {
 }
 
 .pane {
+  position: relative;
   background: var(--pane-bg);
   padding: 8px 12px;
   overflow: auto;
@@ -128,7 +138,10 @@ body {
   color: var(--muted);
 }
 
-/* Read by screen readers, invisible on screen. */
+/* Read by screen readers, invisible on screen. It's placed where it would
+   have been: inside a scrolling area, it needs a positioned ancestor there
+   (as .pane, .milonga-scroll and .side-panel are), or a label far down a
+   long list stretches the whole page. */
 .visually-hidden {
   position: absolute;
   width: 1px;
