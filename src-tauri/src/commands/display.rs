@@ -67,12 +67,23 @@ fn display_setup_of<R: Runtime>(
     })
 }
 
-/// The connected monitors, each with a name that picks it out alone.
+/// The connected monitors, each with a name that picks it out alone: as the
+/// system shows it where it can say (`monitor_names`), else Tauri's.
 fn named_monitors<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<Vec<(String, tauri::Monitor)>, CommandError> {
     let monitors = app.available_monitors().map_err(window_error)?;
-    let names: Vec<Option<String>> = monitors.iter().map(|m| m.name().cloned()).collect();
+    let friendly = crate::monitor_names::friendly(app, &monitors).unwrap_or_else(|reason| {
+        app.state::<AppState>()
+            .problems()
+            .record("naming the monitors", reason);
+        vec![None; monitors.len()]
+    });
+    let names: Vec<Option<String>> = monitors
+        .iter()
+        .zip(friendly)
+        .map(|(monitor, friendly)| friendly.or_else(|| monitor.name().cloned()))
+        .collect();
     Ok(screen_names(&names).into_iter().zip(monitors).collect())
 }
 

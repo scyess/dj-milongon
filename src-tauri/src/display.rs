@@ -275,6 +275,54 @@ pub fn screen_names(names: &[Option<String>]) -> Vec<String> {
         .collect()
 }
 
+/// The monitors' names as the system shows them (`monitor_names.rs` asks
+/// it): for each monitor's key (on macOS its top-left corner in points, on
+/// Windows its device), the name the system gives that key; `None` where
+/// it gives none, or where monitors share a key (mirrored ones: the one name
+/// would fit only one of them). Then the name Tauri gives is used.
+pub fn names_by<K: PartialEq>(keys: &[K], named: &[(K, String)]) -> Vec<Option<String>> {
+    keys.iter()
+        .map(|key| {
+            if keys.iter().filter(|other| *other == key).count() > 1 {
+                return None;
+            }
+            named
+                .iter()
+                .find(|(other, _)| other == key)
+                .map(|(_, name)| name.clone())
+        })
+        .collect()
+}
+
+/// A screen's top edge, measured down from the main screen's top (as Tauri
+/// places monitors), from AppKit's frame, measured up from the main screen's
+/// bottom: its bottom edge `y` and its `height`, in points.
+pub fn top_down_y(main_height: f64, y: f64, height: f64) -> i64 {
+    (main_height - y - height).round() as i64
+}
+
+/// Whether a Windows monitor is a laptop's own panel, by its output
+/// technology (`DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY`): internal, embedded
+/// DisplayPort or UDI, or LVDS. Its numbers are fixed in Windows' API.
+pub fn windows_internal(technology: i32) -> bool {
+    const INTERNAL: i32 = i32::MIN; // 0x8000_0000
+    const LVDS: i32 = 6;
+    const DISPLAYPORT_EMBEDDED: i32 = 11;
+    const UDI_EMBEDDED: i32 = 13;
+    [INTERNAL, LVDS, DISPLAYPORT_EMBEDDED, UDI_EMBEDDED].contains(&technology)
+}
+
+/// A Windows monitor's name as Windows shows it: its own name, or "Internal
+/// Display" for a laptop's own panel (which has none, or a generic one);
+/// `None` without either (then the name Tauri gives is used).
+pub fn windows_name(friendly: &str, internal: bool) -> Option<String> {
+    if internal {
+        return Some("Internal Display".to_owned());
+    }
+    let friendly = friendly.trim();
+    (!friendly.is_empty()).then(|| friendly.to_owned())
+}
+
 /// The screen to offer first: the remembered one if it's connected, else the
 /// first one the main window isn't on, else none ("In a window").
 pub fn screen_choice(screens: &[Screen], remembered: Option<&str>) -> Option<String> {
@@ -569,6 +617,79 @@ mod tests {
             screen_names(&names),
             ["TV (1)", "Screen 2", "Built-in", "TV (2)"]
         );
+    }
+
+    #[test]
+    fn the_systems_names_are_matched_to_monitors_by_what_identifies_them() {
+        // macOS: monitors by their top-left corners, in points; the
+        // system's screens likewise, in its own order.
+        let monitors = [(0, 0), (1728, -200), (-1440, 0)];
+        let screens = [
+            ((-1440, 0), "DELL S2721QS".to_owned()),
+            ((0, 0), "Built-in Retina Display".to_owned()),
+            ((1728, -200), "LG Ultra HD".to_owned()),
+        ];
+        assert_eq!(
+            names_by(&monitors, &screens),
+            [
+                Some("Built-in Retina Display".to_owned()),
+                Some("LG Ultra HD".to_owned()),
+                Some("DELL S2721QS".to_owned()),
+            ]
+        );
+        // One the system doesn't list keeps no name (Tauri's is used).
+        assert_eq!(names_by(&[(5000, 0)], &screens), [None]);
+        // Windows: by device.
+        let devices = [r"\\.\DISPLAY5".to_owned()];
+        let named = [(r"\\.\DISPLAY5".to_owned(), "LG ULTRA HD".to_owned())];
+        assert_eq!(names_by(&devices, &named), [Some("LG ULTRA HD".to_owned())]);
+    }
+
+    #[test]
+    fn mirrored_monitors_keep_their_own_names() {
+        // Two monitors at the same place (mirroring): the system lists one
+        // screen for both, whose name would fit only one of them.
+        let screens = [((0, 0), "Built-in Retina Display".to_owned())];
+        assert_eq!(names_by(&[(0, 0), (0, 0)], &screens), [None, None]);
+    }
+
+    #[test]
+    fn appkits_bottom_up_frames_become_top_down_positions() {
+        // A 1117-point-high main screen; a 1080-high one above it, whose
+        // bottom edge is 1117 up (AppKit's y): its top is 1080 above the
+        // main screen's top.
+        assert_eq!(top_down_y(1117.0, 1117.0, 1080.0), -1080);
+        assert_eq!(top_down_y(1117.0, 0.0, 1117.0), 0, "the main screen");
+        // One below it, its bottom 1440 down.
+        assert_eq!(top_down_y(1117.0, -1440.0, 1440.0), 1117);
+    }
+
+    #[test]
+    fn a_windows_monitor_is_named_as_windows_shows_it() {
+        assert_eq!(
+            windows_name("LG ULTRA HD", false).as_deref(),
+            Some("LG ULTRA HD")
+        );
+        // A laptop's own panel: usually no name, or a generic one.
+        assert_eq!(windows_name("", true).as_deref(), Some("Internal Display"));
+        assert_eq!(
+            windows_name("Generic PnP Monitor", true).as_deref(),
+            Some("Internal Display")
+        );
+        assert_eq!(windows_name("", false), None, "Tauri's name, then");
+    }
+
+    #[test]
+    fn a_laptops_own_panel_is_known_however_it_is_connected() {
+        // Windows' output technologies: internal, embedded DisplayPort,
+        // embedded UDI, LVDS.
+        for internal in [i32::MIN, 11, 13, 6] {
+            assert!(windows_internal(internal), "{internal}");
+        }
+        // HDMI (5), DisplayPort (10), DVI (4): external.
+        for external in [5, 10, 4] {
+            assert!(!windows_internal(external), "{external}");
+        }
     }
 
     #[test]

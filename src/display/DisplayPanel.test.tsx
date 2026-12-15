@@ -1,9 +1,10 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { DisplayLook } from "../ipc/bindings/DisplayLook";
+import type { DisplaySetup } from "../ipc/bindings/DisplaySetup";
 import { LOOK, SETUP } from "../test/display";
 import { fakeBackend } from "../test/milonga";
 import { DisplayPanel } from "./DisplayPanel";
@@ -62,10 +63,52 @@ describe("opening the display", () => {
   });
 
   it("follows the display window being closed directly", async () => {
-    await setup({ display_setup: () => ({ ...SETUP, open: true }) });
+    // As Rust says: open, until the display window closes itself.
+    let open = true;
+    await setup({ display_setup: () => ({ ...SETUP, open }) });
     expect(button("Close display")).toBeInTheDocument();
+    open = false;
     await act(() => emit("display-open", false));
     expect(button("Open display")).toBeInTheDocument();
+  });
+
+  it('keeps the DJ\'s choice, "In a window" too, through a refresh', async () => {
+    const { user, calls, select } = await setup();
+    await user.selectOptions(select, "In a window");
+    const asked = sent(calls, "display_setup").length;
+    fireEvent.pointerEnter(select);
+    await waitFor(() => expect(sent(calls, "display_setup").length).toBeGreaterThan(asked));
+    expect(select).toHaveValue("");
+  });
+
+  it("offers the projector once it's plugged in, until the DJ chooses", async () => {
+    // Started with the built-in screen only: Rust offers "In a window".
+    let setupNow: DisplaySetup = { ...SETUP, screens: [SETUP.screens[0]], choice: null };
+    fakeBackend({ display_setup: () => setupNow });
+    render(<DisplayPanel look={LOOK} milonga={1} onChange={async () => {}} />);
+    const select = await screen.findByLabelText("Display on");
+    await waitFor(() => expect(select).toHaveValue(""));
+    // The remembered projector, plugged in: Rust offers it.
+    setupNow = SETUP;
+    fireEvent.pointerEnter(select);
+    await waitFor(() => expect(select).toHaveValue("Projector"));
+  });
+
+  it("isn't closed by a late answer to a refresh", async () => {
+    // The answer to a refresh, held back until after the display opened.
+    let hold: ((setup: DisplaySetup) => void) | null = null;
+    let holding = false;
+    const { user } = await setup({
+      display_setup: () =>
+        holding ? new Promise<DisplaySetup>((resolve) => (hold = resolve)) : SETUP,
+    });
+    holding = true;
+    fireEvent.pointerEnter(screen.getByLabelText("Display on"));
+    holding = false;
+    await user.click(button("Open display"));
+    expect(button("Close display")).toBeInTheDocument();
+    await act(async () => hold?.({ ...SETUP, open: false }));
+    expect(button("Close display")).toBeInTheDocument();
   });
 
   it("refreshes the monitors when the list is opened, keeping the choice while it's there", async () => {
@@ -86,6 +129,33 @@ describe("opening the display", () => {
     screens = [SETUP.screens[1]];
     await act(async () => select.focus());
     expect(select).toHaveValue("");
+  });
+
+  it("lists a monitor plugged in since, as soon as the pointer reaches the list", async () => {
+    // A native menu takes its options as it opens: on focus is too late.
+    let screens = SETUP.screens;
+    const { select } = await setup({ display_setup: () => ({ ...SETUP, screens }) });
+    screens = [...SETUP.screens, { name: "LG Ultra HD", width: 2560, height: 1440, main: false }];
+    fireEvent.pointerEnter(select);
+    expect(
+      await screen.findByRole("option", { name: "LG Ultra HD (2560×1440)" }),
+    ).toBeInTheDocument();
+    expect(select).toHaveValue("Projector"); // the choice stays
+  });
+
+  it("lists the monitors again once the display closes, from here or from its own window", async () => {
+    let screens = SETUP.screens;
+    const { user } = await setup({ display_setup: () => ({ ...SETUP, screens }) });
+    await user.click(button("Open display"));
+    // Plugged in while the display was open (its list locked).
+    screens = [...SETUP.screens, { name: "LG Ultra HD", width: 2560, height: 1440, main: false }];
+    await user.click(button("Close display"));
+    // Rust says the display window closed (as it does when it's destroyed,
+    // from here or from its own window).
+    await act(() => emit("display-open", false));
+    expect(
+      await screen.findByRole("option", { name: "LG Ultra HD (2560×1440)" }),
+    ).toBeInTheDocument();
   });
 
   it("shows why the display couldn't open", async () => {

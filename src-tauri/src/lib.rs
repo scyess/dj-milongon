@@ -6,6 +6,7 @@ pub mod commands;
 pub mod display;
 pub mod metadata;
 pub mod milonga;
+pub mod monitor_names;
 pub mod playback;
 pub mod problems;
 pub mod recovery;

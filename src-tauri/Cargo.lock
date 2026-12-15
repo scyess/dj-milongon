@@ -863,6 +863,9 @@ version = "0.0.0"
 dependencies = [
  "dj-milongon",
  "lofty",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "rodio",
  "serde",
  "serde-saphyr",
@@ -875,6 +878,7 @@ dependencies = [
  "thiserror 2.0.21",
  "ts-rs",
  "walkdir",
+ "windows",
 ]
 
 [[package]]

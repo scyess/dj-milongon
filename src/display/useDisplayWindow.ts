@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DisplaySetup } from "../ipc/bindings/DisplaySetup";
 import { closeDisplay, getDisplaySetup, onDisplayOpen, openDisplay } from "../ipc/display";
 
@@ -21,11 +21,24 @@ export function useDisplayWindow() {
   /** Opening or closing is under way (a second click would race it). */
   const [busy, setBusy] = useState(false);
 
-  /** Takes a fresh setup; keeps the DJ's choice if that monitor is still there. */
+  /** The DJ has chosen where to display: from then on, the choice is theirs. */
+  const picked = useRef(false);
+  const choose = (next: string) => {
+    picked.current = true;
+    setChoice(next);
+  };
+
+  /**
+   * Takes a fresh setup: the monitors, and Rust's offer until the DJ chooses
+   * (a projector plugged in after launch is then offered); the DJ's choice,
+   * "In a window" too, stays while it's there. Whether the display is open
+   * comes from the first setup, then from opening, closing and Rust's
+   * `display-open` events only: a late answer mustn't undo them.
+   */
   const apply = (next: DisplaySetup) => {
-    setSetup(next);
+    setSetup((current) => (current ? { ...next, open: current.open } : next));
     setChoice((current) =>
-      current !== IN_A_WINDOW && next.screens.some((s) => s.name === current)
+      picked.current && (current === IN_A_WINDOW || next.screens.some((s) => s.name === current))
         ? current
         : (next.choice ?? IN_A_WINDOW),
     );
@@ -37,7 +50,12 @@ export function useDisplayWindow() {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     getDisplaySetup().then(apply, fail);
-    onDisplayOpen((open) => setSetup((current) => current && { ...current, open })).then((fn) => {
+    onDisplayOpen((open) => {
+      setSetup((current) => current && { ...current, open });
+      // Closed (from here or its own window): the list was locked while it
+      // was open, so monitors plugged in meanwhile are read now.
+      if (!open) void getDisplaySetup().then(apply, fail);
+    }).then((fn) => {
       if (cancelled) fn();
       else unlisten = fn;
     });
@@ -56,6 +74,8 @@ export function useDisplayWindow() {
       if (open) {
         await closeDisplay();
         setSetup((current) => current && { ...current, open: false });
+        // The list (locked while open) is read again on Rust's
+        // `display-open` event, which closing it sends.
       } else {
         setSetup(await openDisplay(choice === IN_A_WINDOW ? null : choice));
       }
@@ -72,7 +92,7 @@ export function useDisplayWindow() {
     open,
     busy,
     choice,
-    setChoice,
+    setChoice: choose,
     refresh,
     toggle,
     error,

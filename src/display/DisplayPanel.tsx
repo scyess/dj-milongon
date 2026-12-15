@@ -109,6 +109,10 @@ export function DisplayPanel({ look, milonga, onChange }: Props) {
           id="field-display-on"
           value={display.choice}
           disabled={display.open}
+          // A monitor plugged in since: asked for as the pointer arrives (a
+          // native menu takes its options as it opens: on focus is too
+          // late on macOS), or the keyboard does.
+          onPointerEnter={() => void display.refresh()}
           onFocus={() => void display.refresh()}
           onChange={(e) => display.setChoice(e.target.value)}
         >
