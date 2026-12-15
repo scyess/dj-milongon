@@ -59,6 +59,47 @@ export function selectionAfter(
   return selection && id !== null ? find(after, selection.kind, id) : null;
 }
 
+/** A tab of the side panel: the milonga's, a tanda's, or a track's or cortina's. */
+export type SideTab = "milonga" | "tanda" | "item";
+
+/**
+ * The side panel's tabs for the selection, in order: "Milonga" always, then
+ * for a track its tanda's and its own (by title), for a tanda its own, for a
+ * cortina its own (by title, or its number for an empty slot). The last is
+ * the selection's own tab, the one opened when it's selected.
+ */
+export function sideTabs(
+  view: MilongaView | null,
+  selection: Selection,
+): { key: SideTab; label: string }[] {
+  const tabs: { key: SideTab; label: string }[] = [{ key: "milonga", label: "Milonga" }];
+  if (!view || !selection) return tabs;
+  switch (selection.kind) {
+    case "track": {
+      const track = view.tandas[selection.at.tanda]?.tracks[selection.at.index];
+      if (track) {
+        tabs.push(
+          { key: "tanda", label: `Tanda ${selection.at.tanda + 1}` },
+          { key: "item", label: track.track.title },
+        );
+      }
+      break;
+    }
+    case "tanda":
+      if (view.tandas[selection.index]) {
+        tabs.push({ key: "tanda", label: `Tanda ${selection.index + 1}` });
+      }
+      break;
+    case "cortina":
+      if (selection.slot < view.cortinas.length) {
+        const cortina = view.cortinas[selection.slot];
+        tabs.push({ key: "item", label: cortina?.track.title ?? `Cortina ${selection.slot + 1}` });
+      }
+      break;
+  }
+  return tabs;
+}
+
 /** Where Play starts when nothing is playing: the selected track, the selected tanda's first track, or the top. */
 export function playStart(selection: Selection): PlayPos {
   if (selection?.kind === "track") return { kind: "track", ...selection.at };

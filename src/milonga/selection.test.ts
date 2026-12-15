@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TrackView } from "../ipc/bindings/TrackView";
 import { makeTanda, makeTrackView, makeView, nextId } from "../test/milonga";
-import { playStart, selectedFile, selectionAfter, type Selection } from "./selection";
+import { playStart, selectedFile, selectionAfter, sideTabs, type Selection } from "./selection";
 
 const track = (tanda: number, index: number): Selection => ({
   kind: "track",
@@ -85,5 +85,44 @@ describe("selectedFile", () => {
     expect(selectedFile(view, tanda(0))).toBeNull();
     expect(selectedFile(view, track(3, 0))).toBeNull();
     expect(selectedFile(view, { kind: "cortina", slot: 0 })).toBeNull();
+  });
+});
+
+describe("sideTabs", () => {
+  const view = makeView({
+    tandas: [makeTanda(["Recuerdo", "La yumba"]), makeTanda(["Uno"])],
+    cortinas: [makeTrackView({ title: "Fly me to the moon" })],
+  });
+  const tabs = (selection: Selection) => sideTabs(view, selection).map((t) => [t.key, t.label]);
+
+  it("is the milonga's tab, then the selection's own, in order", () => {
+    expect(tabs(null)).toEqual([["milonga", "Milonga"]]);
+    expect(tabs(tanda(1))).toEqual([
+      ["milonga", "Milonga"],
+      ["tanda", "Tanda 2"],
+    ]);
+    expect(tabs(track(0, 1))).toEqual([
+      ["milonga", "Milonga"],
+      ["tanda", "Tanda 1"],
+      ["item", "La yumba"],
+    ]);
+    expect(tabs({ kind: "cortina", slot: 0 })).toEqual([
+      ["milonga", "Milonga"],
+      ["item", "Fly me to the moon"],
+    ]);
+  });
+
+  it("names an empty cortina slot by its number", () => {
+    const empty = makeView({ tandas: view.tandas, cortinas: [null] });
+    expect(sideTabs(empty, { kind: "cortina", slot: 0 }).map((t) => t.label)).toEqual([
+      "Milonga",
+      "Cortina 1",
+    ]);
+  });
+
+  it("is the milonga's alone for a selection no longer in the milonga, or no milonga", () => {
+    expect(tabs(track(5, 0))).toEqual([["milonga", "Milonga"]]);
+    expect(tabs({ kind: "cortina", slot: 3 })).toEqual([["milonga", "Milonga"]]);
+    expect(sideTabs(null, tanda(0)).map((t) => t.key)).toEqual(["milonga"]);
   });
 });

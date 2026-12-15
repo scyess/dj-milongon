@@ -8,7 +8,7 @@ import * as ipc from "../ipc/milonga";
 import { usePlayerStore } from "../player/playerStore";
 import { describeDrop } from "./format";
 import { countOverrides } from "./overrides";
-import { selectionAfter, type Selection } from "./selection";
+import { selectionAfter, type Selection, type SideTab } from "./selection";
 import { fileName } from "../shared/path";
 
 /**
@@ -29,6 +29,11 @@ export type MilongaState = {
   /** The track or tanda shown in the side panel. */
   selection: Selection;
   /**
+   * The side panel's tab the DJ opened for the selection; `null` for the
+   * selection's own (the last tab). Every selection resets it; edits don't.
+   */
+  tab: SideTab | null;
+  /**
    * Counts the milongas loaded (on start, New, Open): it changes when
    * another milonga replaces the open one, never with an edit.
    */
@@ -37,7 +42,10 @@ export type MilongaState = {
   load: () => Promise<void>;
   /** The files' tags were read again (the tag mapping changed): shows them, keeping the selection. */
   reread: () => Promise<void>;
+  /** Selects something (or nothing), opening its own tab in the side panel. */
   select: (selection: Selection) => void;
+  /** Opens a tab of the side panel, for as long as the selection lasts. */
+  openTab: (tab: SideTab) => void;
   /**
    * Applies an edit in Rust; the selection follows the edited item. With
    * `generation`, the edit is dropped if another milonga has been loaded
@@ -82,6 +90,7 @@ export const initialMilongaState = {
   notice: null,
   error: null,
   selection: null,
+  tab: null,
   generation: 0,
 } satisfies Partial<MilongaState>;
 
@@ -157,7 +166,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
   /** Another milonga replaces the open one. */
   function replace(view: MilongaView) {
-    set({ view, notice: null, selection: null, generation: get().generation + 1 });
+    set({ view, notice: null, selection: null, tab: null, generation: get().generation + 1 });
   }
 
   /**
@@ -231,7 +240,9 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     saveAs: () => enqueue(saveAs),
 
-    select: (selection) => set({ selection }),
+    select: (selection) => set({ selection, tab: null }),
+
+    openTab: (tab) => set({ tab }),
 
     confirmClose: async () => {
       if (!(await confirmDiscard())) return false;

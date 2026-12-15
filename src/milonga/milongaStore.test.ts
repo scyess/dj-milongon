@@ -56,6 +56,25 @@ describe("the milonga store", () => {
     });
   });
 
+  it("opens the selection's own tab on every selection, and keeps the DJ's through edits", async () => {
+    const tanda = makeTanda(["A"]);
+    fakeBackend({ milonga_edit: () => makeView({ tandas: [tanda] }) });
+    useMilongaStore.setState({ view: makeView({ tandas: [tanda] }) });
+    const store = useMilongaStore.getState();
+    const at = { kind: "track", at: { tanda: 0, index: 0 } } as const;
+    store.select(at);
+    expect(useMilongaStore.getState().tab).toBeNull();
+    store.openTab("milonga");
+    await store.edit({ kind: "setFadeMs", ms: 4000 });
+    expect(useMilongaStore.getState().tab).toBe("milonga");
+    // Selected again (the same row, another, or none): its own tab.
+    store.select(at);
+    expect(useMilongaStore.getState().tab).toBeNull();
+    store.openTab("tanda");
+    store.select(null);
+    expect(useMilongaStore.getState().tab).toBeNull();
+  });
+
   it("drops an edit made in a milonga that has since been replaced", async () => {
     const calls = fakeBackend({
       milonga_view: () => makeView(),

@@ -90,7 +90,9 @@ src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features (modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
-  milonga/ (panel/: the side panel's views and their parts, with the fields and editing hook they share) player/
+  milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
+                        selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; panel/: one file per tab's view
+                        and their parts, with the fields and editing hook they share) player/
   settings/             the Settings window (Settings… in the app menu; in the File menu on Windows) and the preferences and tag mapping stores
   display/              the display window's page (display.html → main.tsx), and the main window's Display section
                         (opening the window, and the look; App passes it to the side panel)

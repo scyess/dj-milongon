@@ -574,7 +574,8 @@ describe("a selected cortina", () => {
   it("shows its title and artist, read-only", async () => {
     const { user } = await setup(milonga());
     await user.click(screen.getByRole("group", { name: "Cortina 1" }));
-    const details = within(panel());
+    // The open tab's content (the tab itself is named after the cortina).
+    const details = within(within(panel()).getByRole("tabpanel"));
     expect(details.getByRole("heading", { name: "Cortina 1" })).toBeInTheDocument();
     expect(details.getByText("Fly me to the moon")).toBeInTheDocument();
     expect(details.getByText("Frank Sinatra")).toBeInTheDocument();
