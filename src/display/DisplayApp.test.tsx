@@ -8,7 +8,7 @@ import type { TandaInfo } from "../ipc/bindings/TandaInfo";
 import { LOOK } from "../test/display";
 import displayCapability from "../../src-tauri/capabilities/display.json";
 import { fakeBackend } from "../test/milonga";
-import { DisplayApp, SETTLE_MS } from "./DisplayApp";
+import { DisplayApp, DOUBLE_CLICK_GRACE_MS, SETTLE_MS } from "./DisplayApp";
 
 const info = (orchestra: string, more: Partial<TandaInfo> = {}): TandaInfo => ({
   orchestra,
@@ -58,6 +58,7 @@ let calls: ReturnType<typeof fakeBackend> = [];
 afterEach(() => {
   expect(calls.map((c) => c.cmd).filter((cmd) => !ALLOWED.includes(cmd))).toEqual([]);
   calls = [];
+  vi.restoreAllMocks();
 });
 
 function setup(initial: DisplayView, handlers: Handlers = {}) {
@@ -236,6 +237,49 @@ describe("the display window", () => {
     // Out of full screen, Esc does nothing.
     await user.keyboard("{Escape}");
     expect(calls.filter((c) => c.cmd === "display_leave_fullscreen")).toHaveLength(1);
+  });
+
+  it("leaves full screen on a double-click anywhere, and only in full screen", async () => {
+    let clock = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const user = userEvent.setup();
+    let fullscreen = true;
+    const calls = setup(diSarli, {
+      display_is_fullscreen: () => fullscreen,
+      display_leave_fullscreen: () => {
+        fullscreen = false;
+        return null;
+      },
+      display_fullscreen: () => {
+        fullscreen = true;
+        return null;
+      },
+    });
+    await screen.findByRole("region", { name: "Now playing" });
+    await act(async () => {});
+    const leaving = () => calls.filter((c) => c.cmd === "display_leave_fullscreen");
+
+    clock = DOUBLE_CLICK_GRACE_MS;
+    await user.dblClick(screen.getByText("Bahía Blanca"));
+    expect(leaving()).toHaveLength(1);
+    await act(async () => fireEvent(window, new Event("resize")));
+    const button = screen.getByRole("button", { name: "Full screen" });
+
+    // In a window, a double-click does nothing.
+    await user.dblClick(screen.getByText("Bahía Blanca"));
+    expect(leaving()).toHaveLength(1);
+
+    // The Full screen button double-clicked: the second click lands once
+    // it's full screen, and doesn't take it back out.
+    await user.click(button);
+    await act(async () => fireEvent(window, new Event("resize")));
+    expect(screen.queryByRole("button", { name: "Full screen" })).not.toBeInTheDocument();
+    fireEvent.dblClick(screen.getByRole("main"));
+    expect(leaving()).toHaveLength(1);
+    // Later, a double-click on empty space does.
+    clock += DOUBLE_CLICK_GRACE_MS;
+    fireEvent.dblClick(screen.getByRole("main"));
+    expect(leaving()).toHaveLength(2);
   });
 
   it("ignores other keys, and Esc held down", async () => {

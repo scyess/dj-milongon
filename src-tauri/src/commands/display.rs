@@ -203,7 +203,8 @@ pub async fn display_fullscreen<R: Runtime>(app: AppHandle<R>) -> Result<(), Com
     .await
 }
 
-/// Takes the display window out of full screen: Esc on the display page.
+/// Takes the display window out of full screen: Esc or a double-click on the
+/// display page.
 /// (Windows has no key for it; the page handles Esc on macOS too, so both
 /// behave alike.)
 #[tauri::command]

@@ -49,7 +49,7 @@ export function makeDisplayFullscreen(): Promise<void> {
   return invoke<void>("display_fullscreen");
 }
 
-/** Takes the display window out of full screen (Esc). */
+/** Takes the display window out of full screen (Esc, or a double-click). */
 export function leaveDisplayFullscreen(): Promise<void> {
   return invoke<void>("display_leave_fullscreen");
 }

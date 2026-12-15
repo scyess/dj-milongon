@@ -91,20 +91,35 @@ function useFullscreen(): boolean | null {
 }
 
 /**
- * Esc takes the window out of full screen, as on macOS, where the page
- * handles it too (so the system doesn't act on it as well). Windows has no
- * key of its own for it.
+ * How long after going full screen a double-click is ignored: one on the
+ * Full screen button would otherwise take it straight back out.
  */
-function useEscapeLeavesFullscreen(fullscreen: boolean) {
+export const DOUBLE_CLICK_GRACE_MS = 600;
+
+/**
+ * Esc, or a double-click anywhere, takes the window out of full screen. Esc
+ * as on macOS, where the page handles it too (so the system doesn't act on
+ * it as well); Windows has no key of its own for it.
+ */
+function useLeaveFullscreenOnEscOrDoubleClick(fullscreen: boolean) {
   useEffect(() => {
     if (!fullscreen) return;
+    const since = Date.now();
+    const leave = () => void leaveDisplayFullscreen().catch(() => {});
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat) return;
       event.preventDefault();
-      void leaveDisplayFullscreen().catch(() => {});
+      leave();
+    };
+    const onDoubleClick = () => {
+      if (Date.now() - since >= DOUBLE_CLICK_GRACE_MS) leave();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("dblclick", onDoubleClick);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("dblclick", onDoubleClick);
+    };
   }, [fullscreen]);
 }
 
@@ -118,7 +133,7 @@ export function DisplayApp() {
   const view = useFromRust<DisplayView>({ kind: "idle" }, getDisplay, onDisplay);
   const look = useFromRust<DisplayLook | null>(null, getDisplayLook, onDisplayLook);
   const fullscreen = useFullscreen();
-  useEscapeLeavesFullscreen(fullscreen === true);
+  useLeaveFullscreenOnEscOrDoubleClick(fullscreen === true);
 
   const style = look ? lookStyle(look, look.image ? imageUrl(look.image) : null) : undefined;
   const windowed = fullscreen === false;

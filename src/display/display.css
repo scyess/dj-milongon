@@ -37,6 +37,10 @@ body {
   --display-image: none;
   --display-image-opacity: 1;
 
+  /* Nothing to select on the dancers' screen: a double-click (which leaves
+     full screen) would otherwise highlight a word. */
+  -webkit-user-select: none;
+  user-select: none;
   position: relative;
   height: 100%;
   display: flex;
