@@ -2,7 +2,8 @@
 import type { Appearance } from "./Appearance";
 
 /**
- * How the DJ likes the app to behave, set in the Settings window.
+ * How the DJ likes the app to behave, set in the Settings window (and the
+ * side panel's width, set by dragging its border).
  *
  * A field missing from the file takes its value from
  * `Preferences::default()` (`#[serde(default)]` on the struct).
@@ -29,4 +30,10 @@ cortinaFolder?: string | null,
  * A value this version doesn't know (a later version's, a hand edit)
  * is the default, without losing the other preferences.
  */
-appearance: Appearance, };
+appearance: Appearance, 
+/**
+ * The side panel's width in the main window, in CSS pixels. The page
+ * keeps it between its limits for the window's width; here it's only
+ * kept sensible (`tidy`).
+ */
+sidePanelWidth: number, };

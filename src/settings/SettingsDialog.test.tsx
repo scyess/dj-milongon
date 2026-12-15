@@ -52,6 +52,7 @@ describe("the Settings window", () => {
           defaultFadeMs: 3000,
           cortinaFolder: null,
           appearance: "system",
+          sidePanelWidth: 300,
         },
       },
     ]);
@@ -114,6 +115,7 @@ describe("the Settings window", () => {
         defaultFadeMs: 4500,
         cortinaFolder: null,
         appearance: "system",
+        sidePanelWidth: 300,
       }),
     });
     await openFromMenu();
@@ -135,6 +137,7 @@ describe("the Settings window", () => {
           defaultFadeMs: 4500,
           cortinaFolder: null,
           appearance: "system",
+          sidePanelWidth: 300,
         },
       },
     ]);
@@ -151,6 +154,7 @@ describe("the Settings window", () => {
         defaultFadeMs: 6000,
         cortinaFolder: null,
         appearance: "system",
+        sidePanelWidth: 300,
       },
     });
     await openFromMenu();

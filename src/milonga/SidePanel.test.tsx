@@ -6,6 +6,7 @@ import { createFakeDrop, fakeBackend, makeTanda, makeTrackView, makeView } from 
 import { initialCortinaFolderState, useCortinaFolderStore } from "./cortinaFolderStore";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
+import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 
 vi.mock("../ipc/fileDrop", () => ({
   onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
@@ -148,6 +149,19 @@ describe("the side panel's tabs", () => {
     await user.keyboard("{Escape}");
     await user.click(row());
     expect(open()).toBe("La yumba");
+  });
+
+  it("is as wide as the DJ left it, and the border beside it says so", async () => {
+    usePreferencesStore.setState((s) => ({
+      preferences: { ...s.preferences, sidePanelWidth: 420 },
+    }));
+    await setup();
+    const aside = screen.getByRole("complementary", { name: "Details" });
+    expect(aside.parentElement?.style.gridTemplateColumns).toContain("min(420px, 60%)");
+    const border = screen.getByRole("separator", { name: "Side panel width" });
+    expect(border).toHaveAttribute("aria-controls", aside.id);
+    expect(border).toHaveAttribute("aria-valuenow", "420");
+    usePreferencesStore.setState(initialPreferencesState);
   });
 
   it("goes back to the milonga's tab alone when nothing is selected", async () => {

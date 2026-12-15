@@ -312,12 +312,46 @@
 
 /* --- layout: milonga list beside the side panel --- */
 
+/* The milonga, the border between (`SideDivider`, 10 px) and the side
+   panel. The columns' widths are set on the element (sideColumns): these
+   are only a fallback. */
 .milonga-body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) 10px 300px;
+}
+
+/* A strip of its own, so a double-click on it lands on nothing else: a
+   faint grip in its middle, the accent line on hover, focus or drag. */
+.side-divider {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.side-divider::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 2px;
+  height: 28px;
+  margin-top: -14px;
+  border-left: 2px dotted var(--border);
+}
+
+.side-divider:hover::after,
+.side-divider:focus-visible::after,
+.side-divider:active::after {
+  top: 0;
+  height: 100%;
+  margin-top: 0;
+  border-left: 2px solid var(--accent);
+}
+
+.side-divider:focus-visible {
+  outline: none;
 }
 
 .milonga-body > .milonga-scroll,

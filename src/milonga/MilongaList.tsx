@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, memo, useMemo, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -55,7 +55,9 @@ type Props = {
  * handle. Rust applies each move; while dragging, a local `layout` previews
  * where tracks will land, and a line where a cortina will.
  */
-export function MilongaList({ view, hover }: Props) {
+// Memoized: dragging the side panel's border re-renders the pane on every
+// pointer move, and the list doesn't change with it.
+export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
   const edit = useMilongaStore((s) => s.edit);
   const moveTrackToCortina = useMilongaStore((s) => s.moveTrackToCortina);
   /** Where the cortina being dragged would land; null otherwise. */
@@ -193,7 +195,7 @@ export function MilongaList({ view, hover }: Props) {
       </DragOverlay>
     </DndContext>
   );
-}
+});
 
 /**
  * "Drop here to start a new tanda": a target for files from Finder and for

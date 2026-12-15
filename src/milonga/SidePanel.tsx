@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useId, type KeyboardEvent, type ReactNode } from "react";
 import { useMilongaStore } from "./milongaStore";
 import { CortinaPanel } from "./panel/CortinaPanel";
 import { MilongaSettings } from "./panel/MilongaSettings";
@@ -14,7 +14,14 @@ import { sideTabs, type SideTab } from "./selection";
  * selection opens its own tab; a tab the DJ opens stays through edits (the
  * store's `tab`).
  */
-export function SidePanel({ children }: { children?: ReactNode }) {
+export const SidePanel = memo(function SidePanel({
+  children,
+  id: panelId,
+}: {
+  children?: ReactNode;
+  /** Its element's id (the border beside it says it resizes it). */
+  id?: string;
+}) {
   const view = useMilongaStore((s) => s.view);
   const selection = useMilongaStore((s) => s.selection);
   const opened = useMilongaStore((s) => s.tab);
@@ -65,7 +72,7 @@ export function SidePanel({ children }: { children?: ReactNode }) {
   }
 
   return (
-    <aside className="side-panel" aria-label="Details">
+    <aside className="side-panel" aria-label="Details" id={panelId}>
       <div className="side-tabs" role="tablist" aria-label="Sections" onKeyDown={onKeyDown}>
         {tabs.map((tab) => (
           <button
@@ -95,4 +102,4 @@ export function SidePanel({ children }: { children?: ReactNode }) {
       </div>
     </aside>
   );
-}
+});

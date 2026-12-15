@@ -16,7 +16,8 @@ use crate::milonga::model::{DEFAULT_FADE_MS, clamp_fade_ms};
 use crate::playback::control::FULL_VOLUME;
 use crate::tracks::tags::TagMapping;
 
-/// How the DJ likes the app to behave, set in the Settings window.
+/// How the DJ likes the app to behave, set in the Settings window (and the
+/// side panel's width, set by dragging its border).
 ///
 /// A field missing from the file takes its value from
 /// `Preferences::default()` (`#[serde(default)]` on the struct).
@@ -40,7 +41,18 @@ pub struct Preferences {
     /// is the default, without losing the other preferences.
     #[serde(deserialize_with = "or_default")]
     pub appearance: Appearance,
+    /// The side panel's width in the main window, in CSS pixels. The page
+    /// keeps it between its limits for the window's width; here it's only
+    /// kept sensible (`tidy`).
+    pub side_panel_width: u32,
 }
+
+/// The side panel's width to start with.
+const DEFAULT_SIDE_PANEL_WIDTH: u32 = 300;
+/// The widths a settings file can ask for (a hand edit); the page narrows
+/// it to fit the window anyway.
+const MIN_SIDE_PANEL_WIDTH: u32 = 200;
+const MAX_SIDE_PANEL_WIDTH: u32 = 4000;
 
 /// The app's appearance (the Settings window's choice): the main window's
 /// colors, and the system's parts of the app (title bars, menus, dialogs:
@@ -65,6 +77,7 @@ impl Default for Preferences {
             default_fade_ms: DEFAULT_FADE_MS,
             cortina_folder: None,
             appearance: Appearance::System,
+            side_panel_width: DEFAULT_SIDE_PANEL_WIDTH,
         }
     }
 }
@@ -77,6 +90,9 @@ impl Preferences {
         Self {
             default_fade_ms: clamp_fade_ms(self.default_fade_ms),
             cortina_folder: self.cortina_folder.filter(|f| !f.trim().is_empty()),
+            side_panel_width: self
+                .side_panel_width
+                .clamp(MIN_SIDE_PANEL_WIDTH, MAX_SIDE_PANEL_WIDTH),
             ..self
         }
     }
@@ -316,6 +332,7 @@ mod tests {
                 default_fade_ms: 5000,
                 cortina_folder: Some("/Music/Cortinas".into()),
                 appearance: Appearance::Light,
+                side_panel_width: 420,
             },
             volumes: Volumes {
                 main: 80,
@@ -486,6 +503,24 @@ mod tests {
         assert_eq!(later.appearance, Appearance::System);
         assert_eq!(later.default_fade_ms, 5000);
         assert!(!later.double_click_to_play);
+    }
+
+    #[test]
+    fn the_side_panel_is_300_wide_to_start_with_and_kept_sensible() {
+        assert_eq!(Preferences::default().side_panel_width, 300);
+        let older: Preferences = serde_json::from_str(r#"{"defaultFadeMs": 3000}"#).unwrap();
+        assert_eq!(older.side_panel_width, 300);
+        let width = |side_panel_width| {
+            Preferences {
+                side_panel_width,
+                ..Preferences::default()
+            }
+            .tidy()
+            .side_panel_width
+        };
+        assert_eq!(width(450), 450);
+        assert_eq!(width(10), 200);
+        assert_eq!(width(90_000), 4000);
     }
 
     #[test]

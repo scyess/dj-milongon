@@ -35,17 +35,21 @@ pub async fn preferences_set<R: Runtime>(
     let handle = app.clone();
     // The default fade time only decides a new milonga's (or one opened
     // from a file without its own): the open milonga keeps its own.
-    let kept = blocking(app, move |state| {
+    let (kept, before) = blocking(app, move |state| {
         let mut settings = state.settings()?;
+        let before = settings.get().preferences.appearance;
         state.remember(&mut settings, "saving the settings", |s| {
             s.preferences = preferences
         });
-        Ok(settings.get().preferences.clone())
+        Ok((settings.get().preferences.clone(), before))
     })
     .await?;
-    // Once the settings are free again: on Windows, the window answers
-    // from the main thread, which mustn't be waited on with a lock held.
-    apply_appearance(&handle, kept.appearance);
+    // Only for a new appearance (not each width of the side panel), once
+    // the settings are free again: on Windows, the window answers from the
+    // main thread, which mustn't be waited on with a lock held.
+    if kept.appearance != before {
+        apply_appearance(&handle, kept.appearance);
+    }
     Ok(kept)
 }
 

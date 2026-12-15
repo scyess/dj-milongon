@@ -9,6 +9,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultFadeMs: 3000,
   cortinaFolder: null,
   appearance: "system",
+  sidePanelWidth: 300,
 };
 
 /**

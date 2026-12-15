@@ -9,6 +9,11 @@ if (!document.elementFromPoint) {
   document.elementFromPoint = () => null;
 }
 
+// jsdom has no pointer capture; the app's webviews do.
+if (!Element.prototype.setPointerCapture) {
+  Element.prototype.setPointerCapture = () => {};
+}
+
 // jsdom lets an element inside an `inert` subtree take the focus; browsers
 // (and the app's webviews) don't. Behave like them, so tests notice focusing
 // something behind a modal.

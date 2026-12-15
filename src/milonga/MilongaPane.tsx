@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { onFileDrop, type Point } from "../ipc/fileDrop";
 import { DROP_TARGET_ATTRIBUTE, dropTargetAt, encodeTarget } from "./dropTarget";
 import { modalOpen } from "../shared/modal";
@@ -6,7 +6,10 @@ import { describeTime } from "./format";
 import { useMilongaStore } from "./milongaStore";
 import { MilongaList } from "./MilongaList";
 import { MilongaTitle } from "./MilongaTitle";
+import { usePreferencesStore } from "../settings/preferencesStore";
+import { SideDivider } from "./SideDivider";
 import { SidePanel } from "./SidePanel";
+import { sideColumns } from "./sideWidth";
 import "./milonga.css";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
@@ -26,6 +29,12 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
     useMilongaStore.getState();
   /** Files are being dragged over the window. */
   const [dragging, setDragging] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const sidePanelId = useId();
+  const savedWidth = usePreferencesStore((s) => s.preferences.sidePanelWidth);
+  /** The side panel's width while its border is dragged. */
+  const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
+  const sideWidth = draggedWidth ?? savedWidth;
   /** The encoded drop target under the cursor while dragging, or null. */
   const [hover, setHover] = useState<string | null>(null);
 
@@ -131,7 +140,11 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
         </p>
       )}
 
-      <div className="milonga-body">
+      <div
+        className="milonga-body"
+        ref={body}
+        style={{ gridTemplateColumns: sideColumns(sideWidth) }}
+      >
         {view && tandas.length > 0 ? (
           <MilongaList view={view} hover={hover} />
         ) : (
@@ -142,7 +155,13 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
             Drag tracks or folders from Finder here to start a tanda.
           </p>
         )}
-        <SidePanel>{belowDetails}</SidePanel>
+        <SideDivider
+          body={body}
+          width={sideWidth}
+          onDrag={setDraggedWidth}
+          controls={sidePanelId}
+        />
+        <SidePanel id={sidePanelId}>{belowDetails}</SidePanel>
       </div>
     </section>
   );

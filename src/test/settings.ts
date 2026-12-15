@@ -27,6 +27,7 @@ export function settingsHandlers(
     defaultFadeMs: 3000,
     cortinaFolder: null,
     appearance: "system",
+    sidePanelWidth: 300,
   },
   choose: () => string | null = () => null,
   tags: FoundTag[] = [],
