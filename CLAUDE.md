@@ -142,4 +142,13 @@ Rules:
 6. Display window ✅
 7. Settings and polish ✅; the Windows build and installers: built, with final checks on a PC to do (`docs/PLAN.md`)
 
+Phase 2 (`docs/DJ Milongón Phase 2.md`), one milestone per section:
+
+8. Bug fixes and missed requirements (in progress)
+9. Small utility changes
+10. Small new features
+11. Playlist Library
+12. Import and export
+13. Sound visualization and modulation
+
 The full plan, with requirements, per-milestone details, verification steps and a decision log, is in `docs/PLAN.md`. Read it before starting a milestone, and update it when decisions change.

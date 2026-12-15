@@ -9,3 +9,6 @@ src/ipc/bindings/
 
 # The Vibe Check guide, as its authors wrote it (only its results section is ours).
 docs/vibe-check-implementation-guide.md
+# The owner's Phase 2 plan, kept as written.
+# (a wildcard for its ó, which may be stored as one character or as o plus an accent)
+docs/DJ Milong*n Phase 2.md

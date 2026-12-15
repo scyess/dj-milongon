@@ -453,6 +453,15 @@
   text-align: center;
 }
 
+/* The 🎧 button whole, focus ring included: without the cells' padding,
+   and not clipped. On macOS (WebKit) the button was wider than the 20 px
+   the cell's padding left, and the cell drew its "…" after it, seen as a
+   dot. */
+.track-list td.col-actions {
+  padding: 0;
+  overflow: visible;
+}
+
 .preview-button {
   padding: 0 4px;
   border: none;
