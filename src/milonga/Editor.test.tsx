@@ -12,6 +12,7 @@ import {
   sameItems,
 } from "../test/milonga";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
+import { settingsHandlers } from "../test/settings";
 import { initialCortinaFolderState, useCortinaFolderStore } from "./cortinaFolderStore";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
@@ -635,6 +636,36 @@ describe("a selected cortina", () => {
     expect(
       await within(panel()).findByRole("list", { name: "From the cortina folder" }),
     ).toBeInTheDocument();
+  });
+
+  it("sizes the list as saved, with a strip under it only when there's a list", async () => {
+    chosen("/Cortinas");
+    act(() =>
+      usePreferencesStore.setState({
+        preferences: { ...usePreferencesStore.getState().preferences, cortinaListHeight: 500 },
+      }),
+    );
+    const { user } = await setup(milonga(), {
+      ...settingsHandlers(),
+      cortina_folder: inFolder([folderTrack("Fly me to the moon")]),
+    });
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    const list = await within(panel()).findByRole("list", { name: "From the cortina folder" });
+    expect(list).toHaveStyle({ height: "500px", maxHeight: "none" });
+    const strip = within(panel()).getByRole("separator", { name: "Cortina list height" });
+    expect(strip).toHaveAttribute("aria-controls", list.id);
+
+    // Back to its usual height: the list's own style goes.
+    await user.dblClick(strip);
+    expect(list.style.height).toBe("");
+  });
+
+  it("shows no strip for an empty folder", async () => {
+    chosen("/Cortinas");
+    const { user } = await setup(milonga(), { cortina_folder: inFolder([]) });
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    await within(panel()).findByText(/No audio files in/);
+    expect(within(panel()).queryByRole("separator", { name: "Cortina list height" })).toBeNull();
   });
 
   it("lists the folder now chosen, not the one before", async () => {

@@ -1,10 +1,11 @@
-import { useEffect, useId } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import type { Track } from "../../ipc/bindings/Track";
 import { PreviewButton } from "../../player/PreviewButton";
 import { usePreferencesStore } from "../../settings/preferencesStore";
 import { formatDuration } from "../../shared/duration";
 import { useCortinaFolderStore } from "../cortinaFolderStore";
 import { useMilongaStore } from "../milongaStore";
+import { ListResizer } from "./ListResizer";
 
 /** A track's name for buttons: its title, and its artist when it has one. */
 function trackName(track: Track): string {
@@ -15,18 +16,23 @@ function trackName(track: Track): string {
  * The cortina folder's files (set in Settings), to fill this slot from:
  * 🎧 previews one, "Use" puts it in the slot (as dragging it from Finder
  * would). The folder is read once and kept (see `useCortinaFolderStore`);
- * ↻ Refresh reads it again, for files added in Finder.
+ * ↻ Refresh reads it again, for files added in Finder. The strip under the
+ * list sets its height, for the app (`ListResizer`).
  */
 export function CortinaPicker({ slot, current }: { slot: number; current: string | null }) {
   const folderSetting = usePreferencesStore((s) => s.preferences.cortinaFolder ?? null);
   const { folder, listing, reading, error, load } = useCortinaFolderStore();
   const headingId = useId();
+  const listId = useId();
+  const list = useRef<HTMLUListElement>(null);
+  const savedHeight = usePreferencesStore((s) => s.preferences.cortinaListHeight ?? null);
+  /** The list's height while its strip is dragged. */
+  const [draggedHeight, setDraggedHeight] = useState<number | null>(null);
+  const height = draggedHeight ?? savedHeight;
 
   useEffect(() => {
     void load(folderSetting);
   }, [folderSetting, load]);
-
-  const use = (path: string) => useMilongaStore.getState().drop([path], { kind: "cortina", slot });
 
   // Until the folder now chosen is listed, nothing can be picked.
   const shown = folder === folderSetting ? listing : null;
@@ -57,37 +63,23 @@ export function CortinaPicker({ slot, current }: { slot: number; current: string
     body = <p className="panel-hint">No audio files in {shown.folder}.</p>;
   } else {
     body = (
-      <ul className="cortina-picker" aria-labelledby={headingId}>
-        {shown.tracks.map((track) => {
-          const inSlot = track.path === current;
-          const name = trackName(track);
-          return (
-            <li
-              key={track.path}
-              className={inSlot ? "in-slot" : undefined}
-              aria-current={inSlot || undefined}
-              title={track.path}
-            >
-              <span className="cortina-picker-name">
-                <span className="cortina-picker-title">{track.title}</span>
-                {track.orchestra && (
-                  <span className="cortina-picker-artist">{track.orchestra}</span>
-                )}
-              </span>
-              <span className="cortina-picker-time">{formatDuration(track.durationMs)}</span>
-              <PreviewButton path={track.path} name={name} />
-              <button
-                type="button"
-                onClick={() => void use(track.path)}
-                disabled={inSlot}
-                aria-label={inSlot ? `${name} is selected` : `Use ${name}`}
-              >
-                {inSlot ? "Selected" : "Use"}
-              </button>
-            </li>
-          );
-        })}
+      <ul
+        className="cortina-picker"
+        aria-labelledby={headingId}
+        id={listId}
+        ref={list}
+        // Its own height once the DJ has set one; otherwise up to 40% of
+        // the window, shorter for a short folder (milonga.css).
+        style={height === null ? undefined : { height, maxHeight: "none" }}
+      >
+        <CortinaRows tracks={shown.tracks} current={current} slot={slot} />
       </ul>
+    );
+    body = (
+      <>
+        {body}
+        <ListResizer list={list} height={height} onDrag={setDraggedHeight} controls={listId} />
+      </>
     );
   }
 
@@ -112,3 +104,50 @@ export function CortinaPicker({ slot, current }: { slot: number; current: string
     </section>
   );
 }
+
+/**
+ * The folder's files, one row each. Memoized: dragging the strip under the
+ * list re-renders the picker on every move, and the rows don't change.
+ */
+const CortinaRows = memo(function CortinaRows({
+  tracks,
+  current,
+  slot,
+}: {
+  tracks: Track[];
+  current: string | null;
+  slot: number;
+}) {
+  const use = (path: string) => useMilongaStore.getState().drop([path], { kind: "cortina", slot });
+  return (
+    <>
+      {tracks.map((track) => {
+        const inSlot = track.path === current;
+        const name = trackName(track);
+        return (
+          <li
+            key={track.path}
+            className={inSlot ? "in-slot" : undefined}
+            aria-current={inSlot || undefined}
+            title={track.path}
+          >
+            <span className="cortina-picker-name">
+              <span className="cortina-picker-title">{track.title}</span>
+              {track.orchestra && <span className="cortina-picker-artist">{track.orchestra}</span>}
+            </span>
+            <span className="cortina-picker-time">{formatDuration(track.durationMs)}</span>
+            <PreviewButton path={track.path} name={name} />
+            <button
+              type="button"
+              onClick={() => void use(track.path)}
+              disabled={inSlot}
+              aria-label={inSlot ? `${name} is selected` : `Use ${name}`}
+            >
+              {inSlot ? "Selected" : "Use"}
+            </button>
+          </li>
+        );
+      })}
+    </>
+  );
+});

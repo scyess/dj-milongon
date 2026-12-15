@@ -97,6 +97,16 @@ describe("the border beside the side panel", () => {
     expect(divider).toHaveAttribute("aria-valuenow", "300");
   });
 
+  it("takes a press that wobbles less than 3 px for a click", async () => {
+    const { divider, saved } = setup();
+    fireEvent.pointerDown(divider, { button: 0, clientX: 700, pointerId: 1 });
+    fireEvent.pointerMove(divider, { clientX: 702, buttons: 1 });
+    await act(async () => {
+      fireEvent.pointerUp(divider);
+    });
+    expect(saved()).toEqual([]);
+  });
+
   it("ends a drag whose release it never saw, keeping the width", async () => {
     const { divider, saved } = setup();
     fireEvent.pointerDown(divider, { button: 0, pointerId: 1 });

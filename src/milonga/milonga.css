@@ -644,6 +644,39 @@
   border-radius: 4px;
 }
 
+/* The strip under the list that resizes it (`ListResizer`), like the side
+   panel's border turned on its side. */
+.list-resizer {
+  position: relative;
+  height: 10px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.list-resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 28px;
+  height: 2px;
+  margin-left: -14px;
+  border-top: 2px dotted var(--border);
+}
+
+.list-resizer:hover::after,
+.list-resizer:focus-visible::after,
+.list-resizer:active::after {
+  left: 0;
+  width: 100%;
+  margin-left: 0;
+  border-top: 2px solid var(--accent);
+}
+
+.list-resizer:focus-visible {
+  outline: none;
+}
+
 .cortina-picker li {
   display: flex;
   gap: 6px;

@@ -88,7 +88,7 @@ src-tauri/src/
                         crashes; `follow` runs the deck-event loops, recording what they can't handle
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
-  shared/               helpers used by several features (modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app)
+  shared/               helpers used by several features (useSize.ts: an element's size, and the drag threshold for the resize strips; modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
   milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; SideDivider.tsx and sideWidth.ts: the border that resizes it; panel/: one file per tab's view

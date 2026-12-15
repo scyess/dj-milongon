@@ -28,6 +28,7 @@ export function settingsHandlers(
     cortinaFolder: null,
     appearance: "system",
     sidePanelWidth: 300,
+    cortinaListHeight: null,
   },
   choose: () => string | null = () => null,
   tags: FoundTag[] = [],

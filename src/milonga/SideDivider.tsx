@@ -1,12 +1,6 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type PointerEvent,
-  type RefObject,
-} from "react";
+import { useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { usePreferencesStore } from "../settings/preferencesStore";
+import { DRAG_THRESHOLD, useSize } from "../shared/useSize";
 import {
   BIG_STEP,
   clampSide,
@@ -29,23 +23,6 @@ type Props = {
 };
 
 /**
- * The body's width, followed as the window changes (0 until it's known, or
- * where there's no ResizeObserver, as in the tests).
- */
-function useWidthOf(body: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const node = body.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    // It reports the size once at the start, then on every change.
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [body]);
-  return width;
-}
-
-/**
  * The border between the milonga and the side panel: drag it to resize the
  * panel (saved for the app once let go), double-click it to go back to the
  * default width, or move it with the arrow keys (Shift: further). It's a
@@ -57,7 +34,9 @@ export function SideDivider({ body, width, onDrag, controls }: Props) {
   const dragged = useRef<number | null>(null);
   /** The pointer moved since the press: only then is the width saved. */
   const moved = useRef(false);
-  const bodyWidth = useWidthOf(body);
+  const bodyWidth = useSize(body).width;
+  /** Where the press was: a wobble smaller than DRAG_THRESHOLD isn't a drag. */
+  const pressedAt = useRef(0);
 
   const limit = (next: number, within: number) => clampSide(next, within || Infinity);
   const shown = limit(width, bodyWidth);
@@ -73,12 +52,14 @@ export function SideDivider({ body, width, onDrag, controls }: Props) {
     event.currentTarget.setPointerCapture(event.pointerId);
     dragged.current = limit(width, liveWidth());
     moved.current = false;
+    pressedAt.current = event.clientX;
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const rect = body.current?.getBoundingClientRect();
     if (dragged.current === null || !rect) return;
     // No button held any more (a release the page never saw): it's over.
     if (event.buttons === 0) return end(true);
+    if (!moved.current && Math.abs(event.clientX - pressedAt.current) < DRAG_THRESHOLD) return;
     dragged.current = limit(sideFromPointer(rect.right, event.clientX), rect.width);
     moved.current = true;
     onDrag(dragged.current);

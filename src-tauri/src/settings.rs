@@ -17,7 +17,7 @@ use crate::playback::control::FULL_VOLUME;
 use crate::tracks::tags::TagMapping;
 
 /// How the DJ likes the app to behave, set in the Settings window (and the
-/// side panel's width, set by dragging its border).
+/// side panel's width and the cortina list's height, set by dragging).
 ///
 /// A field missing from the file takes its value from
 /// `Preferences::default()` (`#[serde(default)]` on the struct).
@@ -43,8 +43,16 @@ pub struct Preferences {
     pub appearance: Appearance,
     /// The side panel's width in the main window, in CSS pixels. The page
     /// keeps it between its limits for the window's width; here it's only
-    /// kept sensible (`tidy`).
+    /// kept sensible (`tidy`). A value that can't be read is the default,
+    /// without losing the other preferences.
+    #[serde(deserialize_with = "width_or_default")]
     pub side_panel_width: u32,
+    /// The height of a cortina slot's list of the cortina folder's files,
+    /// in CSS pixels, once the DJ has dragged it (`None`: the page's own,
+    /// up to 40% of the window). Kept between 150 and 2000 (`tidy`).
+    #[serde(deserialize_with = "or_default")]
+    #[ts(optional = nullable)]
+    pub cortina_list_height: Option<u32>,
 }
 
 /// The side panel's width to start with.
@@ -53,6 +61,9 @@ const DEFAULT_SIDE_PANEL_WIDTH: u32 = 300;
 /// it to fit the window anyway.
 const MIN_SIDE_PANEL_WIDTH: u32 = 200;
 const MAX_SIDE_PANEL_WIDTH: u32 = 4000;
+/// The cortina list's heights (owner's minimum, 2026-12-15).
+const MIN_CORTINA_LIST_HEIGHT: u32 = 150;
+const MAX_CORTINA_LIST_HEIGHT: u32 = 2000;
 
 /// The app's appearance (the Settings window's choice): the main window's
 /// colors, and the system's parts of the app (title bars, menus, dialogs:
@@ -78,6 +89,7 @@ impl Default for Preferences {
             cortina_folder: None,
             appearance: Appearance::System,
             side_panel_width: DEFAULT_SIDE_PANEL_WIDTH,
+            cortina_list_height: None,
         }
     }
 }
@@ -93,6 +105,9 @@ impl Preferences {
             side_panel_width: self
                 .side_panel_width
                 .clamp(MIN_SIDE_PANEL_WIDTH, MAX_SIDE_PANEL_WIDTH),
+            cortina_list_height: self
+                .cortina_list_height
+                .map(|h| h.clamp(MIN_CORTINA_LIST_HEIGHT, MAX_CORTINA_LIST_HEIGHT)),
             ..self
         }
     }
@@ -151,6 +166,12 @@ where
 {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// The side panel's width, or its default (not `u32`'s 0) if it can't be read.
+fn width_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or(DEFAULT_SIDE_PANEL_WIDTH))
 }
 
 impl Settings {
@@ -333,6 +354,7 @@ mod tests {
                 cortina_folder: Some("/Music/Cortinas".into()),
                 appearance: Appearance::Light,
                 side_panel_width: 420,
+                cortina_list_height: Some(500),
             },
             volumes: Volumes {
                 main: 80,
@@ -521,6 +543,34 @@ mod tests {
         assert_eq!(width(450), 450);
         assert_eq!(width(10), 200);
         assert_eq!(width(90_000), 4000);
+    }
+
+    #[test]
+    fn the_cortina_list_has_the_pages_height_until_dragged_then_150_to_2000() {
+        assert_eq!(Preferences::default().cortina_list_height, None);
+        let height = |cortina_list_height| {
+            Preferences {
+                cortina_list_height,
+                ..Preferences::default()
+            }
+            .tidy()
+            .cortina_list_height
+        };
+        assert_eq!(height(None), None);
+        assert_eq!(height(Some(450)), Some(450));
+        assert_eq!(height(Some(100)), Some(150));
+        assert_eq!(height(Some(9000)), Some(2000));
+    }
+
+    #[test]
+    fn a_size_that_cant_be_read_is_the_default_and_the_rest_is_kept() {
+        let edited: Preferences = serde_json::from_str(
+            r#"{"sidePanelWidth": "wide", "cortinaListHeight": -5, "defaultFadeMs": 5000}"#,
+        )
+        .unwrap();
+        assert_eq!(edited.side_panel_width, 300);
+        assert_eq!(edited.cortina_list_height, None);
+        assert_eq!(edited.default_fade_ms, 5000);
     }
 
     #[test]

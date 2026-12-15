@@ -3,7 +3,7 @@ import type { Appearance } from "./Appearance";
 
 /**
  * How the DJ likes the app to behave, set in the Settings window (and the
- * side panel's width, set by dragging its border).
+ * side panel's width and the cortina list's height, set by dragging).
  *
  * A field missing from the file takes its value from
  * `Preferences::default()` (`#[serde(default)]` on the struct).
@@ -34,6 +34,13 @@ appearance: Appearance,
 /**
  * The side panel's width in the main window, in CSS pixels. The page
  * keeps it between its limits for the window's width; here it's only
- * kept sensible (`tidy`).
+ * kept sensible (`tidy`). A value that can't be read is the default,
+ * without losing the other preferences.
  */
-sidePanelWidth: number, };
+sidePanelWidth: number, 
+/**
+ * The height of a cortina slot's list of the cortina folder's files,
+ * in CSS pixels, once the DJ has dragged it (`None`: the page's own,
+ * up to 40% of the window). Kept between 150 and 2000 (`tidy`).
+ */
+cortinaListHeight?: number | null, };

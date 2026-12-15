@@ -53,6 +53,7 @@ describe("the Settings window", () => {
           cortinaFolder: null,
           appearance: "system",
           sidePanelWidth: 300,
+          cortinaListHeight: null,
         },
       },
     ]);
@@ -116,6 +117,7 @@ describe("the Settings window", () => {
         cortinaFolder: null,
         appearance: "system",
         sidePanelWidth: 300,
+        cortinaListHeight: null,
       }),
     });
     await openFromMenu();
@@ -138,6 +140,7 @@ describe("the Settings window", () => {
           cortinaFolder: null,
           appearance: "system",
           sidePanelWidth: 300,
+          cortinaListHeight: null,
         },
       },
     ]);
@@ -155,6 +158,7 @@ describe("the Settings window", () => {
         cortinaFolder: null,
         appearance: "system",
         sidePanelWidth: 300,
+        cortinaListHeight: null,
       },
     });
     await openFromMenu();
