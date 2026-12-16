@@ -738,6 +738,26 @@ impl Milonga {
         Ok(())
     }
 
+    /// Whether removing tanda `index` would lose a cortina (`remove_tanda`:
+    /// the slots on either side become one, keeping a cortina if either had
+    /// one, the earlier if both did). It does if both slots have one (the
+    /// later goes), for the first tanda if the slot after it has one, and
+    /// for the last if the slot before it has one. For the question asked
+    /// before removing (owner's rule, 2026-12-16: warn only then).
+    pub fn removal_loses_cortina(&self, index: usize) -> bool {
+        let slots = self.cortinas().count();
+        let filled = |slot: usize| self.cortinas().nth(slot).is_some_and(|s| s.path.is_some());
+        if slots == 0 || index > slots {
+            false
+        } else if index == 0 {
+            filled(0)
+        } else if index == slots {
+            filled(index - 1)
+        } else {
+            filled(index - 1) && filled(index)
+        }
+    }
+
     /// Removes a tanda. The gaps before and after it become one slot, which
     /// keeps a cortina if either had one (the earlier one if both did). The
     /// slot that stays is the one whose cortina stays (the earlier one if
@@ -964,6 +984,48 @@ mod tests {
             Err(EditError::NoSuchTanda(7))
         );
         assert_eq!((&milonga, ids(&milonga)), (&before, before_ids));
+    }
+
+    #[test]
+    fn removing_a_tanda_says_whether_it_loses_a_cortina_as_it_does() {
+        /// Tandas, cortinas, the tanda removed, and whether a cortina goes.
+        type Case<'a> = (&'a [&'a str], &'a [&'a str], usize, bool);
+        // Each layout: the question warns exactly when the removal drops a
+        // cortina (`remove_tanda` never fills a slot, so a lost cortina is
+        // one filled slot fewer, even with the same file in both).
+        let cases: [Case; 14] = [
+            (&["A"], &[], 0, false),
+            (&["A", "B"], &["c1"], 0, true),
+            (&["A", "B"], &["c1"], 1, true),
+            (&["A", "B"], &[""], 0, false),
+            (&["A", "B"], &[""], 1, false),
+            (&["A", "B", "C"], &["c1", ""], 0, true),
+            (&["A", "B", "C"], &["", "c2"], 0, false),
+            (&["A", "B", "C"], &["c1", "c2"], 1, true),
+            (&["A", "B", "C"], &["c", "c"], 1, true),
+            (&["A", "B", "C"], &["", "c2"], 1, false),
+            (&["A", "B", "C"], &["c1", ""], 1, false),
+            (&["A", "B", "C"], &["", ""], 1, false),
+            (&["A", "B", "C"], &["", "c2"], 2, true),
+            (&["A", "B", "C"], &["c1", ""], 2, false),
+        ];
+        let filled = |m: &Milonga| m.cortinas().filter(|s| s.path.is_some()).count();
+        for (tandas, cortinas, index, loses) in cases {
+            let mut milonga = layout(tandas, cortinas);
+            let before = filled(&milonga);
+            assert_eq!(
+                milonga.removal_loses_cortina(index),
+                loses,
+                "{cortinas:?} {index}"
+            );
+            milonga.remove_tanda(index).unwrap();
+            assert_eq!(
+                before - filled(&milonga),
+                usize::from(loses),
+                "{cortinas:?} {index}"
+            );
+        }
+        assert!(!layout(&["A"], &[]).removal_loses_cortina(5));
     }
 
     #[test]

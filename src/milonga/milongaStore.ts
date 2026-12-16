@@ -139,16 +139,19 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
   }
 
   /**
-   * Removes the tanda with `id`, asking first if it has tracks. Found by id
-   * when its turn comes (a second click on its × can wait behind the first):
+   * Removes the tanda with `id`, asking first if it has tracks or if a
+   * cortina would go with it (owner's rule, 2026-12-16). Found by id when
+   * its turn comes (a second click on its × can wait behind the first):
    * gone by then, nothing happens.
    */
   async function removeTanda(id: ItemId) {
     const tandas = get().view?.tandas ?? [];
     const index = tandas.findIndex((tanda) => tanda.id === id);
     if (index === -1) return;
-    if (tandas[index].tracks.length > 0 && !(await ipc.confirmRemoveTanda(`Tanda ${index + 1}`)))
-      return;
+    const tanda = tandas[index];
+    const label = `Tanda ${index + 1}`;
+    const ask = tanda.tracks.length > 0 || tanda.removalLosesCortina;
+    if (ask && !(await ipc.confirmRemoveTanda(label, tanda.removalLosesCortina))) return;
     await applyEdit({ kind: "removeTanda", index });
   }
 

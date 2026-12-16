@@ -192,6 +192,9 @@ pub struct TandaView {
     pub overrides: TandaOverrides,
     /// Its own look for the display, and whether it's used.
     pub display: OwnLook,
+    /// Removing it would lose a cortina (the question before removing says
+    /// so only then).
+    pub removal_loses_cortina: bool,
     pub tracks: Vec<TrackView>,
     /// How long the tanda takes, with the gap after each of its tracks.
     pub time: RunningTime,
@@ -614,7 +617,8 @@ impl Session {
         let tandas: Vec<TandaView> = self
             .milonga
             .tandas()
-            .map(|tanda| {
+            .enumerate()
+            .map(|(index, tanda)| {
                 let tracks: Vec<TrackView> = tanda
                     .tracks
                     .iter()
@@ -628,6 +632,7 @@ impl Session {
                     derived,
                     overrides: tanda.overrides.clone(),
                     display: tanda.display.clone(),
+                    removal_loses_cortina: self.milonga.removal_loses_cortina(index),
                     time: tanda_time(
                         tracks.iter().map(|t| TrackTime {
                             ms: t.track.duration_ms,
@@ -1120,6 +1125,33 @@ mod tests {
         session.apply(Edit::RemoveTrack { at: pos(0, 0) }).unwrap();
         session.apply(Edit::RemoveTanda { index: 1 }).unwrap();
         assert_eq!(titles(&session.view()), [vec!["A"]]);
+    }
+
+    #[test]
+    fn each_tanda_says_whether_removing_it_would_lose_a_cortina() {
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        for title in ["A", "B", "C"] {
+            session
+                .add_tracks(vec![track(title, None)], DropTarget::NewTanda)
+                .unwrap();
+        }
+        let loses = |session: &Session| -> Vec<bool> {
+            let view = session.view();
+            view.tandas
+                .iter()
+                .map(|t| t.removal_loses_cortina)
+                .collect()
+        };
+        assert_eq!(loses(&session), [false, false, false]);
+        // Only the second slot filled: only the last tanda would lose it.
+        session
+            .add_tracks(vec![track("c2", None)], DropTarget::Cortina { slot: 1 })
+            .unwrap();
+        assert_eq!(loses(&session), [false, false, true]);
+        session
+            .add_tracks(vec![track("c1", None)], DropTarget::Cortina { slot: 0 })
+            .unwrap();
+        assert_eq!(loses(&session), [true, true, true]);
     }
 
     #[test]

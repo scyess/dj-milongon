@@ -421,6 +421,7 @@ mod tests {
             derived: info(orchestra),
             overrides: TandaOverrides::default(),
             display: OwnLook::default(),
+            removal_loses_cortina: false,
             tracks,
             time: RunningTime::default(),
         }

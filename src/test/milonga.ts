@@ -74,6 +74,7 @@ export function makeTanda(titles: string[], info: Partial<TandaView["info"]> = {
     overrides: {},
     // Rust leaves the default (the milonga's look) out.
     display: {},
+    removalLosesCortina: false,
     tracks,
     // As Rust would time them with no gap.
     time: { ms: tracks.reduce((sum, t) => sum + (t.track.durationMs ?? 0), 0), unknown: 0 },

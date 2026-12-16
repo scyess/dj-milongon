@@ -65,9 +65,20 @@ export function confirmWriteTags(fileName: string, changes: number): Promise<boo
   });
 }
 
+/**
+ * The question before removing a tanda: it mentions its cortina only if one
+ * would be lost (`losesCortina`, from Rust: the slots on either side merge,
+ * keeping a cortina if either had one). The owner's wording (2026-12-16).
+ */
+export function removeTandaQuestion(label: string, losesCortina: boolean): string {
+  return losesCortina
+    ? `Remove ${label} and its cortina from the milonga?`
+    : `Remove ${label} from the milonga?`;
+}
+
 /** Asks before removing a tanda that still has tracks. */
-export function confirmRemoveTanda(label: string): Promise<boolean> {
-  return ask(`Remove ${label} and its from the milonga?`, {
+export function confirmRemoveTanda(label: string, losesCortina: boolean): Promise<boolean> {
+  return ask(removeTandaQuestion(label, losesCortina), {
     title: "Remove tanda?",
     kind: "warning",
     okLabel: "Remove",

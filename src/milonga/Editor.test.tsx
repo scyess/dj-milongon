@@ -479,6 +479,37 @@ describe("removing", () => {
     expect(calls.filter((c) => c.cmd === "plugin:dialog|message")).toHaveLength(1);
   });
 
+  it("mentions the tanda's cortina only if one would be lost, as Rust says", async () => {
+    const view = milonga();
+    view.tandas[0] = { ...view.tandas[0], removalLosesCortina: true };
+    view.tandas[1] = { ...view.tandas[1], removalLosesCortina: false };
+    const { user, calls } = await setup(view, { "plugin:dialog|message": () => "Cancel" });
+    const asked = () =>
+      calls.filter((c) => c.cmd === "plugin:dialog|message").map((c) => c.args.message);
+
+    await user.click(screen.getByRole("button", { name: "Remove Tanda 1" }));
+    await user.click(screen.getByRole("button", { name: "Remove Tanda 2" }));
+    await waitFor(() =>
+      expect(asked()).toEqual([
+        "Remove Tanda 1 and its cortina from the milonga?",
+        "Remove Tanda 2 from the milonga?",
+      ]),
+    );
+  });
+
+  it("asks before removing an empty tanda whose cortina would go with it", async () => {
+    const view = milonga();
+    view.tandas[1] = { ...view.tandas[1], tracks: [], removalLosesCortina: true };
+    const { user, calls } = await setup(view, { "plugin:dialog|message": () => "Cancel" });
+    await user.click(screen.getByRole("button", { name: "Remove Tanda 2" }));
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.cmd === "plugin:dialog|message").map((c) => c.args.message),
+      ).toEqual(["Remove Tanda 2 and its cortina from the milonga?"]),
+    );
+    expect(edits(calls)).toHaveLength(0);
+  });
+
   it("removes an empty tanda with its × without asking", async () => {
     const view = milonga();
     view.tandas[1] = { ...view.tandas[1], tracks: [] };

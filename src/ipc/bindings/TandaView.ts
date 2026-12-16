@@ -23,7 +23,12 @@ derived: TandaInfo, overrides: TandaOverrides,
 /**
  * Its own look for the display, and whether it's used.
  */
-display: OwnLook, tracks: Array<TrackView>, 
+display: OwnLook, 
+/**
+ * Removing it would lose a cortina (the question before removing says
+ * so only then).
+ */
+removalLosesCortina: boolean, tracks: Array<TrackView>, 
 /**
  * How long the tanda takes, with the gap after each of its tracks.
  */
