@@ -7,8 +7,8 @@ const SETTINGS_MENU_ID: &str = "settings";
 
 const ABOUT_MENU_ID: &str = "about";
 
-#[cfg(not(target_os = "macos"))]
-const EXIT_MENU_ID: &str = "exit";
+/// Quit (macOS, ⌘Q) or Exit (Windows): both close the main window.
+const QUIT_MENU_ID: &str = "quit";
 
 /// The app's menus, with "About DJ Milongón" and "Settings…" (Ctrl+, or
 /// ⌘,). Each brings the main window forward and asks it to show that window
@@ -18,6 +18,8 @@ const EXIT_MENU_ID: &str = "exit";
 ///   (⌘, also works from the display window). Its items name the app
 ///   explicitly: the defaults take the running program's name, which is
 ///   "dj-milongon" in `tauri dev` (the installed app's is "DJ Milongón").
+///   Quit (⌘Q) is the app's own item, not the system's: the system's ends
+///   the app without asking about unsaved changes.
 /// - Windows: a menu bar on the main window only (an app-wide one would put
 ///   it on the dancers' display window too): File (Settings…, Exit) and
 ///   Help (About DJ Milongón).
@@ -34,11 +36,25 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         match event.id().as_ref() {
             SETTINGS_MENU_ID => ask(OPEN_SETTINGS_EVENT),
             ABOUT_MENU_ID => ask(OPEN_ABOUT_EVENT),
-            // Exit closes the main window as its × does: the page first asks
-            // about unsaved changes, and the display window goes with it.
-            #[cfg(not(target_os = "macos"))]
-            EXIT_MENU_ID => {
-                let _ = main.close();
+            // Quit and Exit close the main window as its × does: the page
+            // first asks about unsaved changes (Close Milonga), and the
+            // display window goes with it, so the app ends.
+            // Brought forward first: the question is a sheet on the main
+            // window, which may be minimized, or behind the full-screen
+            // display.
+            QUIT_MENU_ID => {
+                let state = app.state::<AppState>();
+                let problems = state.problems();
+                if let Err(err) = main
+                    .unminimize()
+                    .and_then(|()| main.show())
+                    .and_then(|()| main.set_focus())
+                {
+                    problems.record("bringing the window forward to quit", err);
+                }
+                if let Err(err) = main.close() {
+                    problems.record("quitting", err);
+                }
             }
             _ => {}
         }
@@ -86,7 +102,13 @@ fn attach_menu(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::show_all(app, None)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, Some(&format!("Quit {name}")))?,
+            &MenuItem::with_id(
+                app,
+                QUIT_MENU_ID,
+                format!("Quit {name}"),
+                true,
+                Some("CmdOrCtrl+Q"),
+            )?,
         ],
     )?;
     // The default menus (File, Edit, View, Window, Help), with this one first
@@ -115,7 +137,7 @@ fn attach_menu(app: &AppHandle) -> tauri::Result<()> {
         true,
         Some("CmdOrCtrl+,"),
     )?;
-    let exit = MenuItem::with_id(app, EXIT_MENU_ID, "E&xit", true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, QUIT_MENU_ID, "E&xit", true, None::<&str>)?;
     let file = Submenu::with_items(
         app,
         "&File",

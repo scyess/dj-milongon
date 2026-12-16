@@ -73,10 +73,10 @@ export type MilongaState = {
   /** Save and Save As never touch playback or the display. */
   save: () => Promise<void>;
   saveAs: () => Promise<void>;
-  /** Asks about unsaved changes if there are any. True if it's fine to proceed. */
-  confirmDiscard: () => Promise<boolean>;
+  /** Asks about unsaved changes if there are any (save, discard or cancel). True if it's fine to proceed. */
+  settleUnsaved: () => Promise<boolean>;
   /**
-   * Before the window closes: asks about unsaved changes, as `confirmDiscard`.
+   * Before the window closes: asks about unsaved changes, as `settleUnsaved`.
    * If it's fine to close, the copy of unsaved changes goes too: they were
    * discarded on purpose, so the next start mustn't offer them back.
    */
@@ -132,10 +132,44 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     return queue;
   }
 
-  async function confirmDiscard(): Promise<boolean> {
+  /**
+   * Before the open milonga is closed: with unsaved changes, asks (Close
+   * Milonga): save them first (as Save does, choosing a file if it has
+   * none), discard them, or cancel. True if it's fine to go on: nothing
+   * unsaved, discarded, or saved (not if saving was cancelled or failed).
+   */
+  async function settleUnsaved(): Promise<boolean> {
     const view = get().view;
-    return !view?.dirty || ipc.confirmDiscard(view.name);
+    if (!view?.dirty) return true;
+    const choice = await ipc.confirmClose(view.name);
+    switch (choice) {
+      case "cancel":
+        return false;
+      case "discard":
+        return true;
+      case "save":
+        if (view.path) show(await ipc.saveMilonga(null));
+        else await saveAs();
+        return !get().view?.dirty;
+    }
   }
+
+  /**
+   * Like `enqueue`, for an action with an answer: it runs in turn, after
+   * what's queued (an edit typed just before, a drop still being read), and
+   * its error is the caller's.
+   */
+  function inTurn<T>(action: () => Promise<T>): Promise<T> {
+    const result = queue.then(action);
+    queue = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+
+  /** The window's close request being answered (a second one shares it). */
+  let closing: Promise<boolean> | null = null;
 
   /**
    * Before another milonga replaces the open one: asks whether to stop the
@@ -147,7 +181,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
   async function readyToReplace(then: "new" | "open"): Promise<{ stop: boolean } | null> {
     const playing = usePlayerStore.getState().playback?.state === "playing";
     if (playing && !(await ipc.confirmStopPlaying(then))) return null;
-    if (!(await confirmDiscard())) return null;
+    if (!(await settleUnsaved())) return null;
     return { stop: playing };
   }
 
@@ -249,12 +283,28 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     openTab: (tab) => set({ tab }),
 
-    confirmClose: async () => {
-      if (!(await confirmDiscard())) return false;
-      // If this fails, the next start offers the discarded changes back:
-      // better than closing with them lost for sure, or not closing.
-      await ipc.clearRecovery().catch(() => {});
-      return true;
+    confirmClose: () => {
+      // Asked again (⌘Q twice) while the question is up: the same answer.
+      closing ??= (async () => {
+        try {
+          // In turn: after an edit just typed, or a drop still being read,
+          // so the question (and a save) sees the milonga as it is.
+          set({ busy: true, error: null });
+          if (!(await inTurn(settleUnsaved))) return false;
+        } catch (err) {
+          // Saving failed: say why, and stay open.
+          set({ error: message(err) });
+          return false;
+        } finally {
+          set({ busy: pending > 0 });
+          closing = null;
+        }
+        // If this fails, the next start offers the discarded changes back:
+        // better than closing with them lost for sure, or not closing.
+        await ipc.clearRecovery().catch(() => {});
+        return true;
+      })();
+      return closing;
     },
 
     offerRecovery: () =>
@@ -318,6 +368,6 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
         });
       }),
 
-    confirmDiscard,
+    settleUnsaved,
   };
 });

@@ -421,13 +421,94 @@ describe("MilongaPane", () => {
     it("discards unsaved changes when the DJ confirms", async () => {
       const user = userEvent.setup();
       await renderPane(twoTandas, {
-        "plugin:dialog|message": () => "Discard",
+        "plugin:dialog|message": () => "Discard Changes",
         milonga_new: () => done(makeView()),
       });
 
       await user.click(screen.getByRole("button", { name: "New" }));
 
       expect(await screen.findByText(/Drag tracks or folders/)).toBeInTheDocument();
+    });
+
+    it("asks to save, discard or cancel, titled Close Milonga", async () => {
+      const user = userEvent.setup();
+      const calls = await renderPane(twoTandas, {
+        "plugin:dialog|message": () => "Cancel",
+      });
+      await user.click(screen.getByRole("button", { name: "New" }));
+      await waitFor(() => expect(called(calls, "plugin:dialog|message")).toHaveLength(1));
+      const asked = called(calls, "plugin:dialog|message")[0].args;
+      expect(asked).toMatchObject({
+        title: "Close Milonga",
+        message: expect.stringContaining("haven't been saved and will be lost"),
+        buttons: { YesNoCancelCustom: ["Save Milonga and Close", "Discard Changes", "Cancel"] },
+      });
+    });
+
+    it("saves the changes first, then goes on, when the DJ chooses to", async () => {
+      const user = userEvent.setup();
+      const saved = { ...twoTandas, path: "/m/Saturday.milonga", dirty: false };
+      const calls = await renderPane(
+        { ...twoTandas, path: "/m/Saturday.milonga" },
+        {
+          "plugin:dialog|message": () => "Save Milonga and Close",
+          milonga_save: () => saved,
+          milonga_new: () => done(makeView()),
+        },
+      );
+      await user.click(screen.getByRole("button", { name: "New" }));
+      expect(await screen.findByText(/Drag tracks or folders/)).toBeInTheDocument();
+      expect(calls.map((c) => c.cmd).filter((c) => c.startsWith("milonga_"))).toContain(
+        "milonga_save",
+      );
+      const order = calls.map((c) => c.cmd);
+      expect(order.indexOf("milonga_save")).toBeLessThan(order.indexOf("milonga_new"));
+    });
+
+    it("doesn't go on if saving is cancelled in the Save dialog", async () => {
+      const user = userEvent.setup();
+      const calls = await renderPane(twoTandas, {
+        "plugin:dialog|message": () => "Save Milonga and Close",
+        "plugin:dialog|save": () => null,
+        milonga_new: () => done(makeView()),
+      });
+      await user.click(screen.getByRole("button", { name: "New" }));
+      await waitFor(() => expect(called(calls, "plugin:dialog|save")).toHaveLength(1));
+      expect(called(calls, "milonga_new")).toHaveLength(0);
+      expect(screen.getByRole("region", { name: "Tanda 1" })).toBeInTheDocument();
+    });
+
+    it("saves an untitled milonga to the file picked first, then goes on", async () => {
+      const user = userEvent.setup();
+      const saved = { ...twoTandas, path: "/m/Friday.milonga", dirty: false };
+      const calls = await renderPane(twoTandas, {
+        "plugin:dialog|message": () => "Save Milonga and Close",
+        "plugin:dialog|save": () => "/m/Friday.milonga",
+        milonga_save: () => saved,
+        milonga_new: () => done(makeView()),
+      });
+      await user.click(screen.getByRole("button", { name: "New" }));
+      expect(await screen.findByText(/Drag tracks or folders/)).toBeInTheDocument();
+      expect(called(calls, "milonga_save").map((c) => c.args)).toEqual([
+        { path: "/m/Friday.milonga" },
+      ]);
+    });
+
+    it("doesn't go on if saving fails, and says why", async () => {
+      const user = userEvent.setup();
+      const calls = await renderPane(
+        { ...twoTandas, path: "/m/Saturday.milonga" },
+        {
+          "plugin:dialog|message": () => "Save Milonga and Close",
+          milonga_save: () => {
+            throw new Error("The disk is full");
+          },
+          milonga_new: () => done(makeView()),
+        },
+      );
+      await user.click(screen.getByRole("button", { name: "New" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("The disk is full");
+      expect(called(calls, "milonga_new")).toHaveLength(0);
     });
 
     it("opens the file picked in the Open dialog without asking when nothing is unsaved", async () => {

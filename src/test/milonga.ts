@@ -142,7 +142,7 @@ type Handler = (args: Record<string, unknown>) => unknown;
  *
  * Dialogs go through IPC too: `plugin:dialog|open` and `plugin:dialog|save`
  * return a path or null; `plugin:dialog|message` returns the clicked
- * button's label ("Discard" or "Cancel" for our unsaved-changes question).
+ * button's label (for our unsaved-changes question, "Save Milonga and Close", "Discard Changes" or "Cancel").
  *
  * Events are mocked too: what the UI `listen`s to, a test can `emit`.
  */

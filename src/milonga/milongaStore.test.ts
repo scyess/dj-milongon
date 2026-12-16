@@ -1,3 +1,4 @@
+import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PlayState } from "../ipc/bindings/PlayState";
 import { initialPlayerState, usePlayerStore } from "../player/playerStore";
@@ -376,11 +377,67 @@ describe("New and Open while a milonga plays", () => {
       const calls = fakeBackend({
         milonga_view: () => makeView({ name: "Saturday", dirty: true }),
         recovery_clear: () => null,
-        "plugin:dialog|message": () => "Discard",
+        "plugin:dialog|message": () => "Discard Changes",
       });
       await useMilongaStore.getState().load();
       expect(await useMilongaStore.getState().confirmClose()).toBe(true);
       expect(calls.filter((c) => c.cmd === "recovery_clear")).toHaveLength(1);
+    });
+
+    it("saves the changes first when the DJ chooses to, then closes", async () => {
+      const saturday = makeView({ name: "Saturday", path: "/m/Saturday.milonga", dirty: true });
+      const calls = fakeBackend({
+        milonga_view: () => saturday,
+        milonga_save: () => ({ ...saturday, dirty: false }),
+        recovery_clear: () => null,
+        "plugin:dialog|message": () => "Save Milonga and Close",
+      });
+      await useMilongaStore.getState().load();
+      expect(await useMilongaStore.getState().confirmClose()).toBe(true);
+      expect(calls.map((c) => c.cmd)).toEqual(
+        expect.arrayContaining(["milonga_save", "recovery_clear"]),
+      );
+    });
+
+    it("stays open if saving fails, and says why", async () => {
+      const saturday = makeView({ name: "Saturday", path: "/m/Saturday.milonga", dirty: true });
+      fakeBackend({
+        milonga_view: () => saturday,
+        milonga_save: () => {
+          throw new Error("The disk is full");
+        },
+        "plugin:dialog|message": () => "Save Milonga and Close",
+      });
+      await useMilongaStore.getState().load();
+      expect(await useMilongaStore.getState().confirmClose()).toBe(false);
+      expect(useMilongaStore.getState().error).toContain("The disk is full");
+    });
+
+    it("asks once for two close requests, after the edits already queued", async () => {
+      const saturday = makeView({ name: "Saturday", path: "/m/Saturday.milonga", dirty: true });
+      let answer: (label: string) => void = () => {};
+      const calls = fakeBackend({
+        milonga_view: () => saturday,
+        milonga_edit: () => saturday,
+        milonga_save: () => ({ ...saturday, dirty: false }),
+        recovery_clear: () => null,
+        "plugin:dialog|message": () => new Promise((resolve) => (answer = resolve)),
+      });
+      await useMilongaStore.getState().load();
+      // An edit typed just before ⌘Q, then ⌘Q twice.
+      const edited = useMilongaStore.getState().edit({ kind: "setFadeMs", ms: 4000 });
+      const first = useMilongaStore.getState().confirmClose();
+      const second = useMilongaStore.getState().confirmClose();
+      await edited;
+      await waitFor(() =>
+        expect(calls.filter((c) => c.cmd === "plugin:dialog|message")).toHaveLength(1),
+      );
+      answer("Save Milonga and Close");
+      expect(await first).toBe(true);
+      expect(await second).toBe(true);
+      const order = calls.map((c) => c.cmd);
+      expect(order.indexOf("milonga_edit")).toBeLessThan(order.indexOf("milonga_save"));
+      expect(order.filter((c) => c === "plugin:dialog|message")).toHaveLength(1);
     });
 
     it("cancelled keeps the changes and their copy", async () => {

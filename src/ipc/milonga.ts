@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import type { DropResult } from "./bindings/DropResult";
 import type { DropTarget } from "./bindings/DropTarget";
 import type { Edit } from "./bindings/Edit";
@@ -115,14 +115,27 @@ export function confirmStopPlaying(then: "new" | "open"): Promise<boolean> {
   });
 }
 
-/** Asks whether to throw away unsaved changes. */
-export function confirmDiscard(name: string): Promise<boolean> {
-  return ask(`Your changes to “${name}” haven't been saved and will be lost.`, {
-    title: "Discard unsaved changes?",
+/** The DJ's answer about unsaved changes, before the milonga is closed. */
+export type CloseChoice = "save" | "discard" | "cancel";
+
+export const SAVE_AND_CLOSE = "Save Milonga and Close";
+export const DISCARD_CHANGES = "Discard Changes";
+
+/**
+ * Before the open milonga is closed (New, Open, quitting) with unsaved
+ * changes: save them first, throw them away, or don't close (owner's
+ * wording, 2026-12-15). The dialog gives back the label clicked.
+ */
+export async function confirmClose(name: string): Promise<CloseChoice> {
+  const answer = await message(`Your changes to “${name}” haven't been saved and will be lost.`, {
+    title: "Close Milonga",
     kind: "warning",
-    okLabel: "Discard",
-    cancelLabel: "Cancel",
+    buttons: { yes: SAVE_AND_CLOSE, no: DISCARD_CHANGES, cancel: "Cancel" },
   });
+  // Escape, or the dialog's close box, answers "Cancel".
+  if (answer === SAVE_AND_CLOSE) return "save";
+  if (answer === DISCARD_CHANGES) return "discard";
+  return "cancel";
 }
 
 /** Unsaved changes an earlier run left (it ended without saving them), if any. */

@@ -86,7 +86,12 @@ function App() {
   useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
-    onCloseRequested(() => useMilongaStore.getState().confirmClose()).then((fn) => {
+    onCloseRequested(() => {
+      // A field being typed in commits on blur, so its edit is queued before
+      // the question (as for ⌘N/⌘O/⌘S).
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return useMilongaStore.getState().confirmClose();
+    }).then((fn) => {
       if (cancelled) fn();
       else unlisten = fn;
     });

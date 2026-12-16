@@ -191,7 +191,8 @@ pub fn run() {
         .build(context())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // Quitting (⌘Q too, which doesn't ask the window first): a
+            // Quitting (⌘Q closes the main window first, which asks about
+            // unsaved changes; the Dock's Quit, or logging out, doesn't): a
             // change still waiting to be copied is written now.
             if let tauri::RunEvent::Exit = event {
                 app.state::<AppState>().recovery().flush();
