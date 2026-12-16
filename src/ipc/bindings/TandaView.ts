@@ -13,6 +13,19 @@ export type TandaView = {
  */
 id: ItemId, 
 /**
+ * The name the DJ gave it, if any: what its rename field opens with.
+ */
+name?: string | null, 
+/**
+ * What the DJ sees it called: its name, or `place_label`.
+ */
+label: string, 
+/**
+ * What it's called by its place ("Tanda N"): without a name, and what
+ * an empty name falls back to.
+ */
+placeLabel: string, 
+/**
  * The header the DJ sees: `derived` with `overrides` applied.
  */
 info: TandaInfo, 

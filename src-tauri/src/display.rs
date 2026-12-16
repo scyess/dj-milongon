@@ -417,6 +417,9 @@ mod tests {
     fn tanda(orchestra: &str, tracks: Vec<TrackView>) -> TandaView {
         TandaView {
             id: ItemId::default(),
+            name: None,
+            label: "Tanda".to_owned(),
+            place_label: "Tanda".to_owned(),
             info: info(orchestra),
             derived: info(orchestra),
             overrides: TandaOverrides::default(),

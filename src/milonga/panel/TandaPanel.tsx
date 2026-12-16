@@ -3,6 +3,7 @@ import type { TandaOverrides } from "../../ipc/bindings/TandaOverrides";
 import { usePlayerStore } from "../../player/playerStore";
 import { useMilongaStore } from "../milongaStore";
 import { textOverride } from "../overrides";
+import { TandaName } from "../TandaName";
 import { StyleField, TextField } from "./fields";
 import { OwnDisplay } from "./OwnDisplay";
 import { useOverrideEditor } from "./useOverrideEditor";
@@ -38,7 +39,9 @@ export function TandaPanel({ view, index }: { view: MilongaView; index: number }
 
   return (
     <>
-      <h3 className="panel-title">Tanda {index + 1}</h3>
+      <h3 className="panel-title">
+        <TandaName tanda={tanda} />
+      </h3>
       <p className="panel-subtitle">
         {tanda.tracks.length} {tanda.tracks.length === 1 ? "track" : "tracks"}
       </p>

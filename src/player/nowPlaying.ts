@@ -8,7 +8,7 @@ export type Described = {
   title: string;
   /** The orchestra, or null. */
   detail: string | null;
-  /** Where it is, e.g. "Tanda 2, track 3". */
+  /** Where it is, e.g. "Tanda 2, track 3", or with the tanda's name. */
   place: string;
 };
 
@@ -21,7 +21,7 @@ export function describeItem(view: MilongaView | null, item: NowPlaying): Descri
     return {
       title: track?.title ?? name,
       detail: track?.orchestra ?? null,
-      place: `Tanda ${at.tanda + 1}, track ${at.index + 1}`,
+      place: `${view?.tandas[at.tanda]?.label ?? `Tanda ${at.tanda + 1}`}, track ${at.index + 1}`,
     };
   }
   if (at?.kind === "cortina") {

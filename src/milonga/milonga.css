@@ -34,8 +34,9 @@
   color: var(--text);
 }
 
-/* The name looks like a heading, and shows it can be clicked to rename. */
-.milonga-title button {
+/* A name (the milonga's, a tanda's: RenameField) looks like a heading, and
+   shows it can be clicked to rename. */
+.rename-button {
   margin: 0;
   padding: 2px 4px;
   border: 1px solid transparent;
@@ -46,8 +47,8 @@
   cursor: text;
 }
 
-.milonga-title button:hover,
-.milonga-title button:focus-visible {
+.rename-button:hover,
+.rename-button:focus-visible {
   border-color: var(--border);
 }
 
@@ -59,12 +60,27 @@
   opacity: 0;
 }
 
-.milonga-title button:hover .rename-hint,
-.milonga-title button:focus-visible .rename-hint {
+.rename-button:hover .rename-hint,
+.rename-button:focus-visible .rename-hint {
   opacity: 1;
 }
 
-.milonga-title input {
+/* A long name is cut short (in full in its tooltip), and its field fits
+   where it is (a tanda's header, a narrow side panel). */
+.rename-button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tanda-header h3 {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rename-field {
+  max-width: 100%;
   width: 24ch;
   padding: 2px 4px;
   font: inherit;

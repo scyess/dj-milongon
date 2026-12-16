@@ -84,7 +84,7 @@ export function sideTabs(
       const track = view.tandas[selection.at.tanda]?.tracks[selection.at.index];
       if (track) {
         tabs.push(
-          { key: "tanda", label: `Tanda ${selection.at.tanda + 1}` },
+          { key: "tanda", label: view.tandas[selection.at.tanda].label },
           { key: "item", label: track.track.title },
         );
       }
@@ -92,7 +92,7 @@ export function sideTabs(
     }
     case "tanda":
       if (view.tandas[selection.index]) {
-        tabs.push({ key: "tanda", label: `Tanda ${selection.index + 1}` });
+        tabs.push({ key: "tanda", label: view.tandas[selection.index].label });
       }
       break;
     case "cortina":

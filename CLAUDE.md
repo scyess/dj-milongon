@@ -31,7 +31,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
 ## Domain glossary
 
 - **Milonga:** a saved event playlist, stored as one YAML file (`*.milonga`) with a `schemaVersion`. It's an ordered list of items in play order: tandas, with a **cortina slot** between each pair of tandas (the only layout allowed for now). It's named after its file unless the DJ renames it (the name is saved in the file; the file keeps its own name).
-- **Tanda:** a group of about 3–4 tracks played together. It has metadata that is stored in the milonga file and derived from the track tags by default, with every field overridable:
+- **Tanda:** a group of about 3–4 tracks played together. The DJ can name it (saved in the milonga; not on the dancers' display); unnamed, it's "Tanda N" by its place. It has metadata that is stored in the milonga file and derived from the track tags by default, with every field overridable:
   - **Orchestra:** the most common orchestra among the tracks.
   - **Singer:** shown **only if all tracks have the same singer**.
   - **Years:** a range from the earliest to the latest track (`1939 – 1943`), or a single year if all the same.

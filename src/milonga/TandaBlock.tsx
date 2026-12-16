@@ -14,6 +14,7 @@ import { columnId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { describeTime } from "./format";
 import { useMilongaStore } from "./milongaStore";
+import { TandaName } from "./TandaName";
 import { TrackRow } from "./TrackRow";
 import { useShallow } from "zustand/react/shallow";
 import { usePreferencesStore } from "../settings/preferencesStore";
@@ -48,7 +49,7 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
 
   const { info } = tanda;
   const header = [info.orchestra, info.singer, info.years, info.genre, info.style].filter(Boolean);
-  const label = `Tanda ${index + 1}`;
+  const label = tanda.label;
   const time = describeTime(tanda.time);
   const tandaSelected = selection?.kind === "tanda" && selection.index === index;
   const classes = [
@@ -80,7 +81,9 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
         >
           ⠿
         </button>
-        <h3>{label}</h3>
+        <h3>
+          <TandaName tanda={tanda} />
+        </h3>
         <span className="tanda-info">{header.join(" · ")}</span>
         {tanda.tracks.length > 0 && (
           <span className="tanda-time" title={time.note ?? undefined}>

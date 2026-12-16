@@ -75,6 +75,9 @@ export function makeTanda(titles: string[], info: Partial<TandaView["info"]> = {
     // Rust leaves the default (the milonga's look) out.
     display: {},
     removalLosesCortina: false,
+    // By its place, which only the view knows: makeView fills them in.
+    label: "",
+    placeLabel: "",
     tracks,
     // As Rust would time them with no gap.
     time: { ms: tracks.reduce((sum, t) => sum + (t.track.durationMs ?? 0), 0), unknown: 0 },
@@ -83,7 +86,12 @@ export function makeTanda(titles: string[], info: Partial<TandaView["info"]> = {
 
 /** A view; each cortina slot's id is its cortina's, or a fresh one if empty (as in Rust). */
 export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
-  const tandas = overrides.tandas ?? [];
+  // As Rust calls them: by name, or "Tanda N" by place.
+  const tandas = (overrides.tandas ?? []).map((tanda, i) => ({
+    ...tanda,
+    label: tanda.label || tanda.name || `Tanda ${i + 1}`,
+    placeLabel: tanda.placeLabel || `Tanda ${i + 1}`,
+  }));
   const cortinas = overrides.cortinas ?? tandas.slice(1).map(() => null);
   return {
     name: "Untitled milonga",
@@ -92,7 +100,6 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
     fadeMs: 3000,
     trackGap: { mode: "none" },
     display: LOOK,
-    tandas,
     cortinas,
     cortinaIds: cortinas.map((cortina) => cortina?.id ?? nextId()),
     cortinaLooks: cortinas.map(() => ({})),
@@ -101,6 +108,7 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
       unknown: tandas.reduce((sum, t) => sum + t.time.unknown, 0),
     },
     ...overrides,
+    tandas,
   };
 }
 

@@ -243,6 +243,15 @@ impl PartialEq for CortinaSlot {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tanda {
+    /// The name the DJ gave it; without one, it's "Tanda N" by its place
+    /// (see [`Tanda::label`]). Always tidy, as the milonga's title is: set
+    /// only through [`Tanda::set_name`] (or read from a file the same way).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_title"
+    )]
+    name: Option<String>,
     #[serde(default)]
     pub tracks: Vec<TrackRef>,
     #[serde(default, skip_serializing_if = "TandaOverrides::is_empty")]
@@ -257,12 +266,16 @@ pub struct Tanda {
 impl PartialEq for Tanda {
     fn eq(&self, other: &Self) -> bool {
         let Self {
+            name,
             tracks,
             overrides,
             display,
             id: _,
         } = self;
-        *tracks == other.tracks && *overrides == other.overrides && *display == other.display
+        *name == other.name
+            && *tracks == other.tracks
+            && *overrides == other.overrides
+            && *display == other.display
     }
 }
 
@@ -426,6 +439,30 @@ impl Tanda {
             tracks,
             ..Self::default()
         }
+    }
+
+    /// The name the DJ gave it, if any.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// What it's called by its place (`index`, from 0): "Tanda N", whatever
+    /// the other tandas are called (owner's rule, 2026-12-16).
+    pub fn place_label(index: usize) -> String {
+        format!("Tanda {}", index + 1)
+    }
+
+    /// What the DJ sees it called: its name, or its place's label.
+    pub fn label(&self, index: usize) -> String {
+        self.name
+            .clone()
+            .unwrap_or_else(|| Self::place_label(index))
+    }
+
+    /// Names it; a blank name (or `None`) goes back to "Tanda N".
+    /// Surrounding spaces are dropped.
+    pub fn set_name(&mut self, name: Option<&str>) {
+        self.name = tidy_title(name);
     }
 }
 
@@ -1126,6 +1163,23 @@ mod tests {
             milonga.cortinas().next().unwrap().display.look,
             Some(colored("#222222"))
         );
+    }
+
+    #[test]
+    fn a_tanda_is_called_by_its_name_or_its_place() {
+        let mut tanda = Tanda::new(vec![]);
+        assert_eq!(tanda.label(2), "Tanda 3");
+        tanda.set_name(Some("  Di Sarli set "));
+        assert_eq!(tanda.label(2), "Di Sarli set");
+        // Blank: back to its place, and nothing to save.
+        tanda.set_name(Some("   "));
+        assert_eq!((tanda.name(), tanda.label(0)), (None, "Tanda 1".into()));
+        // A name is part of the milonga (an edit to save).
+        let named = Tanda {
+            name: Some("Mine".into()),
+            ..Tanda::default()
+        };
+        assert_ne!(named, Tanda::default());
     }
 
     #[test]

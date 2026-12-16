@@ -218,7 +218,9 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
         {active?.kind === "track" && activeId && (
           <div className="drag-preview">{lookup(activeId)?.track.title}</div>
         )}
-        {active?.kind === "tanda" && <div className="drag-preview">Tanda {active.index + 1}</div>}
+        {active?.kind === "tanda" && (
+          <div className="drag-preview">{view.tandas[active.index]?.label}</div>
+        )}
         {active?.kind === "column" && (
           <div className="drag-preview">{COLUMNS[active.column].label}</div>
         )}

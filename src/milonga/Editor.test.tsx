@@ -555,6 +555,71 @@ describe("removing", () => {
   });
 });
 
+describe("naming a tanda", () => {
+  beforeEach(() => useMilongaStore.setState(initialMilongaState));
+
+  it("renames a tanda from its header, its field opening empty with its number as a hint", async () => {
+    const { user, calls } = await setup(milonga());
+    const name = () => within(screen.getByRole("region", { name: "Tanda 2" }));
+    await user.click(name().getByRole("button", { name: "Tanda 2" }));
+    // Selected too, so its tab shows the tanda being renamed.
+    expect(within(panel()).getByRole("heading", { name: "Tanda 2" })).toBeInTheDocument();
+    const field = screen.getByRole("textbox", { name: "Tanda name" });
+    expect(field).toHaveValue("");
+    expect(field).toHaveAttribute("placeholder", "Tanda 2");
+    await user.type(field, "  Di Sarli set {Enter}");
+    await waitFor(() =>
+      expect(edits(calls)).toEqual([{ kind: "setTandaName", index: 1, name: "Di Sarli set" }]),
+    );
+    // Opened and left empty: nothing. Escape: nothing.
+    await user.click(name().getByRole("button", { name: "Tanda 2" }));
+    await user.keyboard("{Enter}");
+    await user.click(name().getByRole("button", { name: "Tanda 2" }));
+    await user.type(screen.getByRole("textbox", { name: "Tanda name" }), "x{Escape}");
+    expect(edits(calls)).toHaveLength(1);
+  });
+
+  it("goes back to its number when its name is emptied", async () => {
+    const view = milonga();
+    view.tandas[1] = { ...view.tandas[1], name: "Di Sarli set", label: "Di Sarli set" };
+    const { user, calls } = await setup(view);
+    const header = within(screen.getByRole("region", { name: "Di Sarli set" }));
+    await user.click(header.getByRole("button", { name: "Di Sarli set" }));
+    const field = screen.getByRole("textbox", { name: "Tanda name" });
+    expect(field).toHaveValue("Di Sarli set");
+    await user.clear(field);
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(edits(calls)).toEqual([{ kind: "setTandaName", index: 1, name: null }]),
+    );
+  });
+
+  it("renames a tanda from its tab's heading too", async () => {
+    const { user, calls } = await setup(milonga());
+    await user.click(screen.getByRole("heading", { name: "Tanda 2" }));
+    const heading = within(panel()).getByRole("heading", { name: "Tanda 2" });
+    await user.click(within(heading).getByRole("button", { name: "Tanda 2" }));
+    await user.type(
+      within(panel()).getByRole("textbox", { name: "Tanda name" }),
+      "{Control>}a{/Control}Vals{Enter}",
+    );
+    await waitFor(() =>
+      expect(edits(calls)).toEqual([{ kind: "setTandaName", index: 1, name: "Vals" }]),
+    );
+  });
+
+  it("goes by its name wherever it's named, others keeping their numbers", async () => {
+    const view = milonga();
+    view.tandas[1] = { ...view.tandas[1], name: "My Tanda", label: "My Tanda" };
+    const { user } = await setup(view);
+    expect(screen.getByRole("region", { name: "Tanda 1" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "My Tanda" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Tanda 2" })).toBeNull();
+    await user.click(screen.getByText(view.tandas[1].tracks[0].track.title));
+    expect(within(panel()).getByRole("tab", { name: "My Tanda" })).toBeInTheDocument();
+  });
+});
+
 describe("milonga settings", () => {
   beforeEach(() => {
     useMilongaStore.setState(initialMilongaState);

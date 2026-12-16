@@ -65,6 +65,11 @@ export type MilongaState = {
    * "Remove tanda"); nothing if it's gone by the time its turn comes.
    */
   removeTanda: (id: ItemId) => Promise<void>;
+  /**
+   * Names the tanda with `id` (null: back to "Tanda N"), found by id when
+   * its turn comes, in the milonga the rename began in (`generation`).
+   */
+  renameTanda: (id: ItemId, name: string | null, generation: number) => Promise<void>;
   /** "Write changes back to original file" for a track, after asking. */
   writeTags: (at: TrackPos) => Promise<void>;
   /** `target` is null when the drop missed every drop target. */
@@ -149,7 +154,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     const index = tandas.findIndex((tanda) => tanda.id === id);
     if (index === -1) return;
     const tanda = tandas[index];
-    const label = `Tanda ${index + 1}`;
+    const label = tanda.label;
     const ask = tanda.tracks.length > 0 || tanda.removalLosesCortina;
     if (ask && !(await ipc.confirmRemoveTanda(label, tanda.removalLosesCortina))) return;
     await applyEdit({ kind: "removeTanda", index });
@@ -373,6 +378,13 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       }),
 
     removeTanda: (id) => enqueue(() => removeTanda(id)),
+
+    renameTanda: (id, name, generation) =>
+      enqueue(async () => {
+        if (generation !== get().generation) return;
+        const index = get().view?.tandas.findIndex((tanda) => tanda.id === id) ?? -1;
+        if (index !== -1) await applyEdit({ kind: "setTandaName", index, name });
+      }),
 
     writeTags: (at) =>
       enqueue(async () => {

@@ -49,6 +49,8 @@
 //! - 9: optional `display` on a tanda and on a cortina slot (its own look,
 //!   and whether to use it: see `OwnLook`). Older files have none: the
 //!   milonga's look everywhere.
+//! - 10: optional `name` on a tanda (the DJ's; without one it's "Tanda N").
+//!   Older files have none.
 //!
 //! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
 //! the list above, and converting the old version in [`from_text`].
@@ -63,7 +65,7 @@ use thiserror::Error;
 use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -170,13 +172,13 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let mut milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Versions 2 to 8 are subsets of 9 (a missing `trackGap` means none,
+        // Versions 2 to 9 are subsets of 10 (a missing `trackGap` means none,
         // a missing `display` the default look, or for a tanda or slot the
         // milonga's, a missing `imageFade` no fade, a missing `title` the
-        // file's name; `fadeMs` is read as `cortinaFadeMs`), apart from
-        // version 2's track `style` overrides, which serde skips as unknown
-        // fields.
-        2..=9 => parse::<File<Milonga>>(text)?.milonga,
+        // file's name, a missing tanda `name` "Tanda N"; `fadeMs` is read as
+        // `cortinaFadeMs`), apart from version 2's track `style` overrides,
+        // which serde skips as unknown fields.
+        2..=10 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -355,14 +357,12 @@ mod tests {
                 },
             ),
         ]));
-        milonga.push_tanda(Tanda {
-            tracks: vec![TrackRef::new("/Music/Di Sarli/Bahía Blanca.mp3")],
-            overrides: TandaOverrides {
-                singer: Some(String::new()),
-                ..TandaOverrides::default()
-            },
-            ..Tanda::default()
-        });
+        let mut di_sarli = Tanda::new(vec![TrackRef::new("/Music/Di Sarli/Bahía Blanca.mp3")]);
+        di_sarli.overrides = TandaOverrides {
+            singer: Some(String::new()),
+            ..TandaOverrides::default()
+        };
+        milonga.push_tanda(di_sarli);
         milonga.push_tanda(Tanda::new(vec![TrackRef::new(
             "/Music/Biagi/Quejas de bandoneón.mp3",
         )]));
@@ -381,7 +381,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 9\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 10\n"),
             "{text}"
         );
 
@@ -680,6 +680,39 @@ items:
             "# DJ Milongón milonga\nschemaVersion: {SCHEMA_VERSION}"
         )));
         assert_eq!(from_text(&text).unwrap(), milonga);
+    }
+
+    #[test]
+    fn a_tandas_name_round_trips_and_is_left_out_when_it_has_none() {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new("/Music/a.mp3")]));
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new("/Music/b.mp3")]));
+        assert!(!to_text(&milonga).unwrap().contains("name:"));
+        milonga.tanda_mut(1).unwrap().set_name(Some("Di Sarli set"));
+        let text = to_text(&milonga).unwrap();
+        assert_eq!(text.matches("name: Di Sarli set").count(), 1, "{text}");
+        assert_eq!(from_text(&text).unwrap(), milonga);
+    }
+
+    #[test]
+    fn version_9_files_load_with_no_tanda_names_and_a_blank_one_is_none() {
+        let v9 = "schemaVersion: 9
+cortinaFadeMs: 3000
+items:
+- type: tanda
+  tracks:
+  - path: /a.mp3
+";
+        assert_eq!(from_text(v9).unwrap().tanda(0).unwrap().name(), None);
+        let blank = "schemaVersion: 10
+cortinaFadeMs: 3000
+items:
+- type: tanda
+  name: '   '
+  tracks:
+  - path: /a.mp3
+";
+        assert_eq!(from_text(blank).unwrap().tanda(0).unwrap().name(), None);
     }
 
     #[test]

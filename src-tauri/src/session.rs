@@ -142,6 +142,11 @@ pub enum Edit {
         slot: u32,
         use_milonga: bool,
     },
+    /// Names a tanda. Blank or `None`: back to "Tanda N" by its place.
+    SetTandaName {
+        index: u32,
+        name: Option<String>,
+    },
     /// Renames the milonga (the file keeps its name). Blank or `None` names
     /// it after its file again.
     SetTitle {
@@ -185,6 +190,14 @@ pub struct TandaView {
     /// The tanda's id while the app runs: the page follows its selection
     /// through edits by it (`ItemId`).
     pub id: ItemId,
+    /// The name the DJ gave it, if any: what its rename field opens with.
+    #[ts(optional = nullable)]
+    pub name: Option<String>,
+    /// What the DJ sees it called: its name, or `place_label`.
+    pub label: String,
+    /// What it's called by its place ("Tanda N"): without a name, and what
+    /// an empty name falls back to.
+    pub place_label: String,
     /// The header the DJ sees: `derived` with `overrides` applied.
     pub info: TandaInfo,
     /// The header as derived from the tracks, before the tanda's overrides.
@@ -510,6 +523,13 @@ impl Session {
             Edit::SetFadeMs { ms } => milonga.set_fade_ms(ms),
             Edit::SetTrackGap { gap } => milonga.set_track_gap(gap),
             Edit::SetTitle { title } => milonga.set_title(title.as_deref()),
+            Edit::SetTandaName { index, name } => {
+                let index = index as usize;
+                milonga
+                    .tanda_mut(index)
+                    .ok_or(EditError::NoSuchTanda(index))?
+                    .set_name(name.as_deref());
+            }
             Edit::SetDisplayLook { look } => {
                 let look = checked_look(look, Some(milonga.display()))?;
                 milonga.set_display(look);
@@ -628,6 +648,9 @@ impl Session {
                 let derived = derive_tanda(&effective);
                 TandaView {
                     id: tanda.id,
+                    name: tanda.name().map(str::to_owned),
+                    label: tanda.label(index),
+                    place_label: Tanda::place_label(index),
                     info: apply_tanda_overrides(derived.clone(), &tanda.overrides),
                     derived,
                     overrides: tanda.overrides.clone(),
@@ -1125,6 +1148,47 @@ mod tests {
         session.apply(Edit::RemoveTrack { at: pos(0, 0) }).unwrap();
         session.apply(Edit::RemoveTanda { index: 1 }).unwrap();
         assert_eq!(titles(&session.view()), [vec!["A"]]);
+    }
+
+    #[test]
+    fn a_tanda_is_named_and_keeps_its_name_as_it_moves_others_keeping_their_numbers() {
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        for title in ["A", "B", "C"] {
+            session
+                .add_tracks(vec![track(title, None)], DropTarget::NewTanda)
+                .unwrap();
+        }
+        session
+            .apply(Edit::SetTandaName {
+                index: 1,
+                name: Some("My Tanda".into()),
+            })
+            .unwrap();
+        let labels = |session: &Session| -> Vec<String> {
+            session.view().tandas.into_iter().map(|t| t.label).collect()
+        };
+        assert_eq!(labels(&session), ["Tanda 1", "My Tanda", "Tanda 3"]);
+        assert!(session.view().dirty);
+        // Moved first: its name goes with it; the others are numbered by place.
+        session.apply(Edit::MoveTanda { from: 1, to: 0 }).unwrap();
+        assert_eq!(labels(&session), ["My Tanda", "Tanda 2", "Tanda 3"]);
+        assert_eq!(session.view().tandas[0].name.as_deref(), Some("My Tanda"));
+        // Blank: back to its place.
+        session
+            .apply(Edit::SetTandaName {
+                index: 0,
+                name: Some(" ".into()),
+            })
+            .unwrap();
+        assert_eq!(labels(&session), ["Tanda 1", "Tanda 2", "Tanda 3"]);
+        assert!(
+            session
+                .apply(Edit::SetTandaName {
+                    index: 9,
+                    name: None
+                })
+                .is_err()
+        );
     }
 
     #[test]

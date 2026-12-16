@@ -84,6 +84,29 @@ describe("the milonga store", () => {
     expect(useMilongaStore.getState().notice).toBeNull();
   });
 
+  it("renames a tanda by id in its turn: where it is then, and not if it's gone or another milonga opened", async () => {
+    const [a, b] = [makeTanda(["A"]), makeTanda(["B"])];
+    const calls = fakeBackend({
+      milonga_view: () => makeView({ tandas: [a, b] }),
+      // A move answered with the tandas swapped.
+      milonga_edit: () => makeView({ tandas: [b, a] }),
+    });
+    await useMilongaStore.getState().load();
+    const store = useMilongaStore.getState();
+    const generation = store.generation;
+    // Queued behind the move: it lands on B where B is by then.
+    void store.edit({ kind: "moveTanda", from: 1, to: 0 });
+    await store.renameTanda(b.id, "Bs", generation);
+    expect(calls.filter((c) => c.cmd === "milonga_edit").map((c) => c.args.edit)).toEqual([
+      { kind: "moveTanda", from: 1, to: 0 },
+      { kind: "setTandaName", index: 0, name: "Bs" },
+    ]);
+    // A tanda no longer there, or a rename begun in another milonga: nothing.
+    await store.renameTanda(999_999, "Gone", generation);
+    await store.renameTanda(a.id, "Old", generation - 1);
+    expect(calls.filter((c) => c.cmd === "milonga_edit")).toHaveLength(2);
+  });
+
   it("opens the selection's own tab on every selection, and keeps the DJ's through edits", async () => {
     const tanda = makeTanda(["A"]);
     fakeBackend({ milonga_edit: () => makeView({ tandas: [tanda] }) });

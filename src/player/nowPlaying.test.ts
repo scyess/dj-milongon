@@ -13,6 +13,16 @@ function item(at: NowPlaying["at"], path = "/music/x.mp3"): NowPlaying {
 }
 
 describe("describeItem", () => {
+  it("places a track in its tanda by the tanda's name, if it has one", () => {
+    const named = {
+      ...view,
+      tandas: view.tandas.map((t, i) => (i === 1 ? { ...t, label: "Di Sarli set" } : t)),
+    };
+    expect(describeItem(named, item({ kind: "track", tanda: 1, index: 0 })).place).toBe(
+      "Di Sarli set, track 1",
+    );
+  });
+
   it("names tracks and cortinas as the milonga shows them", () => {
     expect(describeItem(view, item({ kind: "track", tanda: 0, index: 1 }))).toEqual({
       title: "La yumba",
