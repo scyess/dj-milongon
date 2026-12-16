@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { DropTarget } from "../ipc/bindings/DropTarget";
 import type { Edit } from "../ipc/bindings/Edit";
+import type { ItemId } from "../ipc/bindings/ItemId";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { Replaced } from "../ipc/bindings/Replaced";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
@@ -59,6 +60,11 @@ export type MilongaState = {
   moveTrackToCortina: (from: TrackPos, slot: number) => Promise<void>;
   /** Removes the selected track or tanda (asking first for a tanda with tracks), or empties the selected cortina slot. */
   removeSelected: () => Promise<void>;
+  /**
+   * Removes the tanda with `id`, asking first if it has tracks (its × and
+   * "Remove tanda"); nothing if it's gone by the time its turn comes.
+   */
+  removeTanda: (id: ItemId) => Promise<void>;
   /** "Write changes back to original file" for a track, after asking. */
   writeTags: (at: TrackPos) => Promise<void>;
   /** `target` is null when the drop missed every drop target. */
@@ -130,6 +136,20 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       }
     });
     return queue;
+  }
+
+  /**
+   * Removes the tanda with `id`, asking first if it has tracks. Found by id
+   * when its turn comes (a second click on its × can wait behind the first):
+   * gone by then, nothing happens.
+   */
+  async function removeTanda(id: ItemId) {
+    const tandas = get().view?.tandas ?? [];
+    const index = tandas.findIndex((tanda) => tanda.id === id);
+    if (index === -1) return;
+    if (tandas[index].tracks.length > 0 && !(await ipc.confirmRemoveTanda(`Tanda ${index + 1}`)))
+      return;
+    await applyEdit({ kind: "removeTanda", index });
   }
 
   /**
@@ -337,19 +357,19 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     removeSelected: () =>
       enqueue(async () => {
-        const { selection, view } = get();
+        const { selection } = get();
         if (selection?.kind === "track") {
           await applyEdit({ kind: "removeTrack", at: selection.at });
         } else if (selection?.kind === "tanda") {
-          const tracks = view?.tandas[selection.index]?.tracks.length ?? 0;
-          if (tracks > 0 && !(await ipc.confirmRemoveTanda(`Tanda ${selection.index + 1}`, tracks)))
-            return;
-          await applyEdit({ kind: "removeTanda", index: selection.index });
+          const tanda = get().view?.tandas[selection.index];
+          if (tanda) await removeTanda(tanda.id);
         } else if (selection?.kind === "cortina") {
           // Empties the slot; the slot itself stays between its tandas.
           await applyEdit({ kind: "clearCortina", slot: selection.slot });
         }
       }),
+
+    removeTanda: (id) => enqueue(() => removeTanda(id)),
 
     writeTags: (at) =>
       enqueue(async () => {

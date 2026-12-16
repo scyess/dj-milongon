@@ -443,6 +443,51 @@ describe("removing", () => {
     await waitFor(() => expect(edits(calls)).toEqual([{ kind: "removeTanda", index: 1 }]));
   });
 
+  it("removes a tanda with its ×, without selecting it, asking first as Remove tanda does", async () => {
+    let answer = "Cancel";
+    const { user, calls } = await setup(milonga(), { "plugin:dialog|message": () => answer });
+    const remove = screen.getByRole("button", { name: "Remove Tanda 2" });
+
+    await user.click(remove);
+    await waitFor(() => expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(true));
+    expect(edits(calls)).toHaveLength(0);
+    // The click stays the ×'s: the tanda isn't selected.
+    expect(within(panel()).queryByRole("button", { name: "Remove tanda" })).toBeNull();
+
+    answer = "Remove";
+    await user.click(remove);
+    await waitFor(() => expect(edits(calls)).toEqual([{ kind: "removeTanda", index: 1 }]));
+  });
+
+  it("removes a tanda once for a double-click on its ×", async () => {
+    const shown = milonga();
+    // As Rust does: the tanda goes (its id with it).
+    const without = makeView({ tandas: shown.tandas.slice(1) });
+    // The question stays up until answered: both clicks are in by then.
+    let answer: (label: string) => void = () => {};
+    const { user, calls } = await setup(shown, {
+      "plugin:dialog|message": () => new Promise((resolve) => (answer = resolve)),
+      milonga_edit: () => without,
+    });
+    await user.dblClick(screen.getByRole("button", { name: "Remove Tanda 1" }));
+    answer("Remove");
+    await waitFor(() => expect(edits(calls)).toEqual([{ kind: "removeTanda", index: 0 }]));
+    // The second click's turn came after: its tanda was gone, so no second
+    // question, and no second removal.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(edits(calls)).toHaveLength(1);
+    expect(calls.filter((c) => c.cmd === "plugin:dialog|message")).toHaveLength(1);
+  });
+
+  it("removes an empty tanda with its × without asking", async () => {
+    const view = milonga();
+    view.tandas[1] = { ...view.tandas[1], tracks: [] };
+    const { user, calls } = await setup(view);
+    await user.click(screen.getByRole("button", { name: "Remove Tanda 2" }));
+    await waitFor(() => expect(edits(calls)).toEqual([{ kind: "removeTanda", index: 1 }]));
+    expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(false);
+  });
+
   it("empties a cortina slot", async () => {
     const { user, calls } = await setup(milonga());
 

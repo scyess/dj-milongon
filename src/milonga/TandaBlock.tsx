@@ -35,6 +35,7 @@ type Props = {
 export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt = null }: Props) {
   const selection = useMilongaStore((s) => s.selection);
   const select = useMilongaStore((s) => s.select);
+  const removeTanda = useMilongaStore((s) => s.removeTanda);
   // Destructured: the object holds a ref callback, and reading fields off it
   // in render trips the react-hooks "refs" lint rule.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -95,6 +96,19 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
             )}
           </span>
         )}
+        <button
+          type="button"
+          className="tanda-remove"
+          aria-label={`Remove ${label}`}
+          title="Remove this tanda"
+          onClick={(e) => {
+            // Not a click on the header: that would select the tanda.
+            e.stopPropagation();
+            void removeTanda(tanda.id);
+          }}
+        >
+          ×
+        </button>
       </header>
       <table className="track-list" aria-label={`${label} tracks`}>
         <thead>

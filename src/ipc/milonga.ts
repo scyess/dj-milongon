@@ -66,16 +66,13 @@ export function confirmWriteTags(fileName: string, changes: number): Promise<boo
 }
 
 /** Asks before removing a tanda that still has tracks. */
-export function confirmRemoveTanda(label: string, tracks: number): Promise<boolean> {
-  return ask(
-    `Remove ${label} and its ${tracks === 1 ? "track" : `${tracks} tracks`} from the milonga?`,
-    {
-      title: "Remove tanda?",
-      kind: "warning",
-      okLabel: "Remove",
-      cancelLabel: "Cancel",
-    },
-  );
+export function confirmRemoveTanda(label: string): Promise<boolean> {
+  return ask(`Remove ${label} and its from the milonga?`, {
+    title: "Remove tanda?",
+    kind: "warning",
+    okLabel: "Remove",
+    cancelLabel: "Cancel",
+  });
 }
 
 /** Shows the Open dialog. Returns `null` if cancelled. */

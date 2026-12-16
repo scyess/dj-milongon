@@ -83,9 +83,9 @@ describe("MilongaPane", () => {
       // Rust adds the gaps; here each track lasts 3:01, with no gap.
       await renderPane(twoTandas);
       const header = (name: string) =>
-        screen.getByRole("region", { name }).querySelector(".tanda-header")!;
-      expect(header("Tanda 1")).toHaveTextContent(/6:02$/);
-      expect(header("Tanda 2")).toHaveTextContent(/3:01$/);
+        screen.getByRole("region", { name }).querySelector(".tanda-time")!;
+      expect(header("Tanda 1")).toHaveTextContent(/^6:02$/);
+      expect(header("Tanda 2")).toHaveTextContent(/^3:01$/);
       expect(milongaStatus()).toHaveTextContent("2 tandas, 3 tracks, 9:03 (without cortinas)");
     });
 

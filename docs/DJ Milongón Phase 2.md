@@ -79,6 +79,7 @@
 13. Make the application easier to run. Right now it requires a bunch of local installations, and no one who has tried to run it locally except you has succeeded. Preferably, we will make running it locally simpler (keeping in mind that the goal is to generate .dmg and .exe files to locally install it and the possibility of a Linux install in the future). But even if it is not possible to make the run simpler, the documentation on how to run it and everything the local environment needs to be updated in the README.  
 14. The **File** menu should also have an option to Open a milonga. It should also have an option to Open recent with a list of the last five .milonga files the user opened (in reverse chronological order)  
 15. Get rid of the display text under background image controls: ‘The image is fitted to the screen, with the background color around it. Highlight marks the playing track and the “Previous Tanda” and “Next Tanda” labels.
+16. Currently, the only way to create a tanda is to drag files to the bottom of a milonga. We need a way to create a tanda between an existing cortina and an existing tanda (or between an existing tanga and a cortina). When creating a tanda that way, a cortina slot should also appear below it. Evaluate options for creating an empty tanda, dragging a track to where we want the new tanda, or both.
 
 ## Small New Features (Priority 3\)
 

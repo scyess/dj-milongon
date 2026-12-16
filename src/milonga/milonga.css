@@ -187,15 +187,15 @@
 }
 
 /*
- * The tanda's running time, at the far right: its right edge lines up with
- * the Time column's, in the usual column order. That's the Preview column's
- * 44px (border-box, see App.css, so its padding is inside) plus the Time
- * cell's 6px padding, minus the header's own 8px.
+ * The tanda's running time, at the far right, then its ×: the time's right
+ * edge lines up with the Time column's, in the usual column order. That's
+ * the Preview column's 44px (border-box, see App.css, so its padding is
+ * inside) plus the Time cell's 6px padding, less the header's own 8px: the
+ * header's 10px gap and the ×'s 32px.
  */
 .tanda-time {
   position: relative;
   margin-left: auto;
-  margin-right: 42px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -536,7 +536,9 @@
   font-size: 11px;
 }
 
-.cortina-clear {
+/* The × that removes a cortina from its slot, or a whole tanda. */
+.cortina-clear,
+.tanda-remove {
   all: unset;
   cursor: pointer;
   color: var(--muted);
@@ -545,9 +547,25 @@
 }
 
 .cortina-clear:hover,
-.cortina-clear:focus-visible {
+.cortina-clear:focus-visible,
+.tanda-remove:hover,
+.tanda-remove:focus-visible {
   color: var(--error);
   outline: 1px solid currentColor;
+}
+
+/* Over the 🎧 column, after the time (or alone, at the right, in an empty tanda). */
+.tanda-remove {
+  box-sizing: border-box;
+  /* Never narrower (a long header): the time would leave its column. */
+  flex: none;
+  width: 32px;
+  margin-left: auto;
+  text-align: center;
+}
+
+.tanda-time + .tanda-remove {
+  margin-left: 0;
 }
 
 /* --- side panel --- */
