@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import { createFakeDrop, fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
+import { settingsHandlers } from "../test/settings";
 import { initialCortinaFolderState, useCortinaFolderStore } from "./cortinaFolderStore";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
@@ -40,6 +41,7 @@ describe("the side panel's tabs", () => {
   beforeEach(() => {
     useMilongaStore.setState(initialMilongaState);
     useCortinaFolderStore.setState(initialCortinaFolderState);
+    usePreferencesStore.setState(initialPreferencesState);
   });
 
   it("has the milonga's tab alone with nothing selected, with the display's section", async () => {
@@ -161,7 +163,29 @@ describe("the side panel's tabs", () => {
     const border = screen.getByRole("separator", { name: "Side panel width" });
     expect(border).toHaveAttribute("aria-controls", aside.id);
     expect(border).toHaveAttribute("aria-valuenow", "420");
-    usePreferencesStore.setState(initialPreferencesState);
+  });
+
+  it("puts the columns back in their usual order with the button above the tandas", async () => {
+    usePreferencesStore.setState((s) => ({
+      preferences: {
+        ...s.preferences,
+        trackColumns: ["preview", "time", "title", "orchestra", "singer", "year", "genre"],
+      },
+    }));
+    const user = await setup();
+    fakeBackend({ milonga_view: () => milonga(), ...settingsHandlers() });
+    const cells = () =>
+      within(screen.getByRole("table", { name: "Tanda 1 tracks" }))
+        .getAllByRole("row")[1]
+        .querySelectorAll("td");
+    // The cells follow the headers: 🎧, then the time, then the title.
+    expect(cells()[1].querySelector("button")).toHaveAccessibleName(/Preview/);
+    expect(cells()[3]).toHaveTextContent("Recuerdo");
+    await user.click(screen.getByRole("button", { name: "Reset columns" }));
+    expect(cells()[1]).toHaveTextContent("Recuerdo");
+    // Not in the side panel: it's the tandas'.
+    expect(panel().queryByRole("button", { name: "Reset columns" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reset columns" })).toBeDisabled();
   });
 
   it("goes back to the milonga's tab alone when nothing is selected", async () => {

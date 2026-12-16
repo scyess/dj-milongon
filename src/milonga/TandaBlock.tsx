@@ -1,9 +1,16 @@
 import { useDroppable } from "@dnd-kit/core";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import {
+  horizontalListSortingStrategy,
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { TandaView } from "../ipc/bindings/TandaView";
+import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import type { TrackView } from "../ipc/bindings/TrackView";
-import { parseId, tandaId, tracksId } from "./dnd";
+import { COLUMNS } from "./columns";
+import { columnId, parseId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { describeTime } from "./format";
 import { formatDuration } from "../shared/duration";
@@ -11,6 +18,7 @@ import { useMilongaStore } from "./milongaStore";
 import { samePos } from "../player/nowPlaying";
 import { PreviewButton } from "../player/PreviewButton";
 import { usePlayerStore } from "../player/playerStore";
+import { useShallow } from "zustand/react/shallow";
 import { usePreferencesStore } from "../settings/preferencesStore";
 
 type Props = {
@@ -36,6 +44,9 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
     id: tandaId(index),
   });
   const { setNodeRef: setTracksRef } = useDroppable({ id: tracksId(index) });
+  // By content: each answer from Rust is a new array, even when another
+  // preference changed, and every tanda would redraw.
+  const columns = usePreferencesStore(useShallow((s) => s.preferences.trackColumns));
 
   const { info } = tanda;
   const header = [info.orchestra, info.singer, info.years, info.genre, info.style].filter(Boolean);
@@ -92,15 +103,14 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
         <thead>
           <tr>
             <th className="col-index">#</th>
-            <th>Title</th>
-            <th className="col-orchestra">Orchestra</th>
-            <th className="col-singer">Singer</th>
-            <th className="col-year">Year</th>
-            <th className="col-genre">Genre</th>
-            <th className="col-duration">Time</th>
-            <th className="col-actions">
-              <span className="visually-hidden">Preview</span>
-            </th>
+            <SortableContext
+              items={columns.map((column) => columnId(index, column))}
+              strategy={horizontalListSortingStrategy}
+            >
+              {columns.map((column) => (
+                <ColumnHeader key={column} tanda={index} column={column} />
+              ))}
+            </SortableContext>
           </tr>
         </thead>
         <SortableContext items={trackIds} strategy={verticalListSortingStrategy}>
@@ -123,6 +133,7 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
                     key={id}
                     id={id}
                     item={item}
+                    columns={columns}
                     position={position + 1}
                     insertBefore={insertAt === position}
                   />
@@ -131,7 +142,7 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
             })}
             {trackIds.length === 0 && (
               <tr className="empty-tanda">
-                <td colSpan={8}>Empty tanda: drag tracks here, or remove it.</td>
+                <td colSpan={columns.length + 1}>Empty tanda: drag tracks here, or remove it.</td>
               </tr>
             )}
           </tbody>
@@ -141,14 +152,52 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
   );
 }
 
+/**
+ * A column's header: drag it (or pick it up with Space or Enter, move it
+ * with the arrow keys) to another place among this tanda's headers, and the
+ * column moves in every tanda (MilongaList saves the order for the app).
+ */
+function ColumnHeader({ tanda, column }: { tanda: number; column: TrackColumn }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: columnId(tanda, column),
+    // A header stays a header (not dnd-kit's button, which is "pressed" while dragged).
+    attributes: { role: "columnheader", roleDescription: "movable column header" },
+  });
+  const { label, className } = COLUMNS[column];
+  const classes = [className, "column-header", isDragging && "dragging-item"];
+  return (
+    <th
+      ref={setNodeRef}
+      className={classes.filter(Boolean).join(" ")}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      title="Drag to move this column, in every tanda"
+      {...attributes}
+      {...listeners}
+    >
+      {column === "preview" ? (
+        <>
+          {/* Not a 🎧 button: the arrows say the column moves. */}
+          <span aria-hidden="true">◅🎧▻</span>
+          <span className="visually-hidden">{label}</span>
+        </>
+      ) : (
+        label
+      )}
+    </th>
+  );
+}
+
 function TrackRow({
   id,
   item,
+  columns,
   position,
   insertBefore,
 }: {
   id: string;
   item: TrackView;
+  /** The columns, in the DJ's order (after the track number). */
+  columns: TrackColumn[];
   position: number;
   /** A cortina being dragged would land just above this track. */
   insertBefore: boolean;
@@ -157,6 +206,8 @@ function TrackRow({
   const select = useMilongaStore((s) => s.select);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
+    // A table row stays a row (not dnd-kit's button).
+    attributes: { role: "row" },
   });
   const at = parseId(id);
   const { track, missing, overrides } = item;
@@ -182,6 +233,47 @@ function TrackRow({
     isDragging && "dragging-item",
     insertBefore && "insert-before",
   ];
+
+  const cell = (column: TrackColumn) => {
+    switch (column) {
+      case "title":
+        return (
+          <>
+            {track.title}
+            {edited && (
+              <span className="edited-marker" title="Edited in this milonga">
+                ✎
+              </span>
+            )}
+            {missing && <span className="badge-missing">missing</span>}
+          </>
+        );
+      case "orchestra":
+        return track.orchestra;
+      case "singer":
+        return track.singer;
+      case "year":
+        return track.year;
+      case "genre":
+        return track.genre;
+      case "time":
+        return formatDuration(track.durationMs);
+      case "preview":
+        return (
+          <PreviewButton
+            className="preview-button"
+            path={track.path}
+            name={track.title}
+            disabled={missing}
+          />
+        );
+      default: {
+        // A column added to TrackColumn and not drawn here: a type error.
+        const unknown: never = column;
+        return unknown;
+      }
+    }
+  };
 
   return (
     <tr
@@ -216,32 +308,13 @@ function TrackRow({
       }}
       {...attributes}
       {...listeners}
-      // dnd-kit's attributes say role="button"; a table row must stay a row.
-      role="row"
     >
       <td className="col-index">{playing ? <span title="Playing">▶</span> : position}</td>
-      <td>
-        {track.title}
-        {edited && (
-          <span className="edited-marker" title="Edited in this milonga">
-            ✎
-          </span>
-        )}
-        {missing && <span className="badge-missing">missing</span>}
-      </td>
-      <td className="col-orchestra">{track.orchestra}</td>
-      <td className="col-singer">{track.singer}</td>
-      <td className="col-year">{track.year}</td>
-      <td className="col-genre">{track.genre}</td>
-      <td className="col-duration">{formatDuration(track.durationMs)}</td>
-      <td className="col-actions">
-        <PreviewButton
-          className="preview-button"
-          path={track.path}
-          name={track.title}
-          disabled={missing}
-        />
-      </td>
+      {columns.map((column) => (
+        <td key={column} className={COLUMNS[column].className}>
+          {cell(column)}
+        </td>
+      ))}
     </tr>
   );
 }

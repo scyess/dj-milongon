@@ -3,7 +3,9 @@ import type { DragEndEvent } from "@dnd-kit/core";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { makeTanda, makeTrackView, makeView } from "../test/milonga";
+import { fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
+import { settingsHandlers } from "../test/settings";
+import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { MilongaList } from "./MilongaList";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
@@ -66,6 +68,7 @@ describe("MilongaList drag and drop", () => {
   beforeEach(() => {
     edit.mockClear();
     moveTrackToCortina.mockClear();
+    usePreferencesStore.setState(initialPreferencesState);
     useMilongaStore.setState({ ...initialMilongaState, view, edit, moveTrackToCortina });
     render(<MilongaList view={view} hover={null} />);
   });
@@ -185,6 +188,24 @@ describe("MilongaList drag and drop", () => {
     await userEvent.keyboard("{Enter}");
     expect(edit).toHaveBeenCalledWith({ kind: "clearCortina", slot: 0 });
     unmount();
+  });
+
+  it("moves a column in every tanda when its header is dropped on another", async () => {
+    const calls = fakeBackend(settingsHandlers());
+    await fire("onDragStart", drag("column:1:time"));
+    await fire("onDragEnd", drag("column:1:time", "column:1:title"));
+    const saved = calls
+      .filter((c) => c.cmd === "preferences_set")
+      .map((c) => (c.args.preferences as { trackColumns: string[] }).trackColumns);
+    expect(saved).toEqual([["time", "title", "orchestra", "singer", "year", "genre", "preview"]]);
+    // Both tandas show it.
+    for (const name of ["Tanda 1 tracks", "Tanda 2 tracks"]) {
+      const headers = within(screen.getByRole("table", { name }))
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent);
+      expect(headers.slice(0, 3)).toEqual(["#", "Time", "Title"]);
+    }
+    expect(edit).not.toHaveBeenCalled();
   });
 
   it("puts the preview back when the drag is cancelled", async () => {

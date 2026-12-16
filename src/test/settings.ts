@@ -1,3 +1,4 @@
+import { DEFAULT_PREFERENCES } from "../settings/preferencesStore";
 import type { FoundTag } from "../ipc/bindings/FoundTag";
 import type { Preferences } from "../ipc/bindings/Preferences";
 import type { TagMapping } from "../ipc/bindings/TagMapping";
@@ -22,15 +23,8 @@ export const DEFAULT_TAG_MAPPING: TagMapping = {
  * folder picked, or null for Cancel. Every file has the tags in `tags`.
  */
 export function settingsHandlers(
-  preferences: Preferences = {
-    doubleClickToPlay: true,
-    defaultFadeMs: 3000,
-    cortinaFolder: null,
-    appearance: "system",
-    sidePanelWidth: 300,
-    cortinaListHeight: null,
-    cortinaSort: null,
-  },
+  // Rust's defaults (as the page has them until Rust answers).
+  preferences: Preferences = DEFAULT_PREFERENCES,
   choose: () => string | null = () => null,
   tags: FoundTag[] = [],
 ) {

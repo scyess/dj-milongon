@@ -12,6 +12,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   sidePanelWidth: 300,
   cortinaListHeight: null,
   cortinaSort: null,
+  trackColumns: ["title", "orchestra", "singer", "year", "genre", "time", "preview"],
 };
 
 /**

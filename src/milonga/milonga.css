@@ -6,11 +6,24 @@
   overflow: hidden;
 }
 
+/* Over the panes below, column for column (MilongaPane sets the same
+   columns): the milonga's name and its buttons over the tandas, Reset
+   columns at their right edge, the status over the side panel. */
 .milonga-toolbar {
+  display: grid;
+  align-items: center;
+}
+
+.milonga-toolbar-main {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.reset-columns {
+  margin-left: auto;
 }
 
 .milonga-toolbar h2 {
@@ -63,7 +76,12 @@
 }
 
 .milonga-status {
-  margin-left: auto;
+  grid-column: 2 / -1;
+  justify-self: end;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 12px;
 }
@@ -170,14 +188,14 @@
 
 /*
  * The tanda's running time, at the far right: its right edge lines up with
- * the Time column's. That's the Preview column's 32px (border-box, see
- * App.css, so its padding is inside) plus the Time cell's 6px padding,
- * minus the header's own 8px.
+ * the Time column's, in the usual column order. That's the Preview column's
+ * 44px (border-box, see App.css, so its padding is inside) plus the Time
+ * cell's 6px padding, minus the header's own 8px.
  */
 .tanda-time {
   position: relative;
   margin-left: auto;
-  margin-right: 30px;
+  margin-right: 42px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -197,13 +215,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* As the cortina list's headers: small capitals, muted. */
 .track-list th {
   text-align: left;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
   font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   padding: 2px 6px;
   white-space: nowrap;
+}
+
+/* A header that can be dragged to move its column: from anywhere on it
+   (no text selection to start instead), with the usual pointer. */
+.track-list th.column-header {
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.track-list th.column-header:hover,
+.track-list th.column-header:focus-visible {
+  color: var(--text);
+}
+
+.track-list th.column-header:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .track-list td {
@@ -551,9 +591,14 @@
 
 /* --- playback --- */
 
+/* Wide enough for its header, ◅🎧▻, centred over the 🎧 buttons. */
 .track-list .col-actions {
-  width: 32px;
+  width: 44px;
   text-align: center;
+}
+
+.track-list th.col-actions {
+  padding-inline: 0;
 }
 
 /* The 🎧 button whole, focus ring included: without the cells' padding,

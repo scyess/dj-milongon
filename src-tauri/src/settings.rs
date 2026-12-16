@@ -58,6 +58,63 @@ pub struct Preferences {
     #[serde(deserialize_with = "or_default")]
     #[ts(optional = nullable)]
     pub cortina_sort: Option<CortinaSort>,
+    /// The order of the tandas' track columns, after the track number (which
+    /// stays first), the same in every tanda and every milonga (owner's call,
+    /// 2026-12-15: an app preference for now). Always each column once
+    /// (`tidy`).
+    #[serde(deserialize_with = "or_default")]
+    pub track_columns: Vec<TrackColumn>,
+}
+
+/// A tanda's track column the DJ can move (the track number can't).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TrackColumn {
+    Title,
+    Orchestra,
+    Singer,
+    Year,
+    Genre,
+    Time,
+    /// The 🎧 button.
+    Preview,
+}
+
+impl TrackColumn {
+    /// Every column, in the usual order ("Reset columns").
+    pub const DEFAULT_ORDER: [TrackColumn; 7] = [
+        TrackColumn::Title,
+        TrackColumn::Orchestra,
+        TrackColumn::Singer,
+        TrackColumn::Year,
+        TrackColumn::Genre,
+        TrackColumn::Time,
+        TrackColumn::Preview,
+    ];
+}
+
+/// `order` with each column once: repeats dropped, missing ones (a file
+/// from before a column existed) added where the usual order has them,
+/// after the column they follow there.
+fn every_column_once(order: &[TrackColumn]) -> Vec<TrackColumn> {
+    let mut kept: Vec<TrackColumn> = Vec::new();
+    for column in order {
+        if !kept.contains(column) {
+            kept.push(*column);
+        }
+    }
+    for (at, column) in TrackColumn::DEFAULT_ORDER.iter().enumerate() {
+        if kept.contains(column) {
+            continue;
+        }
+        let after = TrackColumn::DEFAULT_ORDER[..at]
+            .iter()
+            .rev()
+            .find_map(|before| kept.iter().position(|k| k == before));
+        kept.insert(after.map_or(0, |i| i + 1), *column);
+    }
+    kept
 }
 
 /// The cortina list's sort: one column, either way (the column headers,
@@ -114,6 +171,7 @@ impl Default for Preferences {
             side_panel_width: DEFAULT_SIDE_PANEL_WIDTH,
             cortina_list_height: None,
             cortina_sort: None,
+            track_columns: TrackColumn::DEFAULT_ORDER.to_vec(),
         }
     }
 }
@@ -138,9 +196,10 @@ impl Preferences {
         self
     }
 
-    /// Within the app's limits: a fade time outside them (a hand-edited
-    /// file, a bad call) is brought to the nearest one, and a blank cortina
-    /// folder means none.
+    /// Within the app's limits: a fade time, panel width or list height
+    /// outside them (a hand-edited file, a bad call) is brought to the
+    /// nearest one, a blank cortina folder means none, and the track columns
+    /// hold each column once.
     pub fn tidy(self) -> Self {
         Self {
             default_fade_ms: clamp_fade_ms(self.default_fade_ms),
@@ -148,6 +207,7 @@ impl Preferences {
             side_panel_width: self
                 .side_panel_width
                 .clamp(MIN_SIDE_PANEL_WIDTH, MAX_SIDE_PANEL_WIDTH),
+            track_columns: every_column_once(&self.track_columns),
             cortina_list_height: self
                 .cortina_list_height
                 .map(|h| h.clamp(MIN_CORTINA_LIST_HEIGHT, MAX_CORTINA_LIST_HEIGHT)),
@@ -402,6 +462,15 @@ mod tests {
                     by: CortinaColumn::Time,
                     descending: true,
                 }),
+                track_columns: vec![
+                    TrackColumn::Time,
+                    TrackColumn::Title,
+                    TrackColumn::Preview,
+                    TrackColumn::Orchestra,
+                    TrackColumn::Singer,
+                    TrackColumn::Year,
+                    TrackColumn::Genre,
+                ],
             },
             volumes: Volumes {
                 main: 80,
@@ -659,6 +728,47 @@ mod tests {
             serde_json::from_str(r#"{"cortinaSort": {"by": "bpm"}, "defaultFadeMs": 5000}"#)
                 .unwrap();
         assert_eq!((edited.cortina_sort, edited.default_fade_ms), (None, 5000));
+    }
+
+    #[test]
+    fn the_track_columns_are_in_the_usual_order_until_moved_and_always_each_once() {
+        use TrackColumn::*;
+        assert_eq!(
+            Preferences::default().track_columns,
+            [Title, Orchestra, Singer, Year, Genre, Time, Preview]
+        );
+        let columns = |track_columns: Vec<TrackColumn>| {
+            Preferences {
+                track_columns,
+                ..Preferences::default()
+            }
+            .tidy()
+            .track_columns
+        };
+        let moved = vec![Time, Title, Preview, Orchestra, Singer, Year, Genre];
+        assert_eq!(columns(moved.clone()), moved);
+        // Repeats go; missing ones come back after the column they follow.
+        assert_eq!(
+            columns(vec![Time, Title, Time, Genre]),
+            [Time, Preview, Title, Orchestra, Singer, Year, Genre]
+        );
+        assert_eq!(columns(vec![]), TrackColumn::DEFAULT_ORDER);
+        assert_eq!(
+            columns(vec![Genre, Year]),
+            [Title, Orchestra, Singer, Genre, Time, Preview, Year],
+            "Title first: nothing before it in the usual order"
+        );
+        // A file from before: the usual order. An unknown column: the
+        // usual order, keeping the other preferences.
+        let older: Preferences = serde_json::from_str(r#"{"defaultFadeMs": 5000}"#).unwrap();
+        assert_eq!(older.track_columns, TrackColumn::DEFAULT_ORDER);
+        let later: Preferences =
+            serde_json::from_str(r#"{"trackColumns": ["bpm"], "defaultFadeMs": 5000}"#).unwrap();
+        let later = later.tidy();
+        assert_eq!(
+            (later.track_columns, later.default_fade_ms),
+            (TrackColumn::DEFAULT_ORDER.to_vec(), 5000)
+        );
     }
 
     #[test]

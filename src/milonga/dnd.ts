@@ -1,11 +1,15 @@
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import {
   closestCenter,
+  type KeyboardCoordinateGetter,
   closestCorners,
   pointerWithin,
   type CollisionDetection,
 } from "@dnd-kit/core";
 import type { Edit } from "../ipc/bindings/Edit";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
+import type { TrackColumn } from "../ipc/bindings/TrackColumn";
+import { COLUMNS } from "./columns";
 
 /**
  * Drag and drop inside the milonga, as pure functions over string ids.
@@ -16,7 +20,8 @@ import type { MilongaView } from "../ipc/bindings/MilongaView";
  * - `tanda:T`   a tanda, dragged by its handle;
  * - `newTanda`  the zone below the last tanda: a track dropped there starts a new tanda;
  * - `cortina:S` the cortina in slot S, dragged into a tanda;
- * - `slot:S`    cortina slot S, where a track can be dropped (replacing its cortina).
+ * - `slot:S`    cortina slot S, where a track can be dropped (replacing its cortina);
+ * - `column:T:C` the header of column C in tanda T, dragged among that tanda's headers.
  *
  * During a track drag, a "layout" (the track ids of each tanda, in display
  * order) is updated as the track crosses into other tandas, so the UI can
@@ -30,7 +35,8 @@ export type DragId =
   | { kind: "tanda"; index: number }
   | { kind: "newTanda" }
   | { kind: "cortina"; slot: number }
-  | { kind: "slot"; slot: number };
+  | { kind: "slot"; slot: number }
+  | { kind: "column"; tanda: number; column: TrackColumn };
 
 export const trackId = (tanda: number, index: number) => `track:${tanda}:${index}`;
 export const tracksId = (tanda: number) => `tracks:${tanda}`;
@@ -38,6 +44,11 @@ export const tandaId = (index: number) => `tanda:${index}`;
 export const NEW_TANDA_ID = "newTanda";
 export const cortinaId = (slot: number) => `cortina:${slot}`;
 export const slotId = (slot: number) => `slot:${slot}`;
+export const columnId = (tanda: number, column: TrackColumn) => `column:${tanda}:${column}`;
+
+function isColumn(name: string | undefined): name is TrackColumn {
+  return name !== undefined && Object.prototype.hasOwnProperty.call(COLUMNS, name);
+}
 
 export function parseId(id: string | number | null): DragId | null {
   if (id === NEW_TANDA_ID) return { kind: "newTanda" };
@@ -49,6 +60,7 @@ export function parseId(id: string | number | null): DragId | null {
   if (kind === "tracks" && Number.isInteger(n)) return { kind, tanda: n };
   if (kind === "tanda" && Number.isInteger(n)) return { kind, index: n };
   if ((kind === "cortina" || kind === "slot") && Number.isInteger(n)) return { kind, slot: n };
+  if (kind === "column" && Number.isInteger(n) && isColumn(b)) return { kind, tanda: n, column: b };
   return null;
 }
 
@@ -65,6 +77,11 @@ export const collision: CollisionDetection = (args) => {
   const only = (...kinds: string[]) =>
     args.droppableContainers.filter((c) => kinds.includes(parseId(c.id)?.kind ?? ""));
   if (dragging === "tanda") return closestCenter({ ...args, droppableContainers: only("tanda") });
+  if (dragging === "column") {
+    // Among its own tanda's headers.
+    const headers = args.droppableContainers.filter((c) => sameHeaderRow(args.active.id, c.id));
+    return closestCenter({ ...args, droppableContainers: headers });
+  }
   if (dragging === "track") {
     const within = pointerWithin({ ...args, droppableContainers: only("slot", "newTanda") });
     if (within.length > 0) return within;
@@ -222,3 +239,35 @@ export function isBelow(
   if (!dragged || !over) return false;
   return dragged.top + dragged.height / 2 > over.top + over.height / 2;
 }
+
+/** Whether `id` is a column header in the same tanda as the header `activeId`. */
+export function sameHeaderRow(activeId: string | number, id: string | number): boolean {
+  const from = parseId(activeId);
+  const at = parseId(id);
+  return from?.kind === "column" && at?.kind === "column" && at.tanda === from.tanda;
+}
+
+/**
+ * The arrow keys during a keyboard drag: dnd-kit's own, except that a column
+ * header moves only ←/→, among its own tanda's headers (dnd-kit would aim at
+ * the nearest target of any kind: ↓ would land on a track row).
+ */
+export const keyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+  const { active, droppableContainers } = args.context;
+  if (!active || parseId(active.id)?.kind !== "column") {
+    return sortableKeyboardCoordinates(event, args);
+  }
+  if (event.code === "ArrowUp" || event.code === "ArrowDown") {
+    event.preventDefault();
+    return undefined;
+  }
+  const headers = {
+    getEnabled: () =>
+      droppableContainers.getEnabled().filter((c) => sameHeaderRow(active.id, c.id)),
+    get: (id: string | number) => droppableContainers.get(id),
+  } as typeof droppableContainers;
+  return sortableKeyboardCoordinates(event, {
+    ...args,
+    context: { ...args.context, droppableContainers: headers },
+  });
+};

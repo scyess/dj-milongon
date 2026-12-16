@@ -7,6 +7,7 @@ import { useMilongaStore } from "./milongaStore";
 import { MilongaList } from "./MilongaList";
 import { MilongaTitle } from "./MilongaTitle";
 import { usePreferencesStore } from "../settings/preferencesStore";
+import { ResetColumns } from "./ResetColumns";
 import { SideDivider } from "./SideDivider";
 import { SidePanel } from "./SidePanel";
 import { sideColumns } from "./sideWidth";
@@ -98,6 +99,9 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
   const counts = `${tandas.length} ${tandas.length === 1 ? "tanda" : "tandas"}, ${trackCount} ${trackCount === 1 ? "track" : "tracks"}`;
   // Cortinas never count: their length depends on when the DJ fades them.
   const time = view && trackCount > 0 ? describeTime(view.time) : null;
+  const statusText = time
+    ? `${counts}, ${time.text}${time.note ? "+" : ""} (without cortinas)${time.note ? `. ${time.note}` : ""}`
+    : counts;
   const summary = time ? (
     <>
       {counts}, {time.text}
@@ -110,25 +114,29 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
 
   return (
     <section className={`pane milonga-pane${dragging ? " dragging" : ""}`} aria-label="Milonga">
-      <div className="milonga-toolbar">
-        <MilongaTitle view={view} />
-        <button type="button" onClick={newMilonga} disabled={busy}>
-          New
-        </button>
-        <button type="button" onClick={() => open()} disabled={busy}>
-          Open…
-        </button>
-        <button type="button" onClick={save} disabled={busy || !view}>
-          Save
-        </button>
-        <button type="button" onClick={saveAs} disabled={busy || !view}>
-          Save As…
-        </button>
+      <div className="milonga-toolbar" style={{ gridTemplateColumns: sideColumns(sideWidth) }}>
+        <div className="milonga-toolbar-main">
+          <MilongaTitle view={view} />
+          <button type="button" onClick={newMilonga} disabled={busy}>
+            New
+          </button>
+          <button type="button" onClick={() => open()} disabled={busy}>
+            Open…
+          </button>
+          <button type="button" onClick={save} disabled={busy || !view}>
+            Save
+          </button>
+          <button type="button" onClick={saveAs} disabled={busy || !view}>
+            Save As…
+          </button>
+          <ResetColumns />
+        </div>
         <span
           className="milonga-status"
           role="status"
           aria-label="Milonga status"
-          title={(!busy && time?.note) || undefined}
+          // In full: it's cut short when the side panel is narrow.
+          title={busy ? undefined : statusText}
         >
           {busy ? "Working…" : summary}
         </span>

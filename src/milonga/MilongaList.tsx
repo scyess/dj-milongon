@@ -12,11 +12,7 @@ import {
   type DragOverEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TrackView } from "../ipc/bindings/TrackView";
 import { CortinaSlot } from "./CortinaSlot";
@@ -26,6 +22,7 @@ import {
   cortinaDrop,
   cortinaInsertion,
   isBelow,
+  keyboardCoordinates,
   layoutOf,
   moveAcross,
   NEW_TANDA_ID,
@@ -39,6 +36,8 @@ import {
 } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { useMilongaStore } from "./milongaStore";
+import { usePreferencesStore } from "../settings/preferencesStore";
+import { COLUMNS, moveColumn } from "./columns";
 import { TandaBlock } from "./TandaBlock";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
@@ -71,7 +70,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
   const sensors = useSensors(
     // A small distance before dragging starts, so a click still selects.
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: keyboardCoordinates }),
   );
 
   const lookup = useMemo(() => {
@@ -123,7 +122,20 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
   const onDragEnd = async ({ active, over }: DragEndEvent) => {
     const id = String(active.id);
     const overId = over ? String(over.id) : null;
-    const kind = parseId(id)?.kind;
+    const dragged = parseId(id);
+    const kind = dragged?.kind;
+    if (dragged?.kind === "column") {
+      // A column moved among one tanda's headers: in every tanda, for the
+      // app (a preference, not an edit of the milonga).
+      reset();
+      const onto = parseId(overId);
+      if (onto?.kind !== "column") return;
+      const preferences = usePreferencesStore.getState();
+      const order = preferences.preferences.trackColumns;
+      const next = moveColumn(order, dragged.column, onto.column);
+      if (next !== order) await preferences.change({ trackColumns: [...next] });
+      return;
+    }
     let change: Edit | null;
     if (kind === "track") {
       const drop = trackDrop(layout ?? layoutOf(view), id, overId);
@@ -189,6 +201,9 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
           <div className="drag-preview">{lookup(activeId)?.track.title}</div>
         )}
         {active?.kind === "tanda" && <div className="drag-preview">Tanda {active.index + 1}</div>}
+        {active?.kind === "column" && (
+          <div className="drag-preview">{COLUMNS[active.column].label}</div>
+        )}
         {active?.kind === "cortina" && (
           <div className="drag-preview">{view.cortinas[active.slot]?.track.title}</div>
         )}

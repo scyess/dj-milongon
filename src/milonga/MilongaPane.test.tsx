@@ -100,7 +100,11 @@ describe("MilongaPane", () => {
       expect(milongaStatus()).toHaveTextContent(
         `1 tanda, 2 tracks, 3:01+ (without cortinas) (${note})`,
       );
-      expect(milongaStatus()).toHaveAttribute("title", note);
+      // In full on hover: it's cut short when the side panel is narrow.
+      expect(milongaStatus()).toHaveAttribute(
+        "title",
+        `1 tanda, 2 tracks, 3:01+ (without cortinas). ${note}`,
+      );
     });
 
     it("shows no time for empty tandas, nor a note when every length is known", async () => {
@@ -111,7 +115,10 @@ describe("MilongaPane", () => {
       expect(milongaStatus()).toHaveTextContent(/^1 tanda, 0 tracks$/);
 
       await act(() => useMilongaStore.setState({ view: twoTandas }));
-      expect(milongaStatus()).not.toHaveAttribute("title");
+      expect(milongaStatus()).toHaveAttribute(
+        "title",
+        "2 tandas, 3 tracks, 9:03 (without cortinas)",
+      );
       expect(
         screen.getByRole("region", { name: "Tanda 1" }).querySelector(".tanda-time"),
       ).toHaveTextContent(/^6:02$/);

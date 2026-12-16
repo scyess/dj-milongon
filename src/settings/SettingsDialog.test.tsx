@@ -4,7 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { fakeBackend } from "../test/milonga";
 import { settingsHandlers } from "../test/settings";
-import { initialPreferencesState, usePreferencesStore } from "./preferencesStore";
+import {
+  DEFAULT_PREFERENCES,
+  initialPreferencesState,
+  usePreferencesStore,
+} from "./preferencesStore";
 import { SettingsDialog } from "./SettingsDialog";
 
 type Handlers = Parameters<typeof fakeBackend>[0];
@@ -55,6 +59,7 @@ describe("the Settings window", () => {
           sidePanelWidth: 300,
           cortinaListHeight: null,
           cortinaSort: null,
+          trackColumns: DEFAULT_PREFERENCES.trackColumns,
         },
       },
     ]);
@@ -120,6 +125,7 @@ describe("the Settings window", () => {
         sidePanelWidth: 300,
         cortinaListHeight: null,
         cortinaSort: null,
+        trackColumns: DEFAULT_PREFERENCES.trackColumns,
       }),
     });
     await openFromMenu();
@@ -144,6 +150,7 @@ describe("the Settings window", () => {
           sidePanelWidth: 300,
           cortinaListHeight: null,
           cortinaSort: null,
+          trackColumns: DEFAULT_PREFERENCES.trackColumns,
         },
       },
     ]);
@@ -163,6 +170,7 @@ describe("the Settings window", () => {
         sidePanelWidth: 300,
         cortinaListHeight: null,
         cortinaSort: null,
+        trackColumns: DEFAULT_PREFERENCES.trackColumns,
       },
     });
     await openFromMenu();

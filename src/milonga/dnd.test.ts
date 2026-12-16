@@ -4,6 +4,8 @@ import { makeTanda, makeView } from "../test/milonga";
 import {
   collision,
   isBelow,
+  keyboardCoordinates,
+  sameHeaderRow,
   cortinaDrop,
   cortinaInsertion,
   finishMove,
@@ -29,6 +31,9 @@ describe("ids", () => {
     expect(parseId("cortina:0")).toEqual({ kind: "cortina", slot: 0 });
     expect(parseId("slot:2")).toEqual({ kind: "slot", slot: 2 });
     expect(parseId("lane:0")).toBeNull();
+    expect(parseId("column:2:time")).toEqual({ kind: "column", tanda: 2, column: "time" });
+    expect(parseId("column:2:bpm")).toBeNull();
+    expect(parseId("column:2:toString")).toBeNull();
     expect(parseId("track:x:1")).toBeNull();
   });
 });
@@ -183,6 +188,39 @@ describe("collision", () => {
     // Its own slot (a slip of the mouse) or the new-tanda zone: nowhere.
     expect(collide("cortina:0", 75)).toEqual([]);
     expect(collide("cortina:0", 150)).toEqual([]);
+  });
+
+  it("moves a column header only among its own tanda's headers", () => {
+    const headers = new Map<string, ClientRect>([
+      ["column:0:title", rect(10, 20)],
+      ["column:0:time", { ...rect(10, 20), left: 300, right: 400 }],
+      ["column:1:title", rect(40, 20)],
+      ["track:0:0", rect(30)],
+    ]);
+    const hit = collision({
+      active: { id: "column:0:time" },
+      collisionRect: rect(35, 20),
+      droppableRects: headers,
+      droppableContainers: [...headers.keys()].map((id) => ({ id })),
+      pointerCoordinates: null,
+    } as unknown as Parameters<CollisionDetection>[0]).map((c) => c.id);
+    expect(hit[0]).toBe("column:0:title");
+    expect(hit).not.toContain("column:1:title");
+    expect(hit).not.toContain("track:0:0");
+    expect(sameHeaderRow("column:0:time", "column:0:year")).toBe(true);
+    expect(sameHeaderRow("column:0:time", "column:1:year")).toBe(false);
+    expect(sameHeaderRow("track:0:0", "column:0:year")).toBe(false);
+  });
+
+  it("ignores ↑ and ↓ while a column header is picked up from the keyboard", () => {
+    const event = new KeyboardEvent("keydown", { code: "ArrowDown", cancelable: true });
+    const moved = keyboardCoordinates(event, {
+      active: "column:0:time",
+      currentCoordinates: { x: 0, y: 0 },
+      context: { active: { id: "column:0:time" } },
+    } as unknown as Parameters<typeof keyboardCoordinates>[1]);
+    expect(moved).toBeUndefined();
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it("drops a tanda only among tandas", () => {
