@@ -26,8 +26,7 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
   const busy = useMilongaStore((s) => s.busy);
   const notice = useMilongaStore((s) => s.notice);
   const error = useMilongaStore((s) => s.error);
-  const { load, drop, newMilonga, open, save, saveAs, select, removeSelected } =
-    useMilongaStore.getState();
+  const { load, drop, select, removeSelected } = useMilongaStore.getState();
   /** Files are being dragged over the window. */
   const [dragging, setDragging] = useState(false);
   const body = useRef<HTMLDivElement>(null);
@@ -117,18 +116,6 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
       <div className="milonga-toolbar" style={{ gridTemplateColumns: sideColumns(sideWidth) }}>
         <div className="milonga-toolbar-main">
           <MilongaTitle view={view} />
-          <button type="button" onClick={newMilonga} disabled={busy}>
-            New
-          </button>
-          <button type="button" onClick={() => open()} disabled={busy}>
-            Open…
-          </button>
-          <button type="button" onClick={save} disabled={busy || !view}>
-            Save
-          </button>
-          <button type="button" onClick={saveAs} disabled={busy || !view}>
-            Save As…
-          </button>
           <ResetColumns />
         </div>
         <span

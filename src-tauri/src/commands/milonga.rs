@@ -2,6 +2,7 @@
 //! and the recovery copy of unsaved changes.
 
 use super::display::{close_display, follow_display};
+use super::menu::refresh_menu;
 use super::state::Swap;
 use super::*;
 
@@ -63,6 +64,11 @@ pub async fn milonga_open<R: Runtime>(
             let opened = Session::open(Path::new(&path), &mapping, fade_ms)?;
             // None: the tag mapping changed while the files were read.
             if let Some(replaced) = replace_milonga(&handle, state, opened, stop, Some(&mapping))? {
+                if let Replaced::Done { view } = &replaced
+                    && let Some(path) = &view.path
+                {
+                    remember_recent(&handle, state, path);
+                }
                 return Ok(replaced);
             }
         }
@@ -76,6 +82,7 @@ pub async fn milonga_save<R: Runtime>(
     app: AppHandle<R>,
     path: Option<String>,
 ) -> Result<MilongaView, CommandError> {
+    let handle = app.clone();
     blocking(app, move |state| {
         let mut session = state.session()?;
         if let Some(err) = session
@@ -88,9 +95,31 @@ pub async fn milonga_save<R: Runtime>(
         }
         // Saved: no unsaved changes to keep.
         state.recovery().changed(session.unsaved());
-        Ok(session.view())
+        let view = session.view();
+        drop(session);
+        // Saved: recent, as an opened milonga is (as macOS apps do), by the
+        // file actually written (`.milonga` added if it was left out).
+        if let Some(saved) = &view.path {
+            remember_recent(&handle, state, saved);
+        }
+        Ok(view)
     })
     .await
+}
+
+/// A milonga opened or saved: first in Open Recent, kept for the next start,
+/// and the menu built again. Best effort (the open or save went through):
+/// a failure is recorded. The settings are released before the menu is
+/// built: that waits on the main thread, which may want them (its menu
+/// handler), so never hold them while it does.
+fn remember_recent<R: Runtime>(app: &AppHandle<R>, state: &AppState, path: &str) {
+    match state.settings() {
+        Ok(mut settings) => state.remember(&mut settings, "remembering a recent milonga", |s| {
+            s.recent_milongas = crate::settings::recent::opened(&s.recent_milongas, path)
+        }),
+        Err(err) => state.problems().record("remembering a recent milonga", err),
+    }
+    refresh_menu(app);
 }
 
 /// Applies an edit made in the editor (move, remove, override...).

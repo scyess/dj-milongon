@@ -40,7 +40,7 @@ async function renderPane(
   render(<MilongaPane />);
   await waitFor(() => expect(fakeDrop.current!.onFileDrop).toHaveBeenCalled());
   await screen.findByRole("heading", { name: new RegExp(view.name) });
-  await waitFor(() => expect(screen.getByRole("button", { name: "New" })).toBeEnabled());
+  await waitFor(() => expect(useMilongaStore.getState().busy).toBe(false));
   return calls;
 }
 
@@ -222,7 +222,8 @@ describe("MilongaPane", () => {
 
     it("ignores a drop that misses every target, and says where to drop", async () => {
       const calls = await renderPane(twoTandas);
-      aimAt(screen.getByRole("button", { name: "Save" }));
+      // The milonga's name, in the toolbar: not a place to drop.
+      aimAt(screen.getByRole("heading", { name: new RegExp(twoTandas.name) }));
 
       act(() => fakeDrop.current!.drop(["/music/a.mp3"]));
 
@@ -349,11 +350,10 @@ describe("MilongaPane", () => {
     });
 
     it("suggests the name as the file name when saving, without slashes", async () => {
-      const user = userEvent.setup();
       const calls = await renderPane(makeView({ name: "Sábado 12/6: práctica" }), {
         "plugin:dialog|save": () => null,
       });
-      await user.click(screen.getByRole("button", { name: "Save As…" }));
+      await act(() => void useMilongaStore.getState().saveAs());
       await waitFor(() => expect(called(calls, "plugin:dialog|save")).toHaveLength(1));
       const { options } = called(calls, "plugin:dialog|save")[0].args as {
         options: { defaultPath: string };
@@ -368,16 +368,78 @@ describe("MilongaPane", () => {
     });
   });
 
+  describe("the Saved badge", () => {
+    const saturday = { ...twoTandas, name: "Saturday", path: "/m/Saturday.milonga" };
+    const badge = () => screen.queryByText("Saved");
+
+    it("shows for five seconds after a save, in the dot's place", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        await renderPane(saturday, { milonga_save: () => ({ ...saturday, dirty: false }) });
+        expect(screen.getByTitle("Unsaved changes")).toBeInTheDocument();
+        expect(badge()).toBeNull();
+        await act(() => useMilongaStore.getState().save());
+        expect(badge()).toBeInTheDocument();
+        // Said aloud: a live region.
+        expect(badge()).toHaveAttribute("role", "status");
+        expect(screen.queryByTitle("Unsaved changes")).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(4900));
+        expect(badge()).toBeInTheDocument();
+        await act(() => vi.advanceTimersByTimeAsync(200));
+        expect(badge()).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("starts its five seconds again on a second save, and goes when another milonga opens", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        await renderPane(saturday, {
+          milonga_save: () => ({ ...saturday, dirty: false }),
+          milonga_new: () => done(makeView()),
+        });
+        await act(() => useMilongaStore.getState().save());
+        await act(() => vi.advanceTimersByTimeAsync(4000));
+        await act(() => useMilongaStore.getState().save());
+        await act(() => vi.advanceTimersByTimeAsync(4000));
+        expect(badge()).toBeInTheDocument();
+        // Another milonga: not its save.
+        await act(() => useMilongaStore.getState().newMilonga());
+        expect(badge()).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("doesn't show for a Save As cancelled in its dialog, and gives way to the dot", async () => {
+      await renderPane(twoTandas, { "plugin:dialog|save": () => null });
+      await act(() => useMilongaStore.getState().saveAs());
+      expect(badge()).toBeNull();
+      // Saved, then changed again: the dot at once.
+      act(() =>
+        useMilongaStore.setState((s) => ({
+          saves: s.saves + 1,
+          savedIn: s.generation,
+          view: { ...twoTandas, dirty: false },
+        })),
+      );
+      expect(badge()).toBeInTheDocument();
+      act(() => useMilongaStore.setState({ view: { ...twoTandas, dirty: true } }));
+      expect(badge()).toBeNull();
+      expect(screen.getByTitle("Unsaved changes")).toBeInTheDocument();
+    });
+  });
+
   describe("saving and opening", () => {
     it("asks where to save a milonga that was never saved", async () => {
-      const user = userEvent.setup();
       const saved = { ...twoTandas, name: "Saturday", path: "/m/Saturday.milonga", dirty: false };
       const calls = await renderPane(twoTandas, {
         "plugin:dialog|save": () => "/m/Saturday.milonga",
         milonga_save: () => saved,
       });
 
-      await user.click(screen.getByRole("button", { name: "Save" }));
+      await act(() => void useMilongaStore.getState().save());
 
       expect(await screen.findByRole("heading", { name: "Saturday" })).toBeInTheDocument();
       expect(called(calls, "milonga_save")[0].args).toEqual({ path: "/m/Saturday.milonga" });
@@ -385,13 +447,12 @@ describe("MilongaPane", () => {
     });
 
     it("saves in place once the milonga has a file", async () => {
-      const user = userEvent.setup();
       const saturday = { ...twoTandas, name: "Saturday", path: "/m/Saturday.milonga" };
       const calls = await renderPane(saturday, {
         milonga_save: () => ({ ...saturday, dirty: false }),
       });
 
-      await user.click(screen.getByRole("button", { name: "Save" }));
+      await act(() => void useMilongaStore.getState().save());
 
       await waitFor(() => expect(called(calls, "milonga_save")).toHaveLength(1));
       expect(called(calls, "milonga_save")[0].args).toEqual({ path: null });
@@ -399,10 +460,9 @@ describe("MilongaPane", () => {
     });
 
     it("does nothing when the save dialog is cancelled", async () => {
-      const user = userEvent.setup();
       const calls = await renderPane(twoTandas, { "plugin:dialog|save": () => null });
 
-      await user.click(screen.getByRole("button", { name: "Save As…" }));
+      await act(() => void useMilongaStore.getState().saveAs());
 
       await waitFor(() => expect(called(calls, "plugin:dialog|save")).toHaveLength(1));
       expect(called(calls, "milonga_save")).toHaveLength(0);
@@ -412,13 +472,12 @@ describe("MilongaPane", () => {
     });
 
     it("asks before discarding unsaved changes, and keeps them on Cancel", async () => {
-      const user = userEvent.setup();
       const calls = await renderPane(twoTandas, {
         "plugin:dialog|message": () => "Cancel",
         milonga_new: () => done(makeView()),
       });
 
-      await user.click(screen.getByRole("button", { name: "New" }));
+      await act(() => void useMilongaStore.getState().newMilonga());
 
       await waitFor(() => expect(called(calls, "plugin:dialog|message")).toHaveLength(1));
       expect(called(calls, "milonga_new")).toHaveLength(0);
@@ -426,23 +485,21 @@ describe("MilongaPane", () => {
     });
 
     it("discards unsaved changes when the DJ confirms", async () => {
-      const user = userEvent.setup();
       await renderPane(twoTandas, {
         "plugin:dialog|message": () => "Discard Changes",
         milonga_new: () => done(makeView()),
       });
 
-      await user.click(screen.getByRole("button", { name: "New" }));
+      await act(() => void useMilongaStore.getState().newMilonga());
 
       expect(await screen.findByText(/Drag tracks or folders/)).toBeInTheDocument();
     });
 
     it("asks to save, discard or cancel, titled Close Milonga", async () => {
-      const user = userEvent.setup();
       const calls = await renderPane(twoTandas, {
         "plugin:dialog|message": () => "Cancel",
       });
-      await user.click(screen.getByRole("button", { name: "New" }));
+      await act(() => void useMilongaStore.getState().newMilonga());
       await waitFor(() => expect(called(calls, "plugin:dialog|message")).toHaveLength(1));
       const asked = called(calls, "plugin:dialog|message")[0].args;
       expect(asked).toMatchObject({
@@ -453,7 +510,6 @@ describe("MilongaPane", () => {
     });
 
     it("saves the changes first, then goes on, when the DJ chooses to", async () => {
-      const user = userEvent.setup();
       const saved = { ...twoTandas, path: "/m/Saturday.milonga", dirty: false };
       const calls = await renderPane(
         { ...twoTandas, path: "/m/Saturday.milonga" },
@@ -463,7 +519,7 @@ describe("MilongaPane", () => {
           milonga_new: () => done(makeView()),
         },
       );
-      await user.click(screen.getByRole("button", { name: "New" }));
+      await act(() => void useMilongaStore.getState().newMilonga());
       expect(await screen.findByText(/Drag tracks or folders/)).toBeInTheDocument();
       expect(calls.map((c) => c.cmd).filter((c) => c.startsWith("milonga_"))).toContain(
         "milonga_save",
@@ -473,20 +529,18 @@ describe("MilongaPane", () => {
     });
 
     it("doesn't go on if saving is cancelled in the Save dialog", async () => {
-      const user = userEvent.setup();
       const calls = await renderPane(twoTandas, {
         "plugin:dialog|message": () => "Save Milonga and Close",
         "plugin:dialog|save": () => null,
         milonga_new: () => done(makeView()),
       });
-      await user.click(screen.getByRole("button", { name: "New" }));
+      await act(() => void useMilongaStore.getState().newMilonga());
       await waitFor(() => expect(called(calls, "plugin:dialog|save")).toHaveLength(1));
       expect(called(calls, "milonga_new")).toHaveLength(0);
       expect(screen.getByRole("region", { name: "Tanda 1" })).toBeInTheDocument();
     });
 
     it("saves an untitled milonga to the file picked first, then goes on", async () => {
-      const user = userEvent.setup();
       const saved = { ...twoTandas, path: "/m/Friday.milonga", dirty: false };
       const calls = await renderPane(twoTandas, {
         "plugin:dialog|message": () => "Save Milonga and Close",
@@ -494,7 +548,7 @@ describe("MilongaPane", () => {
         milonga_save: () => saved,
         milonga_new: () => done(makeView()),
       });
-      await user.click(screen.getByRole("button", { name: "New" }));
+      await act(() => void useMilongaStore.getState().newMilonga());
       expect(await screen.findByText(/Drag tracks or folders/)).toBeInTheDocument();
       expect(called(calls, "milonga_save").map((c) => c.args)).toEqual([
         { path: "/m/Friday.milonga" },
@@ -502,7 +556,6 @@ describe("MilongaPane", () => {
     });
 
     it("doesn't go on if saving fails, and says why", async () => {
-      const user = userEvent.setup();
       const calls = await renderPane(
         { ...twoTandas, path: "/m/Saturday.milonga" },
         {
@@ -513,13 +566,12 @@ describe("MilongaPane", () => {
           milonga_new: () => done(makeView()),
         },
       );
-      await user.click(screen.getByRole("button", { name: "New" }));
+      await act(() => void useMilongaStore.getState().newMilonga());
       expect(await screen.findByRole("alert")).toHaveTextContent("The disk is full");
       expect(called(calls, "milonga_new")).toHaveLength(0);
     });
 
     it("opens the file picked in the Open dialog without asking when nothing is unsaved", async () => {
-      const user = userEvent.setup();
       const saturday = makeView({
         name: "Saturday",
         path: "/m/Saturday.milonga",
@@ -530,20 +582,19 @@ describe("MilongaPane", () => {
         milonga_open: () => done(saturday),
       });
 
-      await user.click(screen.getByRole("button", { name: "Open…" }));
+      await act(() => void useMilongaStore.getState().open());
 
       expect(await screen.findByRole("heading", { name: "Saturday" })).toBeInTheDocument();
       expect(called(calls, "plugin:dialog|message")).toHaveLength(0);
     });
 
     it("shows why a file could not be opened", async () => {
-      const user = userEvent.setup();
       await renderPane(makeView(), {
         "plugin:dialog|open": () => "/m/Broken.milonga",
         milonga_open: () => Promise.reject("not a valid milonga file: expected value at line 1"),
       });
 
-      await user.click(screen.getByRole("button", { name: "Open…" }));
+      await act(() => void useMilongaStore.getState().open());
 
       expect(await screen.findByRole("alert")).toHaveTextContent("not a valid milonga file");
       expect(screen.getByRole("heading", { name: "Untitled milonga" })).toBeInTheDocument();

@@ -16,6 +16,7 @@ use crate::playback::control::FULL_VOLUME;
 use crate::tracks::tags::TagMapping;
 
 mod preferences;
+pub mod recent;
 pub use preferences::{Appearance, CortinaColumn, CortinaSort, Preferences, TrackColumn};
 
 /// Each output's volume, 0 to 100 (%), set with the sliders in the player
@@ -59,6 +60,10 @@ pub struct Settings {
     /// Which tags each track field is read from (and written back to).
     #[serde(default, deserialize_with = "or_default")]
     pub tag_mapping: TagMapping,
+    /// The milongas opened (or saved to) most recently, newest first: the
+    /// File menu's Open Recent (`recent`).
+    #[serde(default, deserialize_with = "or_default")]
+    pub recent_milongas: Vec<String>,
 }
 
 /// A part of the settings that can't be read (hand-edited, or from a later
@@ -280,6 +285,7 @@ mod tests {
                 singer: vec![TagField::Comment, TagField::Custom("Cantor".into())],
                 ..TagMapping::default()
             },
+            recent_milongas: vec!["/m/Saturday.milonga".into()],
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);

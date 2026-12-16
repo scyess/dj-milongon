@@ -7,7 +7,7 @@
 }
 
 /* Over the panes below, column for column (MilongaPane sets the same
-   columns): the milonga's name and its buttons over the tandas, Reset
+   columns): the milonga's name over the tandas (its files: the File menu), Reset
    columns at their right edge, the status over the side panel. */
 .milonga-toolbar {
   display: grid;
@@ -89,6 +89,23 @@
 .dirty-marker {
   margin-left: 4px;
   color: var(--accent);
+}
+
+/* For a few seconds after a save, in the dot's place. */
+.saved-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.saved-badge:empty {
+  margin: 0;
+  padding: 0;
 }
 
 .milonga-status {

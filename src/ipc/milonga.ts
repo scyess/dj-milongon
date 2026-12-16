@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import type { DropResult } from "./bindings/DropResult";
+import type { FileMenu } from "./bindings/FileMenu";
 import type { DropTarget } from "./bindings/DropTarget";
 import type { Edit } from "./bindings/Edit";
 import type { MilongaView } from "./bindings/MilongaView";
@@ -174,4 +176,9 @@ export function confirmRestore(name: string): Promise<boolean> {
     okLabel: "Restore",
     cancelLabel: "Discard",
   });
+}
+
+/** Runs `handle` for each File menu item chosen (New, Open, Open Recent, Save, Save As). */
+export function onFileMenu(handle: (action: FileMenu) => void): Promise<UnlistenFn> {
+  return listen<FileMenu>("file-menu", (event) => handle(event.payload));
 }

@@ -78,8 +78,7 @@
 12. The user should be able to rename tandas instead of just seeing “Tanda 1,” “Tanda 2,” etc. The names will be stored on the tanda metadata in the milonga. UX for editing is the same as editing a milonga name: Click on the tanda name to change it.  
 13. Make the application easier to run. Right now it requires a bunch of local installations, and no one who has tried to run it locally except you has succeeded. Preferably, we will make running it locally simpler (keeping in mind that the goal is to generate .dmg and .exe files to locally install it and the possibility of a Linux install in the future). But even if it is not possible to make the run simpler, the documentation on how to run it and everything the local environment needs to be updated in the README.  
 14. The **File** menu should also have an option to Open a milonga. It should also have an option to Open recent with a list of the last five .milonga files the user opened (in reverse chronological order)  
-15. Get rid of the display text under background image controls: ‘The image is fitted to the screen, with the background color around it. Highlight marks the playing track and the “Previous Tanda” and “Next Tanda” labels.
-16. Currently, the only way to create a tanda is to drag files to the bottom of a milonga. We need a way to create a tanda between an existing cortina and an existing tanda (or between an existing tanga and a cortina). When creating a tanda that way, a cortina slot should also appear below it. Evaluate options for creating an empty tanda, dragging a track to where we want the new tanda, or both.
+15. Currently, the only way to create a tanda is to drag files to the bottom of a milonga. We need a way to create a tanda between an existing cortina and an existing tanda (or between an existing tanga and a cortina). When creating a tanda that way, a cortina slot should also appear below it. Evaluate options for creating an empty tanda, dragging a track to where we want the new tanda, or both.
 
 ## Small New Features (Priority 3\)
 
@@ -117,6 +116,7 @@ We will need a way to manage a general playlist of songs. These aren’t part of
   * **Bit Rate:** Display only value of kbps of the audio data of the track, pulled from the track itself (not stored)  
   * **Album**: Metadata pulled from the track about the album the track came from.  
   * **File Path and Name:** Read-only field of the location of the file. Probably will need to be initially sized smaller than the value for space reasons. Let’s default it to 250 pixel width.
+* The Library panel on the left can be popped out into a separate window. Tracks and tandas can still be dragged back and forth between the library window and the milonga in the main window. Closing the pop-out window replaces the library panel on the left of the main window.
 
 ## New Feature: Import/Export
 

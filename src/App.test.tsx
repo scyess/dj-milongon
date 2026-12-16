@@ -140,6 +140,65 @@ describe("App", () => {
     );
   });
 
+  it("opens a milonga when the File menu asks: Open Recent's, or one chosen (Open…)", async () => {
+    const friday = makeView({
+      name: "Friday",
+      path: "/m/Friday.milonga",
+      tandas: [makeTanda(["B"])],
+    });
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      app_version: () => "0.0.0",
+      recovery_offer: () => null,
+      milonga_view: () => saturday,
+      milonga_open: () => ({ kind: "done", view: friday }),
+      "plugin:dialog|open": () => "/m/Chosen.milonga",
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Saturday" });
+
+    // Open Recent → Friday.
+    await act(() => emit("file-menu", { kind: "open", path: "/m/Friday.milonga" }));
+    await screen.findByRole("button", { name: "Friday" });
+    // Open…: the file dialog first.
+    await act(() => emit("file-menu", { kind: "open" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "milonga_open").map((c) => c.args.path)).toEqual([
+        "/m/Friday.milonga",
+        "/m/Chosen.milonga",
+      ]),
+    );
+    expect(calls.some((c) => c.cmd === "plugin:dialog|open")).toBe(true);
+  });
+
+  it("saves, saves as and starts a new milonga when the File menu asks", async () => {
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      app_version: () => "0.0.0",
+      recovery_offer: () => null,
+      milonga_view: () => saturday,
+      milonga_save: () => saturday,
+      milonga_new: () => ({ kind: "done", view: makeView() }),
+      "plugin:dialog|save": () => "/m/Copy.milonga",
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Saturday" });
+    await act(() => emit("file-menu", { kind: "save" }));
+    await act(() => emit("file-menu", { kind: "saveAs" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "milonga_save").map((c) => c.args.path)).toEqual([
+        null,
+        "/m/Copy.milonga",
+      ]),
+    );
+    await act(() => emit("file-menu", { kind: "new" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_new")).toBe(true));
+  });
+
   it("leaves the milonga alone while Settings is open", async () => {
     const user = userEvent.setup();
     const calls = fakeBackend({
@@ -162,7 +221,11 @@ describe("App", () => {
     await user.keyboard("{Backspace}{Delete}");
     (document.activeElement as HTMLElement).blur();
     await user.keyboard("{Backspace}{Meta>}n{/Meta}{Meta>}o{/Meta}");
+    // Nor the File menu's Open… (⌘O on macOS goes through the menu).
+    await act(() => emit("file-menu", { kind: "open" }));
+    await act(() => emit("file-menu", { kind: "open", path: "/m/Friday.milonga" }));
     const cmds = calls.map((c) => c.cmd);
+    expect(cmds).not.toContain("milonga_open");
     expect(cmds).not.toContain("milonga_edit");
     expect(cmds).not.toContain("milonga_new");
     expect(cmds.filter((cmd) => cmd.startsWith("plugin:dialog"))).toEqual([]);

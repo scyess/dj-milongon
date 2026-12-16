@@ -202,5 +202,5 @@ jobs:
             gh release create "v$VERSION" publish/* \
               --target "$GITHUB_SHA" \
               --title "DJ Milongón $VERSION" \
-              --notes "Installers for version $VERSION (commit ${GITHUB_SHA::7}). If yours isn't here yet, it's still to come. They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see \"Install it\" in the README."
+              --notes "Installers for version $VERSION (commit ${GITHUB_SHA::7}). They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see \"Install it\" in the README."
           fi

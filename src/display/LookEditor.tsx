@@ -158,10 +158,6 @@ export function LookEditor({ look, milonga, onChange }: Props) {
           ))}
         </select>
       </div>
-      <p className="panel-note">
-        The image is fitted to the screen, with the background color around it. Highlight marks the
-        playing track and the “Previous Tanda” and “Next Tanda” labels.
-      </p>
       {error && (
         <p className="panel-error" role="status">
           {error}

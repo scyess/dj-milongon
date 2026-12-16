@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { DisplayPanel } from "./display/DisplayPanel";
 import { getAppVersion } from "./ipc/commands";
+import type { FileMenu } from "./ipc/bindings/FileMenu";
+import { onFileMenu } from "./ipc/milonga";
 import { onCloseRequested } from "./ipc/window";
 import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
@@ -36,6 +38,21 @@ function handleShortcut(event: KeyboardEvent) {
     // save, and New or Open sees the milonga as changed.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     void action();
+  }
+}
+
+/** Does what a File menu item says. */
+function fileMenu(action: FileMenu): Promise<void> {
+  const store = useMilongaStore.getState();
+  switch (action.kind) {
+    case "new":
+      return store.newMilonga();
+    case "open":
+      return store.open(action.path ?? undefined);
+    case "save":
+      return store.save();
+    case "saveAs":
+      return store.saveAs();
   }
 }
 
@@ -80,6 +97,26 @@ function App() {
   useEffect(() => {
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
+
+  // The File menu: as the shortcuts (asking first, for New and Open, about
+  // unsaved changes or the music playing). Not behind the Settings window.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    onFileMenu((action) => {
+      if (modalOpen()) return;
+      // A field being typed in keeps its text: its edit goes first.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      void fileMenu(action);
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, []);
 
   // Closing the window (or quitting) with unsaved changes asks first.

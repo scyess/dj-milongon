@@ -1,13 +1,17 @@
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import { useMilongaStore } from "./milongaStore";
 import { RenameField } from "./RenameField";
+import { useJustSaved } from "./useJustSaved";
 
 /**
  * The milonga's name, above the list. Clicking it renames the milonga: the
  * name is saved in the milonga file, and the file keeps its own name. An
- * empty name goes back to the file's (`RenameField`).
+ * empty name goes back to the file's (`RenameField`). After it: a dot while
+ * it has unsaved changes, and a green "Saved" for a few seconds after each
+ * save.
  */
 export function MilongaTitle({ view }: { view: MilongaView | null }) {
+  const justSaved = useJustSaved();
   if (!view) return <h2>Milonga</h2>;
   return (
     // Named outright: the button inside would add a space before the comma.
@@ -30,6 +34,11 @@ export function MilongaTitle({ view }: { view: MilongaView | null }) {
           •
         </span>
       )}
+      {/* Always there, empty but after a save: a live region already in the
+          page is announced when its text arrives. */}
+      <span className="saved-badge" role="status">
+        {justSaved && !view.dirty ? "Saved" : ""}
+      </span>
     </h2>
   );
 }

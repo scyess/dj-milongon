@@ -39,6 +39,10 @@ export type MilongaState = {
    * another milonga replaces the open one, never with an edit.
    */
   generation: number;
+  /** How many saves have gone through (the "Saved" badge shows after each). */
+  saves: number;
+  /** The milonga (its `generation`) the last save was in. */
+  savedIn: number;
 
   load: () => Promise<void>;
   /** The files' tags were read again (the tag mapping changed): shows them, keeping the selection. */
@@ -108,6 +112,8 @@ export const initialMilongaState = {
   selection: null,
   tab: null,
   generation: 0,
+  saves: 0,
+  savedIn: 0,
 } satisfies Partial<MilongaState>;
 
 /** Tauri rejects `invoke` with the Rust error's message string. */
@@ -176,7 +182,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       case "discard":
         return true;
       case "save":
-        if (view.path) show(await ipc.saveMilonga(null));
+        if (view.path) saved(await ipc.saveMilonga(null));
         else await saveAs();
         return !get().view?.dirty;
     }
@@ -251,7 +257,12 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
   async function saveAs() {
     const path = await ipc.pickSavePath(get().view?.name ?? "Untitled milonga");
-    if (path) show(await ipc.saveMilonga(path));
+    if (path) saved(await ipc.saveMilonga(path));
+  }
+
+  /** A save went through: its view, and a count the "Saved" badge follows. */
+  function saved(view: MilongaView) {
+    show(view, { saves: get().saves + 1, savedIn: get().generation });
   }
 
   async function open(path?: string) {
@@ -301,7 +312,7 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     save: () =>
       enqueue(async () => {
-        if (get().view?.path) show(await ipc.saveMilonga(null));
+        if (get().view?.path) saved(await ipc.saveMilonga(null));
         else await saveAs();
       }),
 
