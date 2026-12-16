@@ -53,6 +53,29 @@ pub struct Preferences {
     #[serde(deserialize_with = "or_default")]
     #[ts(optional = nullable)]
     pub cortina_list_height: Option<u32>,
+    /// How that list is sorted (`None`: the folder's own order). Cleared
+    /// when the cortina folder changes (owner's rule, 2026-12-15).
+    #[serde(deserialize_with = "or_default")]
+    #[ts(optional = nullable)]
+    pub cortina_sort: Option<CortinaSort>,
+}
+
+/// The cortina list's sort: one column, either way (the column headers,
+/// clicked: ascending, descending, then the folder's own order).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CortinaSort {
+    pub by: CortinaColumn,
+    pub descending: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CortinaColumn {
+    Title,
+    Time,
 }
 
 /// The side panel's width to start with.
@@ -90,11 +113,31 @@ impl Default for Preferences {
             appearance: Appearance::System,
             side_panel_width: DEFAULT_SIDE_PANEL_WIDTH,
             cortina_list_height: None,
+            cortina_sort: None,
         }
     }
 }
 
 impl Preferences {
+    /// These preferences with another cortina folder (the DJ chose one),
+    /// clearing the list's sort if it's a new folder.
+    pub fn with_cortina_folder(&self, folder: String) -> Self {
+        Self {
+            cortina_folder: Some(folder),
+            ..self.clone()
+        }
+        .replacing(self)
+    }
+
+    /// These preferences replacing `before`: a new cortina folder (another,
+    /// or none) clears the cortina list's sort.
+    pub fn replacing(mut self, before: &Preferences) -> Self {
+        if self.cortina_folder != before.cortina_folder {
+            self.cortina_sort = None;
+        }
+        self
+    }
+
     /// Within the app's limits: a fade time outside them (a hand-edited
     /// file, a bad call) is brought to the nearest one, and a blank cortina
     /// folder means none.
@@ -355,6 +398,10 @@ mod tests {
                 appearance: Appearance::Light,
                 side_panel_width: 420,
                 cortina_list_height: Some(500),
+                cortina_sort: Some(CortinaSort {
+                    by: CortinaColumn::Time,
+                    descending: true,
+                }),
             },
             volumes: Volumes {
                 main: 80,
@@ -571,6 +618,47 @@ mod tests {
         assert_eq!(edited.side_panel_width, 300);
         assert_eq!(edited.cortina_list_height, None);
         assert_eq!(edited.default_fade_ms, 5000);
+    }
+
+    #[test]
+    fn a_new_cortina_folder_clears_the_lists_sort() {
+        let sorted = Preferences {
+            cortina_folder: Some("/Cortinas".into()),
+            cortina_sort: Some(CortinaSort {
+                by: CortinaColumn::Title,
+                descending: false,
+            }),
+            ..Preferences::default()
+        };
+        // Anything else changed: the sort stays.
+        let faster = Preferences {
+            default_fade_ms: 5000,
+            ..sorted.clone()
+        };
+        assert_eq!(faster.replacing(&sorted).cortina_sort, sorted.cortina_sort);
+        // Another folder, or none: it goes.
+        for folder in [Some("/Other".to_owned()), None] {
+            let moved = Preferences {
+                cortina_folder: folder,
+                ..sorted.clone()
+            };
+            assert_eq!(moved.replacing(&sorted).cortina_sort, None);
+        }
+        // Chosen in the folder dialog: the same folder keeps it, another not.
+        assert_eq!(
+            sorted.with_cortina_folder("/Cortinas".into()).cortina_sort,
+            sorted.cortina_sort
+        );
+        let other = sorted.with_cortina_folder("/Other".into());
+        assert_eq!(
+            (other.cortina_folder.as_deref(), other.cortina_sort),
+            (Some("/Other"), None)
+        );
+        // An unreadable sort in the file is none, keeping the rest.
+        let edited: Preferences =
+            serde_json::from_str(r#"{"cortinaSort": {"by": "bpm"}, "defaultFadeMs": 5000}"#)
+                .unwrap();
+        assert_eq!((edited.cortina_sort, edited.default_fade_ms), (None, 5000));
     }
 
     #[test]

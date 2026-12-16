@@ -39,7 +39,7 @@ pub async fn preferences_set<R: Runtime>(
         let mut settings = state.settings()?;
         let before = settings.get().preferences.appearance;
         state.remember(&mut settings, "saving the settings", |s| {
-            s.preferences = preferences
+            s.preferences = preferences.replacing(&s.preferences)
         });
         Ok((settings.get().preferences.clone(), before))
     })
@@ -180,7 +180,7 @@ pub async fn cortina_folder_choose<R: Runtime>(
         let mut settings = state.settings()?;
         if let Some(folder) = chosen {
             state.remember(&mut settings, "saving the settings", |s| {
-                s.preferences.cortina_folder = Some(folder)
+                s.preferences = s.preferences.with_cortina_folder(folder)
             });
         }
         Ok(settings.get().preferences.clone())

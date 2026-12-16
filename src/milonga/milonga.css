@@ -677,11 +677,68 @@
   outline: none;
 }
 
-.cortina-picker li {
-  display: flex;
+/* The header and each row share their columns: the name, the time, 🎧
+   and Use (fixed widths, so the headers sit over their values). */
+.cortina-picker li,
+.cortina-picker-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.4em 2.6em 3.2em;
   gap: 6px;
   align-items: center;
   padding: 3px 6px;
+}
+
+.cortina-picker-columns {
+  padding-block: 0 2px;
+  /* The list's border, so the columns line up inside it. */
+  border-inline: 1px solid transparent;
+  /* The room a scrollbar takes in the list (Windows, or macOS set to show
+     them), kept here too, so the headers stay over their columns.
+     (`scrollbar-gutter` needs a scroll container: `overflow: hidden`.) */
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.cortina-picker {
+  scrollbar-gutter: stable;
+}
+
+/* A column header: plain text that sorts the list when clicked anywhere in
+   its column (Time to the row's end, over 🎧 and Use). */
+.cortina-sort {
+  justify-self: stretch;
+  text-align: start;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.cortina-sort-time {
+  grid-column: 2 / -1;
+}
+
+.cortina-sort:hover,
+.cortina-sort.sorted {
+  color: var(--text);
+}
+
+/* Use, or ✅ for the file in the slot: small, the column's width. */
+.cortina-use {
+  width: 100%;
+  padding-inline: 2px;
+}
+
+.cortina-use:disabled {
+  border-color: transparent;
+  background: none;
+  opacity: 1;
 }
 
 .cortina-picker li:nth-child(even) {

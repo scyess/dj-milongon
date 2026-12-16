@@ -660,6 +660,78 @@ describe("a selected cortina", () => {
     expect(list.style.height).toBe("");
   });
 
+  it("sorts the list by a column header: ascending, descending, then the folder's order", async () => {
+    chosen("/Cortinas");
+    const { user, calls } = await setup(milonga(), {
+      ...settingsHandlers(),
+      cortina_folder: inFolder([
+        { ...folderTrack("Rock around"), durationMs: 150_000 },
+        { ...folderTrack("Ángel"), durationMs: 200_000 },
+        { ...folderTrack("Bésame"), durationMs: 100_000 },
+      ]),
+    });
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    const list = await within(panel()).findByRole("list", { name: "From the cortina folder" });
+    const order = () =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((row) => row.querySelector(".cortina-picker-title")?.textContent);
+    const header = (name: RegExp) => within(panel()).getByRole("button", { name });
+    expect(order()).toEqual(["Rock around", "Ángel", "Bésame"]);
+
+    await user.click(header(/^Title/));
+    expect(order()).toEqual(["Ángel", "Bésame", "Rock around"]);
+    expect(header(/^Title/)).toHaveAccessibleName("Title, ascending");
+    await user.click(header(/^Title/));
+    expect(order()).toEqual(["Rock around", "Bésame", "Ángel"]);
+    expect(header(/^Title/)).toHaveAccessibleName("Title, descending");
+    // Another column: by it, ascending; the title's sort goes.
+    await user.click(header(/^Time/));
+    expect(order()).toEqual(["Bésame", "Rock around", "Ángel"]);
+    expect(header(/^Title/)).toHaveAccessibleName("Title");
+    await user.click(header(/^Time/));
+    await user.click(header(/^Time/));
+    expect(order()).toEqual(["Rock around", "Ángel", "Bésame"]);
+
+    // Saved for the app, each time.
+    const sorts = calls
+      .filter((c) => c.cmd === "preferences_set")
+      .map((c) => (c.args.preferences as { cortinaSort: unknown }).cortinaSort);
+    expect(sorts).toEqual([
+      { by: "title", descending: false },
+      { by: "title", descending: true },
+      { by: "time", descending: false },
+      { by: "time", descending: true },
+      null,
+    ]);
+  });
+
+  it("starts sorted as saved", async () => {
+    chosen("/Cortinas");
+    act(() =>
+      usePreferencesStore.setState({
+        preferences: {
+          ...usePreferencesStore.getState().preferences,
+          cortinaSort: { by: "time", descending: true },
+        },
+      }),
+    );
+    const { user } = await setup(milonga(), {
+      cortina_folder: inFolder([
+        { ...folderTrack("Short"), durationMs: 100_000 },
+        { ...folderTrack("Long"), durationMs: 300_000 },
+      ]),
+    });
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    const list = await within(panel()).findByRole("list", { name: "From the cortina folder" });
+    const titles = within(list)
+      .getAllByRole("listitem")
+      .map((row) => row.querySelector(".cortina-picker-title")?.textContent);
+    expect(titles).toEqual(["Long", "Short"]);
+    const time = within(panel()).getByRole("button", { name: "Time, descending" });
+    expect(time).toHaveAttribute("aria-controls", list.id);
+  });
+
   it("shows no strip for an empty folder", async () => {
     chosen("/Cortinas");
     const { user } = await setup(milonga(), { cortina_folder: inFolder([]) });

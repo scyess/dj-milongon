@@ -11,6 +11,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   appearance: "system",
   sidePanelWidth: 300,
   cortinaListHeight: null,
+  cortinaSort: null,
 };
 
 /**
