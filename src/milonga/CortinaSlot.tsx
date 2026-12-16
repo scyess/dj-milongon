@@ -9,10 +9,14 @@ import { samePos } from "../player/nowPlaying";
 import { PreviewButton } from "../player/PreviewButton";
 import { usePlayerStore } from "../player/playerStore";
 import { usePreferencesStore } from "../settings/preferencesStore";
+import type { ItemId } from "../ipc/bindings/ItemId";
+import { REVEAL_ITEM } from "./reveal";
 
 type Props = {
   cortina: TrackView | null;
   slot: number;
+  /** The slot's id (Rust's), filled or empty. */
+  id: ItemId | undefined;
   /** Files are being dragged over this slot. */
   hovered: boolean;
 };
@@ -23,7 +27,7 @@ type Props = {
  * preview it). Its cortina can be dragged into a tanda, and a track dropped
  * on it (replacing its cortina).
  */
-export function CortinaSlot({ cortina, slot, hovered }: Props) {
+export function CortinaSlot({ cortina, slot, id, hovered }: Props) {
   const edit = useMilongaStore((s) => s.edit);
   const select = useMilongaStore((s) => s.select);
   const selected = useMilongaStore(
@@ -58,6 +62,7 @@ export function CortinaSlot({ cortina, slot, hovered }: Props) {
 
   return (
     <div
+      {...{ [REVEAL_ITEM]: id }}
       ref={(node) => {
         setDropRef(node);
         setDragRef(node);

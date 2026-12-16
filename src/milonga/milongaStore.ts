@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type { DropTarget } from "../ipc/bindings/DropTarget";
 import type { Edit } from "../ipc/bindings/Edit";
+import type { Undone } from "../ipc/bindings/Undone";
+import type { Focus } from "../ipc/bindings/Focus";
 import type { ItemId } from "../ipc/bindings/ItemId";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { Replaced } from "../ipc/bindings/Replaced";
@@ -9,7 +11,7 @@ import * as ipc from "../ipc/milonga";
 import { usePlayerStore } from "../player/playerStore";
 import { describeDrop } from "./format";
 import { countOverrides, overriddenFields } from "./overrides";
-import { selectionAfter, type Selection, type SideTab } from "./selection";
+import { selectionAfter, selectionOf, type Selection, type SideTab } from "./selection";
 import { fileName } from "../shared/path";
 
 /**
@@ -39,6 +41,11 @@ export type MilongaState = {
    * another milonga replaces the open one, never with an edit.
    */
   generation: number;
+  /**
+   * The last undo's or redo's change, to bring into view (`useReveal`);
+   * `n` counts them, so the same place twice is shown twice.
+   */
+  reveal: { focus: Focus; n: number } | null;
   /** How many saves have gone through (the "Saved" badge shows after each). */
   saves: number;
   /** The milonga (its `generation`) the last save was in. */
@@ -62,6 +69,16 @@ export type MilongaState = {
    * edits are left behind, as a cortina shows as tagged: a notice says which.
    */
   moveTrackToCortina: (from: TrackPos, slot: number) => Promise<void>;
+  /**
+   * Something in the list is being dragged: undo and redo wait (the drag
+   * knows items by their place when it began).
+   */
+  dragging: boolean;
+  setDragging: (dragging: boolean) => void;
+  /** Takes back the milonga's last change (Edit → Undo, ⌘Z), saying which. */
+  undo: () => Promise<void>;
+  /** Makes the last undone change again (Edit → Redo, ⇧⌘Z), saying which. */
+  redo: () => Promise<void>;
   /** Removes the selected track or tanda (asking first for a tanda with tracks), or empties the selected cortina slot. */
   removeSelected: () => Promise<void>;
   /**
@@ -117,6 +134,8 @@ export const initialMilongaState = {
   selection: null,
   tab: null,
   generation: 0,
+  reveal: null,
+  dragging: false,
   saves: 0,
   savedIn: 0,
 } satisfies Partial<MilongaState>;
@@ -260,6 +279,26 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     show(await ipc.editMilonga(edit));
   }
 
+  /**
+   * Undo or redo: the milonga as it is then, a notice naming the change,
+   * and the change brought on screen (the owner's request, 2026-12-16): a
+   * track, tanda or slot selected (its own tab), or the Milonga tab; an
+   * addition undone only scrolled to.
+   */
+  async function historyStep(step: () => Promise<Undone>, done: string) {
+    const { view, action, focus } = await step();
+    if (!action) return;
+    show(view, { notice: `${done}: ${action}` });
+    if (!focus) return;
+    if (focus.kind === "item") {
+      const selection = selectionOf(view, focus.id);
+      if (selection) set({ selection, tab: null });
+    } else if (focus.kind === "milonga") {
+      set({ tab: "milonga" });
+    }
+    set({ reveal: { focus, n: (get().reveal?.n ?? 0) + 1 } });
+  }
+
   async function saveAs() {
     const path = await ipc.pickSavePath(get().view?.name ?? "Untitled milonga");
     if (path) saved(await ipc.saveMilonga(path));
@@ -366,6 +405,14 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       enqueue(async () => {
         if (generation === undefined || generation === get().generation) await applyEdit(edit);
       }),
+
+    setDragging: (dragging) => set({ dragging }),
+
+    undo: () =>
+      get().dragging ? Promise.resolve() : enqueue(() => historyStep(ipc.undoMilonga, "Undone")),
+
+    redo: () =>
+      get().dragging ? Promise.resolve() : enqueue(() => historyStep(ipc.redoMilonga, "Redone")),
 
     moveTrackToCortina: (from, slot) =>
       enqueue(async () => {

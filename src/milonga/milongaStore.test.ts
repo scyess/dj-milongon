@@ -5,6 +5,7 @@ import { initialPlayerState, usePlayerStore } from "../player/playerStore";
 import { LOOK } from "../test/display";
 import { done, fakeBackend, makeTanda, makeView } from "../test/milonga";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
+import type { Focus } from "../ipc/bindings/Focus";
 
 /** What Rust last said about the main output. */
 function playerIs(state: PlayState) {
@@ -105,6 +106,65 @@ describe("the milonga store", () => {
     await store.renameTanda(999_999, "Gone", generation);
     await store.renameTanda(a.id, "Old", generation - 1);
     expect(calls.filter((c) => c.cmd === "milonga_edit")).toHaveLength(2);
+  });
+
+  it("brings the undone change on screen: its item selected, or the Milonga tab", async () => {
+    const [a, b] = [makeTanda(["A"]), makeTanda(["B"])];
+    let focus: Focus = { kind: "item", id: b.id, section: null };
+    fakeBackend({
+      milonga_view: () => makeView({ tandas: [a, b] }),
+      milonga_undo: () => ({ view: makeView({ tandas: [a, b] }), action: "Edit Tanda", focus }),
+    });
+    await useMilongaStore.getState().load();
+    const store = useMilongaStore.getState();
+    store.select({ kind: "track", at: { tanda: 0, index: 0 } });
+    store.openTab("milonga");
+    await store.undo();
+    let state = useMilongaStore.getState();
+    expect(state.selection).toEqual({ kind: "tanda", index: 1 });
+    expect(state.tab).toBeNull();
+    expect(state.reveal).toEqual({ focus, n: 1 });
+
+    focus = { kind: "milonga", section: "display" };
+    await store.undo();
+    state = useMilongaStore.getState();
+    expect(state.selection, "kept").toEqual({ kind: "tanda", index: 1 });
+    expect(state.tab).toBe("milonga");
+    expect(state.reveal?.n).toBe(2);
+
+    // Not while something is being dragged: the drag knows items by place.
+    store.setDragging(true);
+    await store.undo();
+    await store.redo();
+    expect(useMilongaStore.getState().reveal?.n).toBe(2);
+    store.setDragging(false);
+
+    // An addition undone: scrolled to, the selection left alone.
+    focus = { kind: "place", id: a.id };
+    await store.undo();
+    expect(useMilongaStore.getState().selection).toEqual({ kind: "tanda", index: 1 });
+  });
+
+  it("undoes and redoes, naming the change, and changes nothing when there's none", async () => {
+    const [a, b] = [makeTanda(["A"]), makeTanda(["B"])];
+    let action: string | null = "Remove Tanda";
+    fakeBackend({
+      milonga_view: () => makeView({ tandas: [a] }),
+      milonga_undo: () => ({ view: makeView({ tandas: [a, b] }), action }),
+      milonga_redo: () => ({ view: makeView({ tandas: [a] }), action }),
+    });
+    await useMilongaStore.getState().load();
+    const store = useMilongaStore.getState();
+    await store.undo();
+    expect(useMilongaStore.getState().view?.tandas).toHaveLength(2);
+    expect(useMilongaStore.getState().notice).toBe("Undone: Remove Tanda");
+    await store.redo();
+    expect(useMilongaStore.getState().view?.tandas).toHaveLength(1);
+    expect(useMilongaStore.getState().notice).toBe("Redone: Remove Tanda");
+    action = null;
+    await store.undo();
+    expect(useMilongaStore.getState().view?.tandas).toHaveLength(1);
+    expect(useMilongaStore.getState().notice).toBe("Redone: Remove Tanda");
   });
 
   it("inserts a tanda above another by id in its turn, and not if it's gone", async () => {

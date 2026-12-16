@@ -12,6 +12,7 @@ import { ColumnHeader } from "./ColumnHeader";
 import { draggableDivider, partnerOf } from "./columnWidths";
 import { columnId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
+import { REVEAL_ITEM } from "./reveal";
 import { describeTime } from "./format";
 import { useMilongaStore } from "./milongaStore";
 import { TandaName } from "./TandaName";
@@ -62,6 +63,7 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
   return (
     <section
       ref={setNodeRef}
+      {...{ [REVEAL_ITEM]: tanda.id }}
       style={{
         transform: CSS.Translate.toString(transform),
         transition: transition,

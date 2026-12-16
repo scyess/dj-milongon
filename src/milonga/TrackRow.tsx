@@ -11,6 +11,7 @@ import { formatDuration } from "../shared/duration";
 import { COLUMNS } from "./columns";
 import { parseId } from "./dnd";
 import { useMilongaStore } from "./milongaStore";
+import { REVEAL_ITEM } from "./reveal";
 
 /**
  * A track's row in its tanda: the number (▶ while it plays), then its cells
@@ -108,6 +109,7 @@ export function TrackRow({
   return (
     <tr
       ref={setNodeRef}
+      {...{ [REVEAL_ITEM]: item.id }}
       style={{
         transform: CSS.Translate.toString(transform),
         transition: transition,

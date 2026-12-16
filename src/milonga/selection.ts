@@ -44,6 +44,11 @@ function find(view: MilongaView, kind: NonNullable<Selection>["kind"], id: ItemI
   }
 }
 
+/** The track, tanda or cortina slot with `id` in `view`; null if it isn't there. */
+export function selectionOf(view: MilongaView, id: ItemId): Selection {
+  return find(view, "track", id) ?? find(view, "tanda", id) ?? find(view, "cortina", id);
+}
+
 /**
  * Keeps the selection on the same track, tanda or cortina slot when the
  * milonga changes from `before` to `after` (an edit, a drop): Rust names

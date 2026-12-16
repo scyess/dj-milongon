@@ -155,6 +155,12 @@ fn a_milonga_is_built_saved_and_opened_again() {
         json!({ "edit": { "kind": "setFadeMs", "ms": 5000 } }),
     );
     assert_eq!(edited.unwrap()["fadeMs"], 5000);
+    // Undone and redone, naming the change.
+    let undone = invoke(&main, "milonga_undo", json!({})).unwrap();
+    assert_eq!(undone["action"], "Fade Time");
+    assert_ne!(undone["view"]["fadeMs"], 5000);
+    let redone = invoke(&main, "milonga_redo", json!({})).unwrap();
+    assert_eq!(redone["view"]["fadeMs"], 5000);
     let path = app.dir.path().join("Saturday.milonga");
     let saved = invoke(&main, "milonga_save", json!({ "path": path })).unwrap();
     assert_eq!(saved["name"], "Saturday");

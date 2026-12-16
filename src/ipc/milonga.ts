@@ -3,6 +3,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import type { DropResult } from "./bindings/DropResult";
 import type { FileMenu } from "./bindings/FileMenu";
+import type { EditMenu } from "./bindings/EditMenu";
+import type { Undone } from "./bindings/Undone";
 import type { DropTarget } from "./bindings/DropTarget";
 import type { Edit } from "./bindings/Edit";
 import type { MilongaView } from "./bindings/MilongaView";
@@ -49,6 +51,21 @@ export function dropOnMilonga(paths: string[], target: DropTarget): Promise<Drop
 /** Applies an edit (move, remove, override...). */
 export function editMilonga(edit: Edit): Promise<MilongaView> {
   return invoke<MilongaView>("milonga_edit", { edit });
+}
+
+/** Takes back the milonga's last change; `action` names it (none: nothing to undo). */
+export function undoMilonga(): Promise<Undone> {
+  return invoke<Undone>("milonga_undo");
+}
+
+/** Makes the last undone change again; `action` names it (none: nothing to redo). */
+export function redoMilonga(): Promise<Undone> {
+  return invoke<Undone>("milonga_redo");
+}
+
+/** Edit → Undo or Redo, chosen in the menu. */
+export function onEditMenu(handle: (action: EditMenu) => void): Promise<UnlistenFn> {
+  return listen<EditMenu>("edit-menu", (event) => handle(event.payload));
 }
 
 /** "Write changes back to original file": saves a track's overrides into its audio file's tags. */

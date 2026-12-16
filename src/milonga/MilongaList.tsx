@@ -108,10 +108,13 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
   const shown = layout ?? viewLayout;
   const tandaIds = view.tandas.map((_, i) => tandaId(i));
 
+  const setDragging = useMilongaStore((s) => s.setDragging);
+
   const reset = () => {
     setLayout(null);
     setActiveId(null);
     setInsertion(null);
+    setDragging(false);
   };
 
   /** Where a cortina dragged now would land (the pointer's half of the track it's over). */
@@ -131,6 +134,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
   };
 
   const onDragStart = ({ active }: DragStartEvent) => {
+    setDragging(true);
     setMoved(false);
     setActiveId(String(active.id));
     if (parseId(active.id)?.kind === "track") setLayout(layoutOf(view));
@@ -200,6 +204,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
                 <CortinaSlot
                   cortina={view.cortinas[i - 1] ?? null}
                   slot={i - 1}
+                  id={view.cortinaIds[i - 1]}
                   hovered={hover === encodeTarget({ kind: "cortina", slot: i - 1 })}
                 />
               )}

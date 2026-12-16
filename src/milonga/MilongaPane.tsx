@@ -12,6 +12,7 @@ import { SideDivider } from "./SideDivider";
 import { SidePanel } from "./SidePanel";
 import { sideColumns } from "./sideWidth";
 import "./milonga.css";
+import { useReveal } from "./useReveal";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 
@@ -23,6 +24,7 @@ const NEW_TANDA = encodeTarget({ kind: "newTanda" });
  * goes at the bottom of the side panel (App puts the Display section there).
  */
 export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
+  useReveal();
   const view = useMilongaStore((s) => s.view);
   const busy = useMilongaStore((s) => s.busy);
   const notice = useMilongaStore((s) => s.notice);

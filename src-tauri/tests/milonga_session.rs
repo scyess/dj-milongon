@@ -191,6 +191,41 @@ mod write_to_file {
     }
 
     #[test]
+    fn edits_written_to_the_file_can_still_be_undone_and_redone_unmarked() {
+        // The owner's rule (2026-12-16): writing tags isn't undone, but the
+        // edits before it still are; an edit the file now matches isn't
+        // marked as one.
+        let music = music();
+        let (mut session, _) = session_with(
+            &music,
+            TrackOverrides {
+                singer: Some("Roberto Chanel".into()),
+                ..TrackOverrides::default()
+            },
+        );
+        session.write_tags(FIRST, &TagMapping::default()).unwrap();
+        assert_eq!(session.undo_redo().0, Some("Edit Track"), "kept");
+
+        assert_eq!(session.undo().map(|(action, _)| action), Some("Edit Track"));
+        let track = &session.view().tandas[0].tracks[0];
+        assert_eq!(
+            track.track.singer.as_deref(),
+            Some("Roberto Chanel"),
+            "the file's now"
+        );
+        assert_eq!(track.overrides, TrackOverrides::default());
+
+        assert_eq!(session.redo().map(|(action, _)| action), Some("Edit Track"));
+        let track = &session.view().tandas[0].tracks[0];
+        assert_eq!(track.track.singer.as_deref(), Some("Roberto Chanel"));
+        assert_eq!(
+            track.overrides,
+            TrackOverrides::default(),
+            "the file matches: no edit"
+        );
+    }
+
+    #[test]
     fn writing_one_copy_of_a_file_leaves_the_other_copys_edits() {
         // Vibe Check INV-03 question 3: the same file twice, with different
         // edits; one is written back. Edits belong to each copy in the

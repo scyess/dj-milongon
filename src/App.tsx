@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { DisplayPanel } from "./display/DisplayPanel";
 import { getAppVersion } from "./ipc/commands";
 import type { FileMenu } from "./ipc/bindings/FileMenu";
-import { onFileMenu } from "./ipc/milonga";
+import { onEditMenu, onFileMenu } from "./ipc/milonga";
 import { onCloseRequested } from "./ipc/window";
 import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
@@ -10,6 +10,7 @@ import { useCortinaFolderStore } from "./milonga/cortinaFolderStore";
 import { playStart, selectedFile } from "./milonga/selection";
 import { PlayerBar } from "./player/PlayerBar";
 import { modalOpen } from "./shared/modal";
+import { undoOrRedo } from "./shared/textField";
 import { usePreferencesStore } from "./settings/preferencesStore";
 import { AboutDialog } from "./about/AboutDialog";
 import { usePlayerStore } from "./player/playerStore";
@@ -19,9 +20,31 @@ import { useAppearance } from "./settings/useAppearance";
 import "./shared/fields.css";
 import "./App.css";
 
-/** ⌘N / ⌘O / ⌘S / ⇧⌘S (Ctrl on Windows). */
+/** On a Mac, Ctrl+Y isn't Redo: in a text field it pastes what Ctrl+K cut. */
+const MAC = navigator.userAgent.includes("Mac");
+
+/**
+ * Undo or redo, from a key or the Edit menu: a text field's typing, or the
+ * milonga's change (not behind the Settings window).
+ */
+function history(kind: "undo" | "redo") {
+  undoOrRedo(kind, () => {
+    if (!modalOpen()) void useMilongaStore.getState()[kind]();
+  });
+}
+
+/** ⌘N / ⌘O / ⌘S / ⇧⌘S, ⌘Z / ⇧⌘Z (Ctrl on Windows, and Ctrl+Y). */
 function handleShortcut(event: KeyboardEvent) {
   if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+  const key = event.key.toLowerCase();
+  const redoY = key === "y" && event.ctrlKey && !event.metaKey && !MAC;
+  const kind = key === "z" ? (event.shiftKey ? "redo" : "undo") : redoY ? "redo" : null;
+  if (kind) {
+    // The page takes the keys before the menu.
+    event.preventDefault();
+    history(kind);
+    return;
+  }
   // Never behind the Settings window.
   if (modalOpen()) return;
   const store = useMilongaStore.getState();
@@ -30,7 +53,7 @@ function handleShortcut(event: KeyboardEvent) {
     o: () => store.open(),
     s: event.shiftKey ? store.saveAs : store.save,
   };
-  const action = actions[event.key.toLowerCase()];
+  const action = actions[key];
   if (action) {
     event.preventDefault();
     // A field being typed in (the milonga's name, a side-panel field) keeps
@@ -110,6 +133,20 @@ function App() {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       void fileMenu(action);
     }).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  // The Edit menu's Undo and Redo: as their shortcuts.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    onEditMenu(history).then((fn) => {
       if (cancelled) fn();
       else unlisten = fn;
     });

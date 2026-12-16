@@ -3,6 +3,7 @@ import type { MilongaView } from "../../ipc/bindings/MilongaView";
 import type { TrackGap } from "../../ipc/bindings/TrackGap";
 import { SecondsField } from "../../shared/SecondsField";
 import { useMilongaStore } from "../milongaStore";
+import { REVEAL_SECTION } from "../reveal";
 
 /** The gap a newly chosen gap mode starts with. */
 const DEFAULT_GAP_MS = 2000;
@@ -32,7 +33,11 @@ export function MilongaSettings({ view }: { view: MilongaView }) {
   const setGap = (next: TrackGap) => edit({ kind: "setTrackGap", gap: next });
 
   return (
-    <section className="milonga-settings" aria-label="Milonga settings">
+    <section
+      className="milonga-settings"
+      aria-label="Milonga settings"
+      {...{ [REVEAL_SECTION]: "settings" }}
+    >
       <h3 className="panel-title">This milonga</h3>
       <div className="panel-field">
         <label htmlFor="field-gap-mode">After each track of a tanda</label>

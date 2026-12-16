@@ -1,10 +1,11 @@
-//! Commands for the open milonga (new, open, save, edit, drop, write tags)
-//! and the recovery copy of unsaved changes.
+//! Commands for the open milonga (new, open, save, edit, undo and redo,
+//! drop, write tags) and the recovery copy of unsaved changes.
 
 use super::display::{close_display, follow_display};
-use super::menu::refresh_menu;
+use super::menu::{refresh_menu, show_undo_redo};
 use super::state::Swap;
 use super::*;
+use crate::session::Focus;
 
 /// The open milonga.
 #[tauri::command]
@@ -138,6 +139,52 @@ pub async fn milonga_edit<R: Runtime>(
     .await
 }
 
+/// What Undo or Redo did: the milonga now, and the change taken back or
+/// made again ("Move Track"; none if there was nothing to undo or redo).
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Undone {
+    pub view: MilongaView,
+    #[ts(optional = nullable)]
+    pub action: Option<String>,
+    /// Where the change shows, for the page to take the DJ there.
+    #[ts(optional = nullable)]
+    pub focus: Option<Focus>,
+}
+
+/// Takes back the milonga's last change (Edit → Undo, ⌘Z).
+#[tauri::command]
+pub async fn milonga_undo<R: Runtime>(app: AppHandle<R>) -> Result<Undone, CommandError> {
+    history_step(app, Session::undo).await
+}
+
+/// Makes the last undone change again (Edit → Redo, ⇧⌘Z).
+#[tauri::command]
+pub async fn milonga_redo<R: Runtime>(app: AppHandle<R>) -> Result<Undone, CommandError> {
+    history_step(app, Session::redo).await
+}
+
+async fn history_step<R: Runtime>(
+    app: AppHandle<R>,
+    step: fn(&mut Session) -> Option<(&'static str, Focus)>,
+) -> Result<Undone, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        let mut session = state.session()?;
+        let done = step(&mut session);
+        if done.is_some() {
+            milonga_changed(&handle, state, &session)?;
+        }
+        Ok(Undone {
+            view: session.view(),
+            action: done.map(|(action, _)| action.to_owned()),
+            focus: done.map(|(_, focus)| focus),
+        })
+    })
+    .await
+}
+
 /// "Write changes back to original file": saves a track's overrides into its audio file's tags.
 /// Only ever called from the DJ's explicit action; never as a side effect.
 #[tauri::command]
@@ -199,6 +246,7 @@ pub(super) fn milonga_changed<R: Runtime>(
 ) -> Result<(), CommandError> {
     // Unsaved changes are kept for after a crash (written later, off the lock).
     state.recovery().changed(session.unsaved());
+    show_undo_redo(app, session.undo_redo());
     let mut player = state.player()?;
     player.refresh(session.milonga());
     let view = state.playback_view(&player, session.milonga());

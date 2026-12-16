@@ -1,8 +1,10 @@
-//! The app's menus (macOS: the app menu and File; Windows and Linux: a menu
-//! bar on the main window): File (New, Open, Open Recent, Save, Save As),
-//! Settings… and About.
+//! The app's menus (macOS: the app menu, File and Edit; Windows and Linux: a
+//! menu bar on the main window): File (New, Open, Open Recent, Save, Save
+//! As), Edit (Undo, Redo), Settings… and About.
 
 use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
+
+use std::sync::PoisonError;
 
 use super::*;
 use crate::settings::recent::{RecentEntry, item_path, menu_entries};
@@ -25,6 +27,136 @@ const RECENT_MENU_PREFIX: &str = "recent:";
 
 /// File → Open Recent → Clear Menu.
 const CLEAR_RECENT_MENU_ID: &str = "clear-recent";
+
+/// Edit → Undo and Redo.
+const UNDO_MENU_ID: &str = "undo";
+const REDO_MENU_ID: &str = "redo";
+
+/// The event asking the main window to undo or redo ([`EditMenu`]): in a
+/// text field being typed in, its typing; otherwise the milonga's change.
+const EDIT_MENU_EVENT: &str = "edit-menu";
+
+/// An Edit menu item, for the page to do.
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum EditMenu {
+    Undo,
+    Redo,
+}
+
+/// Edit → Undo and Redo as they are now: what they'd do (for their text:
+/// "Undo Move Track"), and the items once built. Kept apart from the app's
+/// locks, and never held while waiting on the main thread.
+struct UndoRedo<R: Runtime> {
+    actions: (Option<&'static str>, Option<&'static str>),
+    items: Option<(MenuItem<R>, MenuItem<R>)>,
+}
+
+/// Managed only where the app has its menus (not in the tests).
+struct UndoMenu<R: Runtime>(Mutex<UndoRedo<R>>);
+
+impl<R: Runtime> UndoMenu<R> {
+    /// Its state, even if a panic elsewhere poisoned the lock: plain data,
+    /// never left half-changed.
+    fn lock(&self) -> MutexGuard<'_, UndoRedo<R>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// "Undo Move Track", or just "Undo" (greyed) with nothing to undo; with
+/// `&` before the letter Alt underlines (Windows, Linux).
+fn undo_text(verb: &str, action: Option<&str>, mnemonic: bool) -> String {
+    let verb = if mnemonic {
+        format!("&{verb}")
+    } else {
+        verb.to_owned()
+    };
+    match action {
+        Some(action) => format!("{verb} {action}"),
+        None => verb,
+    }
+}
+
+/// Shows what Undo and Redo would do now (after any change to the
+/// milonga). Called with the session's lock held, so it doesn't wait.
+pub fn show_undo_redo<R: Runtime>(
+    app: &AppHandle<R>,
+    actions: (Option<&'static str>, Option<&'static str>),
+) {
+    let Some(menu) = app.try_state::<UndoMenu<R>>() else {
+        return;
+    };
+    menu.lock().actions = actions;
+    update_undo_redo(app);
+}
+
+/// Sets Edit → Undo and Redo to what they'd do, on the main thread, later
+/// (without waiting for it). What's current is read when it runs, so a menu
+/// built meanwhile, or a later change, is never shown the older state.
+fn update_undo_redo<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    let set = move || {
+        let Some(menu) = handle.try_state::<UndoMenu<R>>() else {
+            return;
+        };
+        let (actions, items) = {
+            let undo_redo = menu.lock();
+            (undo_redo.actions, undo_redo.items.clone())
+        };
+        let Some((undo, redo)) = items else {
+            return;
+        };
+        let mnemonic = !cfg!(target_os = "macos");
+        let (to_undo, to_redo) = actions;
+        let result = undo
+            .set_text(undo_text("Undo", to_undo, mnemonic))
+            .and_then(|()| undo.set_enabled(to_undo.is_some()))
+            .and_then(|()| redo.set_text(undo_text("Redo", to_redo, mnemonic)))
+            .and_then(|()| redo.set_enabled(to_redo.is_some()));
+        if let Err(err) = result {
+            handle
+                .state::<AppState>()
+                .problems()
+                .record("updating the Edit menu", err);
+        }
+    };
+    if let Err(err) = app.run_on_main_thread(set) {
+        app.state::<AppState>()
+            .problems()
+            .record("updating the Edit menu", err);
+    }
+}
+
+/// Edit → Undo and Redo, as they are now (kept to change them later).
+fn undo_redo_items<R: Runtime>(
+    app: &AppHandle<R>,
+    shortcuts: bool,
+) -> tauri::Result<(MenuItem<R>, MenuItem<R>)> {
+    let mnemonic = !cfg!(target_os = "macos");
+    let menu = app.try_state::<UndoMenu<R>>();
+    let (to_undo, to_redo) = menu
+        .as_ref()
+        .map(|menu| menu.lock().actions)
+        .unwrap_or_default();
+    let item = |id: &str, verb: &str, action: Option<&str>, shortcut: &str| {
+        MenuItem::with_id(
+            app,
+            id,
+            undo_text(verb, action, mnemonic),
+            action.is_some(),
+            shortcuts.then_some(shortcut),
+        )
+    };
+    let undo = item(UNDO_MENU_ID, "Undo", to_undo, "CmdOrCtrl+Z")?;
+    let redo = item(REDO_MENU_ID, "Redo", to_redo, "CmdOrCtrl+Shift+Z")?;
+    if let Some(menu) = menu {
+        menu.lock().items = Some((undo.clone(), redo.clone()));
+        // A change while these were built shows too.
+        update_undo_redo(app);
+    }
+    Ok((undo, redo))
+}
 
 /// The event asking the main window to do what a File menu item says
 /// ([`FileMenu`]). The page does it as its own shortcuts do: asking first,
@@ -53,17 +185,23 @@ pub enum FileMenu {
 ///   (⌘, also works from the display window), and File: New Milonga (⌘N),
 ///   Open Milonga… (⌘O), Open Recent, Save Milonga (⌘S), Save Milonga As…
 ///   (⇧⌘S), Close Window (the page's own shortcuts take the keys first,
-///   doing the same; the menu shows them). Its items name the app explicitly: the defaults
+///   doing the same; the menu shows them); and Edit: Undo (⌘Z) and Redo
+///   (⇧⌘Z), naming the change ("Undo Move Track"), then the system's Cut,
+///   Copy, Paste and Select All, for text fields. Its items name the app explicitly: the defaults
 ///   take the running program's name, which is "dj-milongon" in `tauri dev`
 ///   (the installed app's is "DJ Milongón"). Quit (⌘Q) is the app's own
 ///   item, not the system's: the system's ends the app without asking about
 ///   unsaved changes.
 /// - Windows (and Linux): a menu bar on the main window only (an app-wide
 ///   one would put it on the dancers' display window too): File (New, Open,
-///   Open Recent, Save, Save As, Settings…, Exit) and Help (About DJ
-///   Milongón). Ctrl+N/O/S and Ctrl+Shift+S are the page's own shortcuts
-///   (the menu shows none).
+///   Open Recent, Save, Save As, Settings…, Exit), Edit (Undo, Redo) and
+///   Help (About DJ Milongón). Ctrl+N/O/S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Y and
+///   Ctrl+Shift+Z are the page's own shortcuts (the menu shows none).
 pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
+    app.manage(UndoMenu(Mutex::new(UndoRedo::<tauri::Wry> {
+        actions: (None, None),
+        items: None,
+    })));
     attach_menu(app)?;
     app.on_menu_event(|app, event| {
         let Some(main) = app.get_webview_window(MAIN_WINDOW) else {
@@ -91,6 +229,21 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
                 };
                 forward();
                 let _ = app.emit_to(MAIN_WINDOW, FILE_MENU_EVENT, action);
+            }
+            UNDO_MENU_ID | REDO_MENU_ID => {
+                // Only for the main window itself. With a Save or Open panel
+                // up (a sheet on it, macOS), ⌘Z is the panel's typing, whose
+                // Undo this menu took the system's place of: never the
+                // milonga's change behind it.
+                if !main.is_focused().unwrap_or(false) {
+                    return;
+                }
+                let action = if id == UNDO_MENU_ID {
+                    EditMenu::Undo
+                } else {
+                    EditMenu::Redo
+                };
+                let _ = app.emit_to(MAIN_WINDOW, EDIT_MENU_EVENT, action);
             }
             CLEAR_RECENT_MENU_ID => {
                 let state = app.state::<AppState>();
@@ -275,21 +428,40 @@ fn attach_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             &PredefinedMenuItem::close_window(app, None)?,
         ],
     )?;
-    // The default menus (File, Edit, View, Window, Help), with these two
-    // first in place of the default's app menu and File. In this order:
-    // removing the default's app menu also removes the system's Services
-    // menu, which this one's registers again when it's added. (Tauri 2.13's
-    // default order: app, File, Edit, View, Window, Help. The File removed
-    // only if it's there, should a later Tauri change it.)
+    let (undo, redo) = undo_redo_items(app, true)?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &undo as &dyn IsMenuItem<R>,
+            &redo,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    // The default menus (File, Edit, View, Window, Help), with these three
+    // first in place of the default's app menu, File and Edit. In this
+    // order: removing the default's app menu also removes the system's
+    // Services menu, which this one's registers again when it's added.
+    // (Tauri 2.13's default order: app, File, Edit, View, Window, Help. File
+    // and Edit removed only if they're there, should a later Tauri change
+    // it.)
     let menu = Menu::default(app)?;
     menu.remove_at(0)?;
-    let default_file = match menu.items()?.first() {
-        Some(MenuItemKind::Submenu(first)) => first.text()? == "File",
-        _ => false,
-    };
-    if default_file {
-        menu.remove_at(0)?;
+    for name in ["File", "Edit"] {
+        let found = match menu.items()?.first() {
+            Some(MenuItemKind::Submenu(first)) => first.text()? == name,
+            _ => false,
+        };
+        if found {
+            menu.remove_at(0)?;
+        }
     }
+    menu.prepend(&edit)?;
     menu.prepend(&file)?;
     menu.prepend(&app_menu)?;
     app.set_menu(menu)?;
@@ -335,7 +507,28 @@ fn attach_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let (undo, redo) = undo_redo_items(app, false)?;
+    let edit = Submenu::with_items(app, "&Edit", true, &[&undo as &dyn IsMenuItem<R>, &redo])?;
     let help = Submenu::with_items(app, "&Help", true, &[&about as &dyn IsMenuItem<R>])?;
-    main.set_menu(Menu::with_items(app, &[&file, &help])?)?;
+    main.set_menu(Menu::with_items(app, &[&file, &edit, &help])?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undo_and_redo_name_the_change() {
+        assert_eq!(
+            undo_text("Undo", Some("Move Track"), false),
+            "Undo Move Track"
+        );
+        assert_eq!(undo_text("Redo", None, false), "Redo");
+        assert_eq!(
+            undo_text("Undo", Some("Move Track"), true),
+            "&Undo Move Track"
+        );
+        assert_eq!(undo_text("Redo", None, true), "&Redo");
+    }
 }

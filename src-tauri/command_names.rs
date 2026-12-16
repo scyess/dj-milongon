@@ -21,6 +21,8 @@ pub const COMMANDS: &[&str] = &[
     "recovery_clear",
     "milonga_drop",
     "milonga_edit",
+    "milonga_undo",
+    "milonga_redo",
     "milonga_write_tags",
     "preferences",
     "preferences_set",

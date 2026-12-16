@@ -4,9 +4,10 @@
 //! The UI never edits the milonga itself. It sends actions (drop tracks here,
 //! apply an [`Edit`], save...) and renders the [`MilongaView`] it gets back.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -14,7 +15,7 @@ use ts_rs::TS;
 
 use crate::metadata::derive::{
     RunningTime, TandaInfo, TrackTime, apply_tanda_overrides, apply_track_overrides, derive_tanda,
-    milonga_time, tanda_time,
+    effective_overrides, milonga_time, tanda_time,
 };
 use crate::milonga::file::{self, FileError};
 use crate::milonga::look::{DisplayLook, LookError};
@@ -25,6 +26,13 @@ use crate::recovery::Snapshot;
 use crate::tracks::Track;
 use crate::tracks::tags::{TagMapping, TagSources, read_track};
 use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
+
+mod edit;
+mod focus;
+mod history;
+pub use edit::Edit;
+pub use focus::{Focus, Section};
+use history::History;
 
 /// Where dropped tracks go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -54,117 +62,6 @@ impl TrackPos {
     fn get(self) -> (usize, usize) {
         (self.tanda as usize, self.index as usize)
     }
-}
-
-/// A change the DJ makes in the editor. One command applies any of them, so
-/// adding a kind of edit means one new variant (the command pattern; in Java,
-/// a sealed interface of records).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
-pub enum Edit {
-    /// `to.index` is the track's position in the destination tanda once moved.
-    MoveTrack {
-        from: TrackPos,
-        to: TrackPos,
-    },
-    /// Starts a new tanda with the track: at place `at` (just above the
-    /// tanda there, as `DropTarget::NewTandaAt`), or at the end without one,
-    /// like dropping a file on "Drop here to start a new tanda". The tanda
-    /// it left stays, even if empty.
-    MoveTrackToNewTanda {
-        from: TrackPos,
-        #[serde(default)]
-        #[ts(optional = nullable)]
-        at: Option<u32>,
-    },
-    /// An empty tanda at place `index` (the "+" above a tanda), with an
-    /// empty cortina slot after it.
-    InsertTanda {
-        index: u32,
-    },
-    /// Moves a track into a cortina slot, replacing the cortina there. Its
-    /// edits are left behind: a cortina shows as tagged.
-    MoveTrackToCortina {
-        from: TrackPos,
-        slot: u32,
-    },
-    /// Moves a slot's cortina into a tanda (`to.index`: its position there
-    /// once moved), leaving the slot empty.
-    MoveCortinaToTrack {
-        slot: u32,
-        to: TrackPos,
-    },
-    /// Cortina slots stay where they are.
-    MoveTanda {
-        from: u32,
-        to: u32,
-    },
-    RemoveTrack {
-        at: TrackPos,
-    },
-    RemoveTanda {
-        index: u32,
-    },
-    ClearCortina {
-        slot: u32,
-    },
-    SetTrackOverrides {
-        at: TrackPos,
-        overrides: TrackOverrides,
-    },
-    SetTandaOverrides {
-        index: u32,
-        overrides: TandaOverrides,
-    },
-    /// The milonga's fade time for "Fade cortina" (0.5 to 30 s; outside
-    /// that, the nearest).
-    SetFadeMs {
-        ms: u32,
-    },
-    /// The silence after each track of a tanda.
-    SetTrackGap {
-        gap: TrackGap,
-    },
-    /// How the display window looks for this milonga.
-    SetDisplayLook {
-        look: DisplayLook,
-    },
-    /// A tanda's own look for the display (used while it plays, when it
-    /// doesn't use the milonga's).
-    SetTandaLook {
-        index: u32,
-        look: DisplayLook,
-    },
-    /// Whether a tanda uses the milonga's look ("Use Milonga Display"). Its
-    /// own is kept either way; the first time it's used, it starts as a copy
-    /// of the milonga's.
-    #[serde(rename_all = "camelCase")]
-    SetTandaUsesMilongaLook {
-        index: u32,
-        use_milonga: bool,
-    },
-    /// A cortina slot's own look for the display, as a tanda's.
-    SetCortinaLook {
-        slot: u32,
-        look: DisplayLook,
-    },
-    /// Whether a cortina slot uses the milonga's look, as a tanda's.
-    #[serde(rename_all = "camelCase")]
-    SetCortinaUsesMilongaLook {
-        slot: u32,
-        use_milonga: bool,
-    },
-    /// Names a tanda. Blank or `None`: back to "Tanda N" by its place.
-    SetTandaName {
-        index: u32,
-        name: Option<String>,
-    },
-    /// Renames the milonga (the file keeps its name). Blank or `None` names
-    /// it after its file again.
-    SetTitle {
-        title: Option<String>,
-    },
 }
 
 /// Everything the UI shows of the open milonga.
@@ -345,6 +242,11 @@ pub struct Session {
     /// count when each file's were: see [`FilesToRead`].
     version: u64,
     file_versions: HashMap<String, u64>,
+    /// Undo and redo, while it's open.
+    history: History,
+    /// The milonga as last opened or saved (None: never, as a recovered
+    /// one): undoing back to it, it has no unsaved changes again.
+    saved: Option<Milonga>,
 }
 
 impl Session {
@@ -354,6 +256,7 @@ impl Session {
         let mut milonga = Milonga::default();
         milonga.set_fade_ms(fade_ms);
         Self {
+            saved: Some(milonga.clone()),
             milonga,
             path: None,
             dirty: false,
@@ -361,6 +264,7 @@ impl Session {
             id: SESSIONS.fetch_add(1, Ordering::Relaxed),
             version: 0,
             file_versions: HashMap::new(),
+            history: History::default(),
         }
     }
 
@@ -378,6 +282,7 @@ impl Session {
         milonga.fill_fade_ms(default_fade_ms);
         let files = read_files(milonga.paths(), mapping).0;
         Ok(Self {
+            saved: Some(milonga.clone()),
             milonga,
             path: Some(path.to_owned()),
             dirty: false,
@@ -385,6 +290,7 @@ impl Session {
             id: SESSIONS.fetch_add(1, Ordering::Relaxed),
             version: 0,
             file_versions: HashMap::new(),
+            history: History::default(),
         })
     }
 
@@ -399,6 +305,7 @@ impl Session {
         let previous_not_kept = file::save_keeping_previous(&path, &self.milonga)?;
         self.path = Some(path);
         self.dirty = false;
+        self.saved = Some(self.milonga.clone());
         Ok(Saved { previous_not_kept })
     }
 
@@ -412,6 +319,7 @@ impl Session {
         if tracks.is_empty() {
             return Ok((0, 0));
         }
+        let before = self.milonga.clone();
         let count = u32::try_from(tracks.len()).unwrap_or(u32::MAX);
         let refs: Vec<TrackRef> = tracks
             .iter()
@@ -453,21 +361,28 @@ impl Session {
             };
             self.keep_file(path, info);
         }
-        self.dirty = true;
+        if self.milonga == before {
+            return Ok((added, unused));
+        }
+        self.dirty = self.differs_from_saved();
+        let action = match target {
+            DropTarget::Cortina { .. } => "Set Cortina",
+            _ => "Add Tracks",
+        };
+        let focus = focus::of_drop(target, &before, &self.milonga);
+        self.history
+            .record(before, action, focus, None, Instant::now());
         Ok((added, unused))
     }
 
-    /// The files the milonga refers to, each once, in play order, to read
-    /// again (the tag mapping changed): see [`Session::use_files`].
+    /// Every file it has tags for, to read again (the tag mapping changed):
+    /// those in the milonga, and those only its history still holds (see
+    /// [`Session::use_files`]).
     pub fn files_to_read(&self) -> FilesToRead {
-        let mut seen = HashSet::new();
         FilesToRead {
-            paths: self
-                .milonga
-                .paths()
-                .filter(|path| seen.insert(*path))
-                .map(str::to_owned)
-                .collect(),
+            // Every file it has known, not only those in it now: undo can
+            // bring back one that left.
+            paths: self.files.keys().cloned().collect(),
             session: self.id,
             version: self.version,
         }
@@ -478,8 +393,8 @@ impl Session {
         self.milonga.paths().any(|p| p == path)
     }
 
-    /// Shows the tags just read for `asked`'s files, for those the milonga
-    /// still refers to, unless their tags were read again since `asked`
+    /// Shows the tags just read for `asked`'s files, unless their tags were
+    /// read again since `asked`
     /// (a write-back, a drop: newer than these). Nothing if another milonga
     /// has replaced this one. The DJ's overrides stay as they are and still
     /// apply on top, so it isn't an unsaved change.
@@ -488,10 +403,9 @@ impl Session {
             return;
         }
         let ReadFiles(read) = read;
-        let current: HashSet<String> = self.milonga.paths().map(str::to_owned).collect();
         for (path, info) in read {
             let newer = self.file_versions.get(&path) > Some(&asked.version);
-            if current.contains(&path) && !newer {
+            if self.files.contains_key(&path) && !newer {
                 self.keep_file(path, info);
             }
         }
@@ -502,96 +416,6 @@ impl Session {
         self.version += 1;
         self.file_versions.insert(path.clone(), self.version);
         self.files.insert(path, info);
-    }
-
-    /// Applies an edit. A bad edit (e.g. a position that no longer exists)
-    /// changes nothing. Unsaved changes are flagged only if something changed.
-    pub fn apply(&mut self, edit: Edit) -> Result<(), SessionError> {
-        let before = self.milonga.clone();
-        let milonga = &mut self.milonga;
-        match edit {
-            Edit::MoveTrack { from, to } => milonga.move_track(from.get(), to.get())?,
-            Edit::MoveTrackToNewTanda { from, at } => {
-                milonga.move_track_to_new_tanda(from.get(), at.map(|at| at as usize))?;
-            }
-            Edit::InsertTanda { index } => {
-                milonga.insert_tanda(index as usize, Tanda::default())?
-            }
-            Edit::MoveTrackToCortina { from, slot } => {
-                milonga.move_track_to_cortina(from.get(), slot as usize)?;
-            }
-            Edit::MoveCortinaToTrack { slot, to } => {
-                milonga.move_cortina_to_track(slot as usize, to.get())?;
-            }
-            Edit::MoveTanda { from, to } => milonga.move_tanda(from as usize, to as usize)?,
-            Edit::RemoveTrack { at } => {
-                let (tanda, index) = at.get();
-                milonga.remove_track(tanda, index)?;
-            }
-            Edit::RemoveTanda { index } => {
-                milonga.remove_tanda(index as usize)?;
-            }
-            Edit::ClearCortina { slot } => {
-                if !milonga.set_cortina(slot as usize, None) {
-                    return Err(EditError::NoSuchSlot(slot as usize).into());
-                }
-            }
-            Edit::SetTrackOverrides { at, overrides } => {
-                let (tanda, index) = at.get();
-                milonga.set_track_overrides(tanda, index, overrides)?;
-            }
-            Edit::SetTandaOverrides { index, overrides } => {
-                milonga.set_tanda_overrides(index as usize, overrides)?;
-            }
-            Edit::SetFadeMs { ms } => milonga.set_fade_ms(ms),
-            Edit::SetTrackGap { gap } => milonga.set_track_gap(gap),
-            Edit::SetTitle { title } => milonga.set_title(title.as_deref()),
-            Edit::SetTandaName { index, name } => {
-                let index = index as usize;
-                milonga
-                    .tanda_mut(index)
-                    .ok_or(EditError::NoSuchTanda(index))?
-                    .set_name(name.as_deref());
-            }
-            Edit::SetDisplayLook { look } => {
-                let look = checked_look(look, Some(milonga.display()))?;
-                milonga.set_display(look);
-            }
-            Edit::SetTandaLook { index, look } => {
-                let index = index as usize;
-                let own = milonga
-                    .tanda_look_mut(index)
-                    .ok_or(EditError::NoSuchTanda(index))?;
-                own.look = Some(checked_look(look, own.look.as_ref())?);
-            }
-            Edit::SetCortinaLook { slot, look } => {
-                let slot = slot as usize;
-                let own = milonga
-                    .cortina_look_mut(slot)
-                    .ok_or(EditError::NoSuchSlot(slot))?;
-                own.look = Some(checked_look(look, own.look.as_ref())?);
-            }
-            Edit::SetTandaUsesMilongaLook { index, use_milonga } => {
-                let index = index as usize;
-                let milonga_look = milonga.display().clone();
-                milonga
-                    .tanda_look_mut(index)
-                    .ok_or(EditError::NoSuchTanda(index))?
-                    .use_own(!use_milonga, &milonga_look);
-            }
-            Edit::SetCortinaUsesMilongaLook { slot, use_milonga } => {
-                let slot = slot as usize;
-                let milonga_look = milonga.display().clone();
-                milonga
-                    .cortina_look_mut(slot)
-                    .ok_or(EditError::NoSuchSlot(slot))?
-                    .use_own(!use_milonga, &milonga_look);
-            }
-        }
-        if self.milonga != before {
-            self.dirty = true;
-        }
-        Ok(())
     }
 
     /// "Write changes back to original file": saves a track's overrides into its audio file's tags.
@@ -644,6 +468,8 @@ impl Session {
             id: SESSIONS.fetch_add(1, Ordering::Relaxed),
             version: 0,
             file_versions: HashMap::new(),
+            history: History::default(),
+            saved: None,
         }
     }
 
@@ -725,7 +551,8 @@ impl Session {
         TrackView {
             id,
             track: apply_track_overrides(&file.track, overrides),
-            overrides: overrides.clone(),
+            // Only those the file doesn't match: they're the edits marked.
+            overrides: effective_overrides(&file.track, overrides),
             tags: file.track,
             missing: file.missing,
         }
@@ -739,23 +566,6 @@ impl Session {
             missing: true,
         })
     }
-}
-
-/// A look for the display, checked; a newly chosen image must be there (one
-/// that's missing already, `before`'s, from another machine say, doesn't
-/// block changing the rest).
-fn checked_look(
-    look: DisplayLook,
-    before: Option<&DisplayLook>,
-) -> Result<DisplayLook, SessionError> {
-    let look = look.checked()?;
-    if let Some(path) = &look.image
-        && Some(&look.image) != before.map(|before| &before.image)
-        && !Path::new(path).is_file()
-    {
-        return Err(LookError::ImageNotFound(path.clone()).into());
-    }
-    Ok(look)
 }
 
 /// The tag writes that would make the file match the overrides.
@@ -1169,6 +979,70 @@ mod tests {
 
     fn pos(tanda: u32, index: u32) -> TrackPos {
         TrackPos { tanda, index }
+    }
+
+    #[test]
+    fn undo_and_redo_take_back_and_make_again_each_change() {
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        assert_eq!(session.undo_redo(), (None, None));
+        assert_eq!(session.undo(), None);
+        session
+            .add_tracks(
+                vec![track("A", None), track("B", None)],
+                DropTarget::NewTanda,
+            )
+            .unwrap();
+        session
+            .apply(Edit::MoveTrack {
+                from: pos(0, 0),
+                to: pos(0, 1),
+            })
+            .unwrap();
+        // A change that changes nothing, or a refused one: no step.
+        session.apply(Edit::MoveTanda { from: 0, to: 0 }).unwrap();
+        assert!(session.apply(Edit::RemoveTanda { index: 5 }).is_err());
+        assert_eq!(session.undo_redo(), (Some("Move Track"), None));
+
+        assert_eq!(session.undo().map(|(action, _)| action), Some("Move Track"));
+        assert_eq!(titles(&session.view()), [vec!["A", "B"]]);
+        assert_eq!(
+            session.undo_redo(),
+            (Some("Add Tracks"), Some("Move Track"))
+        );
+        assert_eq!(session.undo().map(|(action, _)| action), Some("Add Tracks"));
+        assert!(session.view().tandas.is_empty());
+        assert!(!session.view().dirty, "back as it started: nothing to save");
+
+        assert_eq!(session.redo().map(|(action, _)| action), Some("Add Tracks"));
+        assert!(session.view().dirty);
+        assert_eq!(session.redo().map(|(action, _)| action), Some("Move Track"));
+        assert_eq!(titles(&session.view()), [vec!["B", "A"]]);
+        assert_eq!(session.redo(), None);
+    }
+
+    #[test]
+    fn undoing_back_to_the_saved_milonga_leaves_nothing_to_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = two_tandas();
+        session
+            .save(Some(&dir.path().join("Saturday.milonga")))
+            .unwrap();
+        session.apply(Edit::SetFadeMs { ms: 5000 }).unwrap();
+        assert!(session.view().dirty);
+        session.undo();
+        assert!(!session.view().dirty, "as saved");
+        // Before the save: changed again.
+        session.undo();
+        assert!(session.view().dirty);
+        assert_eq!(titles(&session.view()), [vec!["A", "B"]]);
+        session.redo();
+        assert!(!session.view().dirty);
+        // A recovered milonga was never saved here: always something to save.
+        let mut recovered =
+            Session::recovered(session.milonga().clone(), None, &TagMapping::default());
+        recovered.apply(Edit::SetFadeMs { ms: 4000 }).unwrap();
+        recovered.undo();
+        assert!(recovered.view().dirty);
     }
 
     #[test]
@@ -1694,6 +1568,68 @@ mod tests {
             read_files([&*file.to_string_lossy()], &TagMapping::default()),
         );
         assert_eq!(session.view().tandas[0].tracks[0].tags.title, "Ausencia");
+    }
+
+    #[test]
+    fn a_track_undo_brings_back_shows_the_tags_read_since() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("recuerdo.flac");
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tagged.flac"),
+            &file,
+        )
+        .unwrap();
+        let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
+        let track = read_track(&file, &TagMapping::default());
+        session
+            .add_tracks(vec![track], DropTarget::NewTanda)
+            .unwrap();
+        session.apply(Edit::RemoveTanda { index: 0 }).unwrap();
+        // The mapping changes while it's only in the history.
+        let album = TagMapping {
+            title: vec![TagField::Album],
+            ..TagMapping::default()
+        };
+        let asked = session.files_to_read();
+        assert_eq!(asked.paths, [file.to_string_lossy().into_owned()]);
+        session.use_files(
+            &asked,
+            read_files(asked.paths.iter().map(String::as_str), &album),
+        );
+        session.undo();
+        assert_eq!(session.view().tandas[0].tracks[0].tags.title, "Ausencia");
+    }
+
+    #[test]
+    fn undo_brings_back_the_same_items_for_the_selection_and_playback() {
+        let mut session = two_tandas();
+        let ids = |session: &Session| {
+            let view = session.view();
+            let tanda = view.tandas[1].id;
+            (tanda, view.tandas[1].tracks[0].id, view.cortina_ids.clone())
+        };
+        let before = ids(&session);
+        session.apply(Edit::RemoveTanda { index: 1 }).unwrap();
+        session.undo();
+        assert_eq!(ids(&session), before);
+    }
+
+    #[test]
+    fn a_drop_that_changes_nothing_is_no_step() {
+        let mut session = two_tandas();
+        session
+            .add_tracks(vec![track("K", None)], DropTarget::Cortina { slot: 0 })
+            .unwrap();
+        let steps = session.undo_redo();
+        session
+            .add_tracks(vec![track("K", None)], DropTarget::Cortina { slot: 0 })
+            .unwrap();
+        assert_eq!(session.undo_redo(), steps);
+        session.undo();
+        assert!(
+            session.view().cortinas[0].is_none(),
+            "the first drop undone"
+        );
     }
 
     #[test]

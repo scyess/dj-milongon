@@ -199,6 +199,42 @@ describe("App", () => {
     await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_new")).toBe(true));
   });
 
+  it("undoes and redoes with the keys and the Edit menu, saying what", async () => {
+    const user = userEvent.setup();
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      app_version: () => "0.0.0",
+      recovery_offer: () => null,
+      milonga_view: () => saturday,
+      milonga_undo: () => ({ view: saturday, action: "Move Track" }),
+      milonga_redo: () => ({ view: saturday, action: "Move Track" }),
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Saturday" });
+    await user.keyboard("{Meta>}z{/Meta}");
+    expect(await screen.findByText("Undone: Move Track")).toBeInTheDocument();
+    await user.keyboard("{Meta>}{Shift>}z{/Shift}{/Meta}");
+    expect(await screen.findByText("Redone: Move Track")).toBeInTheDocument();
+    await user.keyboard("{Control>}y{/Control}");
+    await act(() => emit("edit-menu", "undo"));
+    await act(() => emit("edit-menu", "redo"));
+    await waitFor(() =>
+      expect(
+        calls.map((c) => c.cmd).filter((cmd) => cmd === "milonga_undo" || cmd === "milonga_redo"),
+      ).toEqual(["milonga_undo", "milonga_redo", "milonga_redo", "milonga_undo", "milonga_redo"]),
+    );
+
+    // In a text field, its typing is undone instead.
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+    await user.click(screen.getByRole("button", { name: "Saturday" }));
+    await user.keyboard("{Meta>}z{/Meta}");
+    expect(execCommand).toHaveBeenCalledWith("undo");
+    expect(calls.filter((c) => c.cmd === "milonga_undo")).toHaveLength(2);
+  });
+
   it("leaves the milonga alone while Settings is open", async () => {
     const user = userEvent.setup();
     const calls = fakeBackend({
@@ -220,14 +256,16 @@ describe("App", () => {
     await user.click(screen.getByText(/Plays the milonga from there/));
     await user.keyboard("{Backspace}{Delete}");
     (document.activeElement as HTMLElement).blur();
-    await user.keyboard("{Backspace}{Meta>}n{/Meta}{Meta>}o{/Meta}");
-    // Nor the File menu's Open… (⌘O on macOS goes through the menu).
+    await user.keyboard("{Backspace}{Meta>}n{/Meta}{Meta>}o{/Meta}{Meta>}z{/Meta}");
+    // Nor the File menu's Open… (⌘O on macOS goes through the menu), nor Undo.
+    await act(() => emit("edit-menu", "undo"));
     await act(() => emit("file-menu", { kind: "open" }));
     await act(() => emit("file-menu", { kind: "open", path: "/m/Friday.milonga" }));
     const cmds = calls.map((c) => c.cmd);
     expect(cmds).not.toContain("milonga_open");
     expect(cmds).not.toContain("milonga_edit");
     expect(cmds).not.toContain("milonga_new");
+    expect(cmds).not.toContain("milonga_undo");
     expect(cmds.filter((cmd) => cmd.startsWith("plugin:dialog"))).toEqual([]);
 
     // Escape closes Settings, and only that.

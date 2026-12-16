@@ -64,10 +64,13 @@ src-tauri/src/
   tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping),
                         write.rs ("Write changes back to original file": the ONLY code that modifies audio files; always through a copy
                         in the file's folder that replaces it in one step, so a crash never leaves it half-written and playback reading it is undisturbed)
-  milonga/              model.rs, look.rs (the display's look), file.rs (only place that reads/writes .milonga files).
+  milonga/              model.rs (model/layout.rs: where tandas go, with the cortina slots between them), look.rs (the
+                        display's look), file.rs (only place that reads/writes .milonga files).
                         Plain data: depends on nothing else
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering
-  session.rs            the open milonga + MilongaView (uses milonga, metadata, tracks, recovery)
+  session.rs            the open milonga + MilongaView (uses milonga, metadata, tracks, recovery); session/: edit.rs (the edits,
+                        applying them, undo and redo), history.rs (the copies of the milonga undo keeps, in memory), focus.rs (where
+                        each change shows, for the page to take the DJ there)
   playback/             deck.rs (the rodio Source each output plays: gapless switching, gaps, fade; audio thread),
                         control.rs (DeckDriver and errors shared by both controllers),
                         player.rs (main output controller: play order, queueing, transport), preview.rs,
@@ -90,11 +93,12 @@ src-tauri/src/
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features (useDragResize.ts and resize.ts: what every resize handle shares, the
-                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app)
+                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app; textField.ts: ⌘Z in a text field is its typing's)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
   milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; SideDivider.tsx and sideWidth.ts: the border that resizes it; panel/: one file per tab's view
-                        and their parts, with the fields and editing hook they share) player/
+                        and their parts, with the fields and editing hook they share; reveal.ts and useReveal.ts: an undone or redone
+                        change brought into view) player/
   settings/             the Settings window (Settings… in the app menu; in the File menu on Windows) and the preferences and tag mapping stores; useAppearance applies the light or dark choice to the main window's page
   display/              the display window's page (display.html → main.tsx), and the main window's Display section
                         (opening the window, and the look; App passes it to the side panel)
@@ -104,7 +108,7 @@ Rules:
 
 - Domain logic lives in pure Rust modules with unit tests. The UI renders and sends user actions to Rust; it doesn't reimplement derivation rules. Nor does it work out where an edit moved things: each tanda, track and cortina slot has an id while the app runs (`ItemId`, in the view, never saved), and the side panel's selection follows its item by id (`selectionAfter`), as playback does.
 - The playback engine owns audio state and **sends events** (`playback`, `preview`, and `output-back` when a lost device is back) to the main window. The display window gets only `display`, which Rust sends when what it shows changes, and `display-look`. It loads the background image through the asset protocol, which Rust opens for the milonga's images only, file by file (the main window's previews use it too).
-- The audio thread never waits on a lock: controllers talk to decks only through channels. Locks in `AppState` are taken in one order: session, player, preview, outputs, settings, display. Never hold one while waiting on the main thread (building a menu, a window call that answers from it): the main thread's handlers take them too (the menu's takes settings).
+- The audio thread never waits on a lock: controllers talk to decks only through channels. Locks in `AppState` are taken in one order: session, player, preview, outputs, settings, display. Never hold one while waiting on the main thread (building a menu, a window call that answers from it): the main thread's handlers take them too (the menu's takes settings). The Edit menu's own small lock (`UndoMenu`, in menu.rs) is outside that order: it's never held while taking another or waiting on anything.
 - No dependency cycles between modules. Rust layers, bottom up: `tracks`, `milonga`, `problems` → `metadata`, `recovery` → `playback`, `session` → `display`, `settings` → `monitor_names` → `commands`. In the UI, `milonga/` may use `player/` and `display/`'s `LookEditor` (the look controls, for a tanda's or cortina's own look), never the reverse; `App` wires them together.
 - Each window may call only the app commands its capability allows (`src-tauri/capabilities/`; the display window gets just the five it uses). A new command goes in a file of `commands/`, in `generate_handler!` (`lib.rs`, by its full path: `commands::<file>::<name>`), in `COMMANDS` (`command_names.rs`, read by `build.rs`), and in the capability of each window that calls it (`allow-<command>`, dashes for underscores); otherwise Tauri refuses it. `tests/permissions.rs` checks they agree. When removing or renaming one, also delete `src-tauri/permissions/autogenerated/` (the build never removes old files there, so a stale one can hide a mistake until a fresh clone).
 - Both windows have a content policy (`app.security.csp` in `tauri.conf.json`): the pages may load and run only the app's own files, images also through the asset protocol (the background image), and connect only to Rust (IPC). No inline scripts or styles (React's style props are fine), no `data:` (Vite inlines no assets: `assetsInlineLimit: 0`), nothing from outside. It applies only to built apps: `tauri dev` loads the pages straight from Vite, without it. So check a change that loads something new on `npm run tauri build -- --debug` (it keeps the Web Inspector). `tests/content_policy.rs` keeps it from loosening.
@@ -151,8 +155,8 @@ Rules:
 Phase 2 (`docs/DJ Milongón Phase 2.md`), one milestone per section:
 
 8. Bug fixes and missed requirements ✅ (one postponed)
-9. Small utility changes (in progress)
-10. Small new features
+9. Small utility changes ✅
+10. Small new features (in progress)
 11. Playlist Library
 12. Import and export
 13. Sound visualization and modulation

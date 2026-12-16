@@ -124,6 +124,8 @@ pub fn app<R: Runtime>(
             commands::milonga::recovery_clear,
             commands::milonga::milonga_drop,
             commands::milonga::milonga_edit,
+            commands::milonga::milonga_undo,
+            commands::milonga::milonga_redo,
             commands::milonga::milonga_write_tags,
             commands::playback::playback_view,
             commands::playback::playback_play_from,

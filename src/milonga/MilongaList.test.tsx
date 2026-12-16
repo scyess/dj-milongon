@@ -96,6 +96,13 @@ describe("MilongaList drag and drop", () => {
     });
   });
 
+  it("says while something is dragged, so undo waits", async () => {
+    await fire("onDragStart", drag("tanda:0"));
+    expect(useMilongaStore.getState().dragging).toBe(true);
+    await fire("onDragCancel");
+    expect(useMilongaStore.getState().dragging).toBe(false);
+  });
+
   it("moves a tanda by its handle", async () => {
     await fire("onDragStart", drag("tanda:0"));
     await fire("onDragOver", drag("tanda:0", "tanda:1"));

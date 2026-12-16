@@ -3,6 +3,7 @@ import type { DisplayLook } from "../../ipc/bindings/DisplayLook";
 import type { Edit } from "../../ipc/bindings/Edit";
 import type { OwnLook } from "../../ipc/bindings/OwnLook";
 import { useMilongaStore } from "../milongaStore";
+import { REVEAL_SECTION } from "../reveal";
 
 /** Which item's look: a tanda's, or a cortina slot's. */
 type LookOwner = { kind: "tanda"; index: number } | { kind: "cortina"; slot: number };
@@ -44,7 +45,7 @@ export function OwnDisplay({
   const { edit } = useMilongaStore.getState();
   const milonga = usesMilonga(own);
   return (
-    <section className="display-panel" aria-label="Display">
+    <section className="display-panel" aria-label="Display" {...{ [REVEAL_SECTION]: "display" }}>
       <h3 className="panel-title">Display</h3>
       <label className="setting-check">
         <input

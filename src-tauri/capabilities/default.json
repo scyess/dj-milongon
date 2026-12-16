@@ -21,6 +21,8 @@
     "allow-recovery-clear",
     "allow-milonga-drop",
     "allow-milonga-edit",
+    "allow-milonga-undo",
+    "allow-milonga-redo",
     "allow-milonga-write-tags",
     "allow-preferences",
     "allow-preferences-set",

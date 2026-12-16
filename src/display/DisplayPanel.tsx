@@ -24,7 +24,9 @@ export function DisplayPanel({ look, milonga, onChange }: Props) {
   const display = useDisplayWindow();
   const shownError = display.error;
   return (
-    <section className="display-panel" aria-label="Display">
+    // REVEAL_SECTION's "display" (milonga/reveal.ts): written out, as
+    // display/ doesn't use milonga/.
+    <section className="display-panel" aria-label="Display" data-reveal="display">
       <div className="display-panel-heading">
         <h3 className="panel-title">Display</h3>
         <button

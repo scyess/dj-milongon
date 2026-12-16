@@ -72,6 +72,29 @@ pub fn apply_track_overrides(track: &Track, overrides: &TrackOverrides) -> Track
     }
 }
 
+/// The overrides that change what the DJ sees: one the file now matches
+/// (its tags written, then a change undone back to it) is no edit, so it
+/// isn't marked (the owner's rule, 2026-12-16).
+pub fn effective_overrides(track: &Track, overrides: &TrackOverrides) -> TrackOverrides {
+    let shown = apply_track_overrides(track, overrides);
+    TrackOverrides {
+        title: overrides
+            .title
+            .clone()
+            .filter(|_| shown.title != track.title),
+        orchestra: (overrides.orchestra.clone()).filter(|_| shown.orchestra != track.orchestra),
+        singer: overrides
+            .singer
+            .clone()
+            .filter(|_| shown.singer != track.singer),
+        year: overrides.year.filter(|_| shown.year != track.year),
+        genre: overrides
+            .genre
+            .clone()
+            .filter(|_| shown.genre != track.genre),
+    }
+}
+
 /// Derives a tanda's header from its tracks (with track overrides already applied).
 pub fn derive_tanda(tracks: &[Track]) -> TandaInfo {
     TandaInfo {
@@ -235,6 +258,36 @@ mod tests {
     use super::*;
     use crate::milonga::model::YearOverride;
     use crate::tracks::tags::TagSources;
+
+    #[test]
+    fn an_override_the_file_matches_is_no_edit() {
+        let file = track("Di Sarli", Some("Rufino"), Some(1941));
+        let overrides = TrackOverrides {
+            title: Some("Title".into()),
+            orchestra: Some("Di Sarli".into()),
+            singer: Some("Podestá".into()),
+            year: Some(YearOverride::Year(1941)),
+            genre: Some("Vals".into()),
+        };
+        let effective = effective_overrides(&file, &overrides);
+        assert_eq!(
+            effective,
+            TrackOverrides {
+                singer: Some("Podestá".into()),
+                genre: Some("Vals".into()),
+                ..TrackOverrides::default()
+            }
+        );
+        // Hiding a value the file doesn't have changes nothing either.
+        let none = track("", None, None);
+        let hide = TrackOverrides {
+            singer: Some(String::new()),
+            year: Some(YearOverride::Hidden),
+            ..TrackOverrides::default()
+        };
+        assert_eq!(effective_overrides(&none, &hide), TrackOverrides::default());
+        assert_eq!(effective_overrides(&file, &hide), hide);
+    }
 
     fn track(orchestra: &str, singer: Option<&str>, year: Option<i32>) -> Track {
         Track {

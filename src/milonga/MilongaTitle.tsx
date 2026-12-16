@@ -1,6 +1,7 @@
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import { useMilongaStore } from "./milongaStore";
 import { RenameField } from "./RenameField";
+import { REVEAL_SECTION } from "./reveal";
 import { useJustSaved } from "./useJustSaved";
 
 /**
@@ -17,6 +18,7 @@ export function MilongaTitle({ view }: { view: MilongaView | null }) {
     // Named outright: the button inside would add a space before the comma.
     <h2
       className="milonga-title"
+      {...{ [REVEAL_SECTION]: "title" }}
       aria-label={view.dirty ? `${view.name}, unsaved changes` : view.name}
     >
       <RenameField
