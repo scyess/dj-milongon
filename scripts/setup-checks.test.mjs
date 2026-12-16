@@ -1,7 +1,14 @@
 import { spawnSync } from "child_process";
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { atLeast, checks, probeEnv, report, versionParts } from "./setup-checks.mjs";
+import {
+  atLeast,
+  checks,
+  LINUX_PACKAGES,
+  probeEnv,
+  report,
+  versionParts,
+} from "./setup-checks.mjs";
 
 /** A Mac with everything installed; `overrides` change it. */
 function mac(overrides = {}) {
@@ -16,6 +23,8 @@ function mac(overrides = {}) {
     ffmpeg: "ffmpeg version 8.0",
     gh: "gh version 2.80.0",
     vswhere: "C:\\BuildTools",
+    "pkg-config": "",
+    cc: "cc (Ubuntu 13.3.0) 13.3.0",
     ...overrides.outputs,
   };
   return {
@@ -157,10 +166,49 @@ describe("npm run check-setup", () => {
     expect(named(missing, "Node.js").fix).not.toContain("brew");
   });
 
-  it("says plainly that Linux isn't supported", () => {
-    const { text, ready } = report(checks(mac({ platform: "linux" })));
+  it("checks Linux for the libraries it builds with, and says how to get them", () => {
+    const asked = [];
+    const machine = mac({ platform: "linux", arch: "x64" });
+    const run = machine.run;
+    machine.run = (command, args) => {
+      asked.push([command, ...args].join(" "));
+      return run(command, args);
+    };
+    const ready = checks(machine);
+    expect(named(ready, "Linux build libraries").ok).toBe(true);
+    expect(asked).toContain("pkg-config --exists webkit2gtk-4.1 alsa dbus-1");
+    expect(asked).toContain("cc --version");
+    expect(report(ready).ready).toBe(true);
+    expect(named(ready, "ffmpeg (developing only)").fix).toContain("apt install ffmpeg");
+    expect(named(ready, "Node.js").fix).toContain("often older");
+    // No C compiler: not ready either.
+    const noCompiler = checks(mac({ platform: "linux", outputs: { cc: undefined } }));
+    expect(named(noCompiler, "Linux build libraries").ok).toBe(false);
+    const missing = report(
+      checks(mac({ platform: "linux", arch: "x64", outputs: { "pkg-config": undefined } })),
+    );
+    expect(missing.ready).toBe(false);
+    expect(missing.text).toContain("sudo apt update && sudo apt install -y build-essential");
+    expect(missing.text).toContain("libwebkit2gtk-4.1-dev");
+    expect(missing.text).toContain("libasound2-dev");
+  });
+
+  it("asks for the same Linux packages as the README", () => {
+    const readme = readFileSync("README.md", "utf8");
+    expect(readme).toContain(`sudo apt update && sudo apt install -y ${LINUX_PACKAGES.join(" ")}`);
+  });
+
+  it("says what's ready on a machine with no desktop: building and testing", () => {
+    const ready = checks(mac({ platform: "linux", arch: "x64" }));
+    expect(report(ready, true).text).toContain("Ready to build and test");
+    expect(report(ready, true).text).not.toContain("npm run tauri dev");
+    expect(report(ready).text).toContain("npm run tauri dev");
+  });
+
+  it("says plainly which systems are supported", () => {
+    const { text, ready } = report(checks(mac({ platform: "freebsd" })));
     expect(ready).toBe(false);
-    expect(text).toContain("Only macOS and Windows are supported");
+    expect(text).toContain("Only macOS, Windows and Linux are supported");
   });
 });
 

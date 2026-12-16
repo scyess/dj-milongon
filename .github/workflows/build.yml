@@ -1,4 +1,4 @@
-# Builds and tests DJ Milongón on fresh macOS and Windows machines, following
+# Builds and tests DJ Milongón on fresh macOS, Windows and Linux machines, following
 # the README's "Run it from source" steps. If this passes, the README works
 # on a machine with nothing set up beyond what GitHub's machines come with.
 #
@@ -53,7 +53,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     strategy:
-      # One system failing doesn't stop the other: both results are useful.
+      # One system failing doesn't stop the others: every result is useful.
       fail-fast: false
       matrix:
         include:
@@ -61,6 +61,12 @@ jobs:
             os: macos-latest
           - name: Windows
             os: windows-latest
+          # Building and testing on Linux, as an agent or a new developer
+          # would from the README (the app isn't released for Linux yet).
+          - name: Linux (Ubuntu)
+            # Pinned, so package names don't change under us with GitHub's
+            # next "latest"; moved on purpose (Tauri's list targets 24.04).
+            os: ubuntu-24.04
     runs-on: ${{ matrix.os }}
     # A hung run stops after an hour, not GitHub's default six.
     timeout-minutes: 60
@@ -81,6 +87,15 @@ jobs:
       - name: Install the JavaScript packages
         run: npm ci
 
+      # As the README says for Linux: the libraries Rust builds with, from
+      # the same list `npm run check-setup` prints (scripts/setup-checks.mjs).
+      - name: Install the Linux build libraries
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          packages=$(node --input-type=module -e 'import { LINUX_PACKAGES } from "./scripts/setup-checks.mjs"; console.log(LINUX_PACKAGES.join(" "))')
+          sudo apt-get update
+          sudo apt-get install -y $packages
+
       # GitHub's machines come with rustup. As in the README, the setup check
       # installs the pinned Rust (rust-toolchain.toml) and checks the rest.
       - name: Check the setup (and install the pinned Rust)
@@ -96,7 +111,7 @@ jobs:
           cache-on-failure: true
 
       # The coverage tool for the Rust tests (macOS: one system is enough for
-      # the coverage minimum; Windows runs the tests without it), at the
+      # the coverage minimum; Windows and Linux run the tests without it), at the
       # version the project is checked with: a prebuilt, checksummed copy,
       # in seconds (compiling it would take minutes on most runs).
       - name: Install the Rust coverage tool's LLVM parts
@@ -141,7 +156,7 @@ jobs:
         run: node scripts/check.mjs rust
 
       - name: Rust tests
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && runner.os != 'macOS' }}
         run: node scripts/check.mjs rust-tests
 
       # The Rust tests write the TypeScript bindings; they must match what's

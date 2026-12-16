@@ -18,6 +18,31 @@ import { fileURLToPath } from "url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+/**
+ * The Linux packages (Debian and Ubuntu names) for DJ Milongón: Tauri's own
+ * list (WebKitGTK, which the build needs, and a few only an installer would,
+ * later: libxdo, OpenSSL, the app indicator, librsvg), ALSA for the audio,
+ * and D-Bus (Tauri's window library, through `dbus`; usually there already
+ * with WebKitGTK, but not promised). https://v2.tauri.app/start/prerequisites/
+ */
+/** The pkg-config check for the Linux libraries the build needs. */
+export const LINUX_PKG_CONFIG = ["--exists", "webkit2gtk-4.1", "alsa", "dbus-1"];
+
+export const LINUX_PACKAGES = [
+  "build-essential",
+  "pkg-config",
+  "curl",
+  "wget",
+  "file",
+  "libwebkit2gtk-4.1-dev",
+  "libxdo-dev",
+  "libssl-dev",
+  "libayatana-appindicator3-dev",
+  "librsvg2-dev",
+  "libasound2-dev",
+  "libdbus-1-dev",
+];
+
 /** The leading number of a version: "v26.13.1" → 26, ">=26" → 26, "1.100" → 1.100 as [1, 100]. */
 export function versionParts(text) {
   const match = /(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(String(text));
@@ -63,7 +88,9 @@ export function checks(facts) {
     `${facts.nodeVersion} (needs ${facts.nodeNeeded})`,
     facts.platform === "darwin"
       ? "Install Node.js 26 or later: `brew install node`, or from https://nodejs.org"
-      : "Install Node.js 26 or later from https://nodejs.org",
+      : facts.platform === "linux"
+        ? "Install Node.js 26 or later from https://nodejs.org (a distribution's own package is often older)"
+        : "Install Node.js 26 or later from https://nodejs.org",
   );
 
   // The operating system and its build tools.
@@ -100,13 +127,23 @@ export function checks(facts) {
       "the C++ compiler and Windows SDK Rust builds with",
       'Install "Build Tools for Visual Studio" from https://visualstudio.microsoft.com/visual-cpp-build-tools/ with "Desktop development with C++".',
     );
+  } else if (facts.platform === "linux") {
+    // Building and testing (for development, CI and agents); the app isn't
+    // released for Linux yet. The libraries, found through pkg-config.
+    add(
+      "Linux build libraries",
+      facts.run("cc", ["--version"]) !== null && facts.run("pkg-config", LINUX_PKG_CONFIG) !== null,
+      true,
+      "the C compiler, WebKitGTK 4.1, ALSA and D-Bus, which the Rust build needs",
+      `On Debian or Ubuntu: \`sudo apt update && sudo apt install -y ${LINUX_PACKAGES.join(" ")}\`. Other distributions: the same libraries, as listed at https://v2.tauri.app/start/prerequisites/ (and ALSA's).`,
+    );
   } else {
     add(
       "Operating system",
       false,
       true,
       facts.platform,
-      "Only macOS and Windows are supported. (Linux would also need the WebKitGTK and ALSA development libraries, and is untested.)",
+      "Only macOS, Windows and Linux are supported.",
     );
   }
 
@@ -190,13 +227,19 @@ export function checks(facts) {
     "only to make the test audio files again (src-tauri/tests/fixtures/make-fixtures.sh)",
     facts.platform === "darwin"
       ? "`brew install ffmpeg`"
-      : "Install ffmpeg from https://ffmpeg.org",
+      : facts.platform === "linux"
+        ? "`sudo apt install ffmpeg` (or your distribution's package)"
+        : "Install ffmpeg from https://ffmpeg.org",
   );
   return list;
 }
 
-/** The report to print, and whether everything needed to run is there. */
-export function report(list) {
+/**
+ * The report to print, and whether everything needed to run is there.
+ * `headless`: no desktop to open the app in (Linux without a display, as in
+ * CI and agents' containers): ready means ready to build and test.
+ */
+export function report(list, headless = false) {
   const lines = [];
   let ready = true;
   for (const check of list) {
@@ -208,10 +251,14 @@ export function report(list) {
     }
   }
   lines.push("");
+  let readyText =
+    "Ready. Run the app with `npm run tauri dev` (the first build takes a few minutes).";
+  if (headless) {
+    readyText =
+      "Ready to build and test (`npm test`, `npm run test:rust`, `npm run check`). Running the app needs a desktop session.";
+  }
   lines.push(
-    ready
-      ? "Ready. Run the app with `npm run tauri dev` (the first build takes a few minutes)."
-      : "Not ready: fix the ✗ items above, then run `npm run check-setup` again.",
+    ready ? readyText : "Not ready: fix the ✗ items above, then run `npm run check-setup` again.",
   );
   return { text: lines.join("\n"), ready };
 }
@@ -274,6 +321,8 @@ export function main() {
   const channel = match ? match[1] : "";
   installPinnedRust(channel);
   const cargoHome = process.env.CARGO_HOME || join(homedir(), ".cargo");
+  const headless =
+    process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
   const { text, ready } = report(
     checks({
       platform: process.platform,
@@ -289,6 +338,7 @@ export function main() {
       appleSilicon:
         process.platform === "darwin" && run("sysctl", ["-in", "hw.optional.arm64"]) === "1",
     }),
+    headless,
   );
   console.log(text);
   process.exitCode = ready ? 0 : 1;

@@ -8,7 +8,7 @@ DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
 - Play the milonga on your speakers while previewing tracks on headphones.
 - Show the current tanda (orchestra, singer, years, genre and style) on a second screen for the dancers.
 
-It runs on macOS (Apple Silicon, macOS 27 or later); Windows support is in progress, and Linux isn't supported. Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
+It runs on macOS (Apple Silicon, macOS 27 or later); Windows support is in progress. On Linux it builds and its tests run (for development, and for agents reviewing the code); it isn't released for Linux yet. Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
 
 > Status: early development, built milestone by milestone (see `docs/PLAN.md`). Working so far: drag tracks from Finder into tandas, edit the milonga and its metadata, save and open milongas, play them (with headphone preview and cortina fade), show the tanda on a second screen, and settings (cortina folder, default fade, tag mapping).
 
@@ -33,12 +33,18 @@ The installers aren't signed with a paid Apple or Microsoft certificate, so the 
 
 You need a few tools. `npm run check-setup` (step 1 below) checks them all and tells you how to fix anything missing.
 
-|            | macOS                                                     | Windows                                                                                                                          |
-| ---------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| C compiler | Xcode Command Line Tools: `xcode-select --install`        | [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/), with "Desktop development with C++" |
-| Rust       | **rustup**, from <https://rustup.rs>                      | **rustup**, from <https://rustup.rs>                                                                                             |
-| Node.js    | 26 or later: `brew install node`, or <https://nodejs.org> | 26 or later, from <https://nodejs.org>                                                                                           |
-| Git        | comes with the Command Line Tools                         | <https://git-scm.com>                                                                                                            |
+|                            | macOS                                                     | Windows                                                                                                                          | Linux (Debian, Ubuntu)                                                       |
+| -------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| C compiler (and libraries) | Xcode Command Line Tools: `xcode-select --install`        | [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/), with "Desktop development with C++" | the compiler, WebKitGTK and ALSA: the `apt` line below                       |
+| Rust                       | **rustup**, from <https://rustup.rs>                      | **rustup**, from <https://rustup.rs>                                                                                             | **rustup**, from <https://rustup.rs>                                         |
+| Node.js                    | 26 or later: `brew install node`, or <https://nodejs.org> | 26 or later, from <https://nodejs.org>                                                                                           | 26 or later, from <https://nodejs.org> (a distribution's own is often older) |
+| Git                        | comes with the Command Line Tools                         | <https://git-scm.com>                                                                                                            | `sudo apt install git`                                                       |
+
+On Linux, the libraries (the same ones a Linux installer would need, later; other distributions: the same libraries under their names, listed at <https://v2.tauri.app/start/prerequisites/>, plus ALSA's):
+
+```sh
+sudo apt update && sudo apt install -y build-essential pkg-config curl wget file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libdbus-1-dev
+```
 
 Use **rustup**, not a Rust from Homebrew: the project pins its Rust version (`rust-toolchain.toml`), and rustup downloads that version (`npm run check-setup` does it, showing the progress). After installing rustup, open a new terminal so `cargo` is found. Leave a few GB of disk free: the first build writes about that much under `src-tauri/target/`.
 
@@ -53,6 +59,31 @@ npm run tauri dev      # 3. builds and opens the app
 ```
 
 Run `npm run check-setup` again after fixing anything it lists. The first build takes a few minutes; later ones are quick. Always start the app this way, from the project folder: `cargo run` (in `src-tauri/`) opens an empty window, because the page is served by `npm run tauri dev`.
+
+## For agents and CI (no display needed)
+
+To build the code and run every check and test on a fresh machine (macOS, Windows or Linux), with nothing to click: the prerequisites above, then
+
+```sh
+git clone https://github.com/scyess/dj-milongon.git
+cd dj-milongon
+npm ci                 # the JavaScript packages, exactly as locked (refuses a Node older than 26)
+npm run check-setup    # checks the setup, fetches the pinned Rust; exits 1, saying how to fix it, if something's missing
+npm test               # the frontend tests, and the scripts' (these also need cargo and git)
+npm run test:rust      # the Rust tests: the whole core, on fake audio devices and Tauri's test runtime
+npm run lint && npm run lint:rust && npx tsc --noEmit
+```
+
+The prerequisites with nothing to answer, on Linux (as root, leave out `sudo`):
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y   # rustup, no questions
+. "$HOME/.cargo/env"                                                      # cargo on the PATH, in this shell
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash && . "$HOME/.nvm/nvm.sh"
+nvm install            # the Node in .nvmrc (run in the project folder)
+```
+
+None of these needs a display, a sound card or a signed-in user: the Rust tests use fake audio devices and run the app's commands on Tauri's test runtime (no window). Only running the app itself (`npm run tauri dev`) needs a desktop. `npm run check` runs everything a commit must pass, with coverage (it needs cargo-llvm-cov, below; `CHECK_ALLOW_UNSTAGED=1` lets it run on a working copy with changes). GitHub's "Checks" workflow does all of this on fresh macOS, Windows and Linux machines on every push, following these steps. To measure the file work as each track starts, on a milonga of your own: `cargo run --release --manifest-path src-tauri/Cargo.toml --example measure -- <a .milonga file>`. `CLAUDE.md` describes the architecture; `docs/PLAN.md` the requirements and decisions.
 
 ## Develop it
 
@@ -142,7 +173,7 @@ A newer major version (listed by the workflow but outside what `Cargo.toml` or `
 - **"toolchain '1.100' is not installed"**: run `npm run check-setup` (it installs it), or `rustup toolchain install 1.100`.
 - **npm warns that it skipped `fsevents`'s install script**: harmless; nothing to do.
 - **An empty window, or "could not connect to localhost:1420"**: start the app with `npm run tauri dev` from the project folder, not with `cargo run`. If port 1420 is taken by another program, close it.
-- **Linux**: not supported. It would need the WebKitGTK and ALSA development libraries, and hasn't been tried.
+- **Linux**: the code builds and its tests run (see "For agents and CI"); the app isn't released for Linux yet. If the build stops on `webkit2gtk-4.1` or `alsa` not found by `pkg-config`, install the libraries (the `apt` line in "Run it from source"); `npm run check-setup` checks for them.
 
 ## License
 

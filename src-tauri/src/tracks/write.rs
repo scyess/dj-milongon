@@ -852,6 +852,11 @@ mod tests {
         let mut permissions = std::fs::metadata(&path).unwrap().permissions();
         permissions.set_readonly(true);
         std::fs::set_permissions(&path, permissions).unwrap();
+        // A user that ignores file permissions (root, as in many agents'
+        // containers) can still write it: nothing to test there.
+        if std::fs::File::options().write(true).open(&path).is_ok() {
+            return;
+        }
         let err =
             write_fields(&path, &TagMapping::default(), &[set(Field::Singer, "X")]).unwrap_err();
         assert!(matches!(err, WriteError::Io(_)), "{err}");
