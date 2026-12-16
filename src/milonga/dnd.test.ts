@@ -17,6 +17,7 @@ import {
   trackDrop,
   trackMoveEdit,
   tracksId,
+  gapId,
 } from "./dnd";
 
 const view = makeView({ tandas: [makeTanda(["a", "b", "c"]), makeTanda(["x"]), makeTanda([])] });
@@ -30,6 +31,7 @@ describe("ids", () => {
     expect(parseId(null)).toBeNull();
     expect(parseId("cortina:0")).toEqual({ kind: "cortina", slot: 0 });
     expect(parseId("slot:2")).toEqual({ kind: "slot", slot: 2 });
+    expect(parseId(gapId(1))).toEqual({ kind: "gap", tanda: 1 });
     expect(parseId("lane:0")).toBeNull();
     expect(parseId("column:2:time")).toEqual({ kind: "column", tanda: 2, column: "time" });
     expect(parseId("column:2:bpm")).toBeNull();
@@ -100,6 +102,16 @@ describe("trackDrop", () => {
     expect(drop.layout).toEqual([["track:0:0", "track:0:2"], ["track:1:0"], []]);
     expect(drop.edit).toEqual({ kind: "moveTrackToNewTanda", from: { tanda: 0, index: 1 } });
   });
+
+  it("starts a new tanda above another when dropped in the gap above it", () => {
+    const drop = trackDrop(layoutOf(view), "track:1:0", gapId(0));
+    expect(drop.layout).toEqual([["track:0:0", "track:0:1", "track:0:2"], [], []]);
+    expect(drop.edit).toEqual({
+      kind: "moveTrackToNewTanda",
+      from: { tanda: 1, index: 0 },
+      at: 0,
+    });
+  });
 });
 
 describe("between tandas and cortina slots", () => {
@@ -161,6 +173,7 @@ describe("collision", () => {
     ["tracks:0", rect(30, 30)],
     ["track:0:0", rect(30)],
     ["slot:0", rect(70)],
+    ["gap:1", rect(92, 8)],
     ["newTanda", rect(100, 100)],
   ]);
   const collide = (active: string, pointerY: number) =>
@@ -176,6 +189,12 @@ describe("collision", () => {
     expect(collide("track:0:0", 150)).toEqual(["newTanda"]);
     expect(collide("track:0:0", 40)[0]).toMatch(/^track/);
     expect(collide("track:0:0", 40)).not.toContain("newTanda");
+  });
+
+  it("drops a track in the gap above a tanda only while the pointer is in it", () => {
+    expect(collide("track:0:0", 95)).toEqual(["gap:1"]);
+    expect(collide("track:0:0", 40)).not.toContain("gap:1");
+    expect(collide("tanda:0", 95)).not.toContain("gap:1");
   });
 
   it("drops a track in a cortina slot only while the pointer is in it", () => {

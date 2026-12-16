@@ -14,6 +14,10 @@ use ts_rs::TS;
 
 use super::look::DisplayLook;
 
+// The tandas' layout: adding, moving and removing tandas with the cortina
+// slots between them (more of `Milonga`'s methods, in their own file).
+mod layout;
+
 /// An edit that refers to something that isn't there. The UI only sends
 /// positions it got from the current view, so this means it's out of date.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -703,16 +707,24 @@ impl Milonga {
         Ok(())
     }
 
-    /// Moves a track into a new tanda at the end of the milonga (with a new
-    /// cortina slot before it, as for any new tanda). The tanda it left stays,
-    /// even if now empty.
+    /// Moves a track into a new tanda: at place `at` (as
+    /// [`Milonga::insert_tanda`]), or at the end (`None`, with a new cortina
+    /// slot before it, as for any new tanda). The tanda it left stays, even
+    /// if now empty.
     pub fn move_track_to_new_tanda(
         &mut self,
         (tanda, index): (usize, usize),
+        at: Option<usize>,
     ) -> Result<(), EditError> {
+        // Check both ends before changing anything.
+        self.track(tanda, index)?;
+        let count = self.tandas().count();
+        let at = at.unwrap_or(count);
+        if at > count {
+            return Err(EditError::NoSuchTanda(at));
+        }
         let track = self.remove_track(tanda, index)?;
-        self.push_tanda(Tanda::new(vec![track]));
-        Ok(())
+        self.insert_tanda(at, Tanda::new(vec![track]))
     }
 
     /// Moves a track into cortina slot `slot`, replacing the cortina there
@@ -764,61 +776,6 @@ impl Milonga {
         Ok(())
     }
 
-    /// Moves a tanda to position `to` among the tandas. Cortina slots belong
-    /// to the gaps, so they stay where they are (the owner's choice).
-    pub fn move_tanda(&mut self, from: usize, to: usize) -> Result<(), EditError> {
-        self.tanda(from)?;
-        let (mut tandas, cortinas) = self.split();
-        let tanda = tandas.remove(from);
-        tandas.insert(to.min(tandas.len()), tanda);
-        self.join(tandas, cortinas);
-        Ok(())
-    }
-
-    /// Whether removing tanda `index` would lose a cortina (`remove_tanda`:
-    /// the slots on either side become one, keeping a cortina if either had
-    /// one, the earlier if both did). It does if both slots have one (the
-    /// later goes), for the first tanda if the slot after it has one, and
-    /// for the last if the slot before it has one. For the question asked
-    /// before removing (owner's rule, 2026-12-16: warn only then).
-    pub fn removal_loses_cortina(&self, index: usize) -> bool {
-        let slots = self.cortinas().count();
-        let filled = |slot: usize| self.cortinas().nth(slot).is_some_and(|s| s.path.is_some());
-        if slots == 0 || index > slots {
-            false
-        } else if index == 0 {
-            filled(0)
-        } else if index == slots {
-            filled(index - 1)
-        } else {
-            filled(index - 1) && filled(index)
-        }
-    }
-
-    /// Removes a tanda. The gaps before and after it become one slot, which
-    /// keeps a cortina if either had one (the earlier one if both did). The
-    /// slot that stays is the one whose cortina stays (the earlier one if
-    /// neither had one), id and all: what plays or is selected there follows.
-    pub fn remove_tanda(&mut self, index: usize) -> Result<Tanda, EditError> {
-        self.tanda(index)?;
-        let (mut tandas, mut cortinas) = self.split();
-        let removed = tandas.remove(index);
-        if !cortinas.is_empty() {
-            if index == 0 {
-                cortinas.remove(0);
-            } else if index == cortinas.len() {
-                cortinas.remove(index - 1);
-            } else {
-                let after = cortinas.remove(index);
-                if cortinas[index - 1].path.is_none() && after.path.is_some() {
-                    cortinas[index - 1] = after;
-                }
-            }
-        }
-        self.join(tandas, cortinas);
-        Ok(removed)
-    }
-
     pub fn set_track_overrides(
         &mut self,
         tanda: usize,
@@ -838,33 +795,6 @@ impl Milonga {
             .ok_or(EditError::NoSuchTanda(index))?
             .overrides = overrides;
         Ok(())
-    }
-
-    /// Takes the items apart into tandas and the slots between them. Only
-    /// valid for the classic layout, which every mutator keeps.
-    fn split(&mut self) -> (Vec<Tanda>, Vec<CortinaSlot>) {
-        let mut tandas = Vec::new();
-        let mut cortinas = Vec::new();
-        for item in std::mem::take(&mut self.items) {
-            match item {
-                Item::Tanda(tanda) => tandas.push(tanda),
-                Item::Cortina(slot) => cortinas.push(slot),
-            }
-        }
-        (tandas, cortinas)
-    }
-
-    /// The inverse of [`Milonga::split`]: tanda, slot, tanda, slot, ... tanda.
-    fn join(&mut self, tandas: Vec<Tanda>, cortinas: Vec<CortinaSlot>) {
-        debug_assert_eq!(cortinas.len(), tandas.len().saturating_sub(1));
-        let mut cortinas = cortinas.into_iter();
-        for (i, tanda) in tandas.into_iter().enumerate() {
-            if i > 0 {
-                self.items
-                    .push(Item::Cortina(cortinas.next().unwrap_or_default()));
-            }
-            self.items.push(Item::Tanda(tanda));
-        }
     }
 
     /// Checks the layout rule (`T C T C ... T`, or empty). Deserializing
@@ -929,7 +859,7 @@ mod tests {
         assert_eq!(id_of(&milonga, 2), a);
         milonga.remove_tanda(0).unwrap();
         assert_eq!(id_of(&milonga, 0), c);
-        milonga.move_track_to_new_tanda((0, 0)).unwrap();
+        milonga.move_track_to_new_tanda((0, 0), None).unwrap();
         assert!(
             ![a, c].contains(&id_of(&milonga, 2)),
             "a new tanda, a new id"
@@ -1316,7 +1246,7 @@ mod tests {
     #[test]
     fn moving_a_track_to_a_new_tanda() {
         let mut milonga = layout(&["a", "b"], &["c1"]);
-        milonga.move_track_to_new_tanda((0, 0)).unwrap();
+        milonga.move_track_to_new_tanda((0, 0), None).unwrap();
         assert_eq!(
             describe(&milonga),
             " |c1| b || a",
@@ -1324,10 +1254,55 @@ mod tests {
         );
         let before = milonga.clone();
         assert_eq!(
-            milonga.move_track_to_new_tanda((0, 0)),
+            milonga.move_track_to_new_tanda((0, 0), None),
             Err(EditError::NoSuchTrack { tanda: 0, index: 0 })
         );
         assert_eq!(milonga, before);
+    }
+
+    #[test]
+    fn moving_a_track_to_a_new_tanda_above_another() {
+        let mut milonga = layout(&["a", "c"], &["c1"]);
+        milonga
+            .tanda_mut(0)
+            .unwrap()
+            .tracks
+            .push(TrackRef::new("b"));
+        milonga.move_track_to_new_tanda((0, 1), Some(1)).unwrap();
+        assert_eq!(describe(&milonga), "a |c1| b || c");
+        // Nowhere to go: nothing changes.
+        let before = milonga.clone();
+        assert_eq!(
+            milonga.move_track_to_new_tanda((0, 0), Some(4)),
+            Err(EditError::NoSuchTanda(4))
+        );
+        assert_eq!(milonga, before);
+    }
+
+    #[test]
+    fn a_new_tanda_goes_above_another_with_an_empty_slot_after_it() {
+        let mut milonga = layout(&["A", "B"], &["c1"]);
+        milonga.insert_tanda(1, tanda(&["N"])).unwrap();
+        assert_eq!(describe(&milonga), "A |c1| N || B", "c1 stays where it was");
+        milonga.insert_tanda(0, tanda(&["F"])).unwrap();
+        assert_eq!(describe(&milonga), "F || A |c1| N || B");
+        milonga.insert_tanda(4, tanda(&["L"])).unwrap();
+        assert_eq!(
+            describe(&milonga),
+            "F || A |c1| N || B || L",
+            "last: the slot before it"
+        );
+        let before = milonga.clone();
+        assert_eq!(
+            milonga.insert_tanda(6, Tanda::default()),
+            Err(EditError::NoSuchTanda(6))
+        );
+        assert_eq!(milonga, before);
+        let mut empty = Milonga::default();
+        empty.insert_tanda(0, Tanda::default()).unwrap();
+        assert_eq!(describe(&empty), "", "one empty tanda, no slot");
+        assert_eq!(empty.tandas().count(), 1);
+        assert!(milonga.check().is_ok() && empty.check().is_ok());
     }
 
     #[test]

@@ -107,6 +107,24 @@ describe("the milonga store", () => {
     expect(calls.filter((c) => c.cmd === "milonga_edit")).toHaveLength(2);
   });
 
+  it("inserts a tanda above another by id in its turn, and not if it's gone", async () => {
+    const [a, b] = [makeTanda(["A"]), makeTanda(["B"])];
+    const calls = fakeBackend({
+      milonga_view: () => makeView({ tandas: [a, b] }),
+      milonga_edit: () => makeView({ tandas: [b, a] }),
+    });
+    await useMilongaStore.getState().load();
+    const store = useMilongaStore.getState();
+    // Queued behind the move: above B where B is by then.
+    void store.edit({ kind: "moveTanda", from: 1, to: 0 });
+    await store.insertTandaAbove(b.id);
+    await store.insertTandaAbove(999_999);
+    expect(calls.filter((c) => c.cmd === "milonga_edit").map((c) => c.args.edit)).toEqual([
+      { kind: "moveTanda", from: 1, to: 0 },
+      { kind: "insertTanda", index: 0 },
+    ]);
+  });
+
   it("opens the selection's own tab on every selection, and keeps the DJ's through edits", async () => {
     const tanda = makeTanda(["A"]);
     fakeBackend({ milonga_edit: () => makeView({ tandas: [tanda] }) });

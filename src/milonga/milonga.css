@@ -186,6 +186,96 @@
   outline: none;
 }
 
+/*
+ * The gap above each tanda: a new tanda starts there. It takes the list's
+ * spacing on either side (its negative margins), so the items move apart
+ * only a little. Its "+ New tanda" shows on hover or keyboard focus; while
+ * files or a track are dragged, a dashed line, and the drop's place when
+ * over it.
+ */
+.tanda-gap {
+  position: relative;
+  flex-shrink: 0;
+  height: 12px;
+  margin: -6px 0;
+}
+
+/* Above the first tanda: inside the list, not cut off at its top. */
+.tanda-gap:first-child {
+  height: 16px;
+  margin-top: 0;
+}
+
+.tanda-gap-button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.tanda-gap-button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 2px solid transparent;
+  transform: translateY(-1px);
+}
+
+.tanda-gap-pill {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  padding: 1px 8px;
+  border-radius: 9px;
+  /* The light theme's blue in both: white text stays readable (WCAG AA). */
+  background: #2563eb;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.tanda-gap-button:hover::before,
+.tanda-gap-button:focus-visible::before,
+.tanda-gap.drop-hover .tanda-gap-button::before {
+  border-top-color: var(--accent);
+}
+
+.tanda-gap-button:hover .tanda-gap-pill,
+.tanda-gap-button:focus-visible .tanda-gap-pill,
+.tanda-gap.drop-hover .tanda-gap-pill {
+  visibility: visible;
+}
+
+.tanda-gap-button:focus-visible {
+  outline: none;
+}
+
+/* Its line and pill show the drop: not the other targets' outline. */
+.tanda-gap.drop-hover {
+  outline: none;
+  background: none;
+}
+
+/* While dragging: where a new tanda could start. */
+.milonga-pane.dragging .tanda-gap-button::before,
+.tanda-gap.armed .tanda-gap-button::before {
+  border-top: 2px dashed var(--border);
+}
+
+.milonga-pane.dragging .tanda-gap.drop-hover .tanda-gap-button::before,
+.tanda-gap.armed.drop-hover .tanda-gap-button::before {
+  border-top: 2px solid var(--accent);
+}
+
 /* --- tandas --- */
 
 .tanda {

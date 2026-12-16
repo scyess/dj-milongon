@@ -18,7 +18,8 @@ const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 /**
  * The milonga: the whole main window. Tracks arrive by dragging files or
  * folders from Finder onto a tanda (adds to it), a cortina slot (fills it),
- * or the space below the last tanda (starts a new tanda). `belowDetails`
+ * the gap above a tanda (starts a new tanda there), or the space below the
+ * last tanda (starts a new tanda at the end). `belowDetails`
  * goes at the bottom of the side panel (App puts the Display section there).
  */
 export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {

@@ -9,6 +9,7 @@ describe("drop target encoding", () => {
       { kind: "newTanda" },
       { kind: "tanda", index: 3 },
       { kind: "cortina", slot: 0 },
+      { kind: "newTandaAt", index: 2 },
     ];
     for (const target of targets) {
       expect(decodeTarget(encodeTarget(target))).toEqual(target);
@@ -20,6 +21,7 @@ describe("drop target encoding", () => {
     expect(decodeTarget("")).toBeNull();
     expect(decodeTarget("tanda:x")).toBeNull();
     expect(decodeTarget("newTanda:1")).toBeNull();
+    expect(decodeTarget("newTandaAt")).toBeNull();
   });
 });
 

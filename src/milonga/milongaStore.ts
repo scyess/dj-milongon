@@ -74,6 +74,11 @@ export type MilongaState = {
    * its turn comes, in the milonga the rename began in (`generation`).
    */
   renameTanda: (id: ItemId, name: string | null, generation: number) => Promise<void>;
+  /**
+   * An empty tanda just above the tanda with `id` (the "+" above it),
+   * found by id when its turn comes; nothing if it's gone by then.
+   */
+  insertTandaAbove: (id: ItemId) => Promise<void>;
   /** "Write changes back to original file" for a track, after asking. */
   writeTags: (at: TrackPos) => Promise<void>;
   /** `target` is null when the drop missed every drop target. */
@@ -122,7 +127,7 @@ function message(err: unknown): string {
 }
 
 export const MISSED_DROP =
-  "Nothing was added: drop onto a tanda, a cortina slot, or the space below the last tanda.";
+  "Nothing was added: drop onto a tanda, a cortina slot, the line above a tanda, or the space below the last tanda.";
 
 const isMilongaFile = (path: string) => path.toLowerCase().endsWith(".milonga");
 
@@ -395,6 +400,12 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
         if (generation !== get().generation) return;
         const index = get().view?.tandas.findIndex((tanda) => tanda.id === id) ?? -1;
         if (index !== -1) await applyEdit({ kind: "setTandaName", index, name });
+      }),
+
+    insertTandaAbove: (id) =>
+      enqueue(async () => {
+        const index = get().view?.tandas.findIndex((tanda) => tanda.id === id) ?? -1;
+        if (index !== -1) await applyEdit({ kind: "insertTanda", index });
       }),
 
     writeTags: (at) =>

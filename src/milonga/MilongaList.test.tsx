@@ -64,12 +64,20 @@ const titlesIn = (tanda: number) =>
 describe("MilongaList drag and drop", () => {
   const edit = vi.fn(async () => {});
   const moveTrackToCortina = vi.fn(async () => {});
+  const insertTandaAbove = vi.fn(async () => {});
 
   beforeEach(() => {
     edit.mockClear();
     moveTrackToCortina.mockClear();
+    insertTandaAbove.mockClear();
     usePreferencesStore.setState(initialPreferencesState);
-    useMilongaStore.setState({ ...initialMilongaState, view, edit, moveTrackToCortina });
+    useMilongaStore.setState({
+      ...initialMilongaState,
+      view,
+      edit,
+      moveTrackToCortina,
+      insertTandaAbove,
+    });
     render(<MilongaList view={view} hover={null} />);
   });
 
@@ -142,6 +150,50 @@ describe("MilongaList drag and drop", () => {
       from: { tanda: 0, index: 0 },
     });
     expect(zone.className).not.toContain("armed");
+  });
+
+  it("starts a new tanda above another when a track is dropped in the gap above it", async () => {
+    await fire("onDragStart", drag("track:1:0"));
+    expect(document.querySelector(".tanda-gap")?.className).toContain("armed");
+    await fire("onDragOver", drag("track:1:0", "gap:0"));
+    await fire("onDragEnd", drag("track:1:0", "gap:0"));
+    expect(edit).toHaveBeenCalledWith({
+      kind: "moveTrackToNewTanda",
+      from: { tanda: 1, index: 0 },
+      at: 0,
+    });
+  });
+
+  it("takes a dragged track out of the tandas while it's over a gap", async () => {
+    await fire("onDragStart", drag("track:0:0"));
+    await fire("onDragOver", drag("track:0:0", "track:1:0"));
+    expect(titlesIn(2).some((row) => row.includes("Recuerdo"))).toBe(true);
+    await fire("onDragOver", drag("track:0:0", "gap:1"));
+    expect(titlesIn(2).some((row) => row.includes("Recuerdo"))).toBe(false);
+    expect(titlesIn(1).some((row) => row.includes("Recuerdo"))).toBe(false);
+  });
+
+  it("shows where files from Finder would start a new tanda", () => {
+    const { container } = render(<MilongaList view={view} hover="newTandaAt:1" />);
+    const gaps = container.querySelectorAll(".tanda-gap");
+    expect(gaps[0]).not.toHaveClass("drop-hover");
+    expect(gaps[1]).toHaveClass("drop-hover");
+    expect(gaps[1].textContent).toBe("New tanda here");
+  });
+
+  it("inserts an empty tanda with the + above a tanda", async () => {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New tanda above Tanda 2" }));
+    expect(insertTandaAbove).toHaveBeenCalledWith(view.tandas[1].id);
+    // One above each tanda.
+    expect(screen.getAllByRole("button", { name: /^New tanda above/ })).toHaveLength(2);
+    // Each just above its tanda: after the cortina slot above it, the
+    // first at the top of the list.
+    const gaps = [...document.querySelectorAll(".tanda-gap")];
+    expect(gaps[0].previousElementSibling).toBeNull();
+    expect(gaps[0].nextElementSibling).toHaveClass("tanda");
+    expect(gaps[1].previousElementSibling).toHaveClass("cortina-slot");
+    expect(gaps[1].nextElementSibling).toHaveClass("tanda");
   });
 
   it("moves a track into a cortina slot, gone from its tanda meanwhile", async () => {

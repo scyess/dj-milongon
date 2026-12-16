@@ -20,13 +20,14 @@ import type { Edit } from "../ipc/bindings/Edit";
 import {
   collision,
   cortinaDrop,
+  gapId,
   cortinaInsertion,
   columnDrop,
   isBelow,
   keyboardCoordinates,
   layoutOf,
-  moveAcross,
   NEW_TANDA_ID,
+  overTarget,
   parseId,
   tandaId,
   tandaMoveEdit,
@@ -60,6 +61,7 @@ type Props = {
 // pointer move, and the list doesn't change with it.
 export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
   const edit = useMilongaStore((s) => s.edit);
+  const insertTandaAbove = useMilongaStore((s) => s.insertTandaAbove);
   const moveTrackToCortina = useMilongaStore((s) => s.moveTrackToCortina);
   /** Where the cortina being dragged would land; null otherwise. */
   const [insertion, setInsertion] = useState<Insertion | null>(null);
@@ -136,7 +138,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
 
   const onDragOver = ({ active, over }: DragOverEvent) => {
     if (over && parseId(active.id)?.kind === "track") {
-      setLayout((current) => current && moveAcross(current, String(active.id), String(over.id)));
+      setLayout((current) => current && overTarget(current, String(active.id), String(over.id)));
     }
   };
 
@@ -201,6 +203,14 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
                   hovered={hover === encodeTarget({ kind: "cortina", slot: i - 1 })}
                 />
               )}
+              {/* After the cortina slot above: a new tanda starts just above this one. */}
+              <TandaGap
+                index={i}
+                label={tanda.label}
+                hovered={hover === encodeTarget({ kind: "newTandaAt", index: i })}
+                armed={active?.kind === "track"}
+                onInsert={() => void insertTandaAbove(tanda.id)}
+              />
               <TandaBlock
                 tanda={tanda}
                 index={i}
@@ -231,6 +241,53 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
     </DndContext>
   );
 });
+
+/**
+ * The gap just above a tanda, where a new one can start (owner's choice,
+ * 2026-12-16): its "+" (shown on hover) inserts an empty tanda there, and
+ * files from Finder or a track dragged within the milonga dropped on it
+ * start one with them. Either way a new empty cortina slot comes after it.
+ */
+function TandaGap({
+  index,
+  label,
+  hovered,
+  armed,
+  onInsert,
+}: {
+  index: number;
+  /** The tanda below it, for screen readers. */
+  label: string;
+  /** Files from Finder are over it. */
+  hovered: boolean;
+  /** A track is being dragged. */
+  armed: boolean;
+  onInsert: () => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: gapId(index) });
+  const over = hovered || isOver;
+  const classes = ["tanda-gap", armed && "armed", over && "drop-hover"];
+  return (
+    <div
+      ref={setNodeRef}
+      className={classes.filter(Boolean).join(" ")}
+      {...{ [DROP_TARGET_ATTRIBUTE]: encodeTarget({ kind: "newTandaAt", index }) }}
+    >
+      <button
+        type="button"
+        className="tanda-gap-button"
+        // No tooltip: the pill shows on hover, and a screen reader would
+        // read the same words twice.
+        aria-label={`New tanda above ${label}`}
+        onClick={onInsert}
+      >
+        <span className="tanda-gap-pill" aria-hidden="true">
+          {over ? "New tanda here" : "+ New tanda"}
+        </span>
+      </button>
+    </div>
+  );
+}
 
 /**
  * "Drop here to start a new tanda": a target for files from Finder and for

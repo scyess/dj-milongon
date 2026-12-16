@@ -20,6 +20,7 @@ import { COLUMNS, moveColumn } from "./columns";
  * - `tracks:T`  the track area of tanda T (so you can drop into an empty tanda);
  * - `tanda:T`   a tanda, dragged by its handle;
  * - `newTanda`  the zone below the last tanda: a track dropped there starts a new tanda;
+ * - `gap:T`     the gap above tanda T: a track dropped there starts a new tanda there;
  * - `cortina:S` the cortina in slot S, dragged into a tanda;
  * - `slot:S`    cortina slot S, where a track can be dropped (replacing its cortina);
  * - `column:T:C` the header of column C in tanda T, dragged among that tanda's headers.
@@ -35,6 +36,7 @@ export type DragId =
   | { kind: "tracks"; tanda: number }
   | { kind: "tanda"; index: number }
   | { kind: "newTanda" }
+  | { kind: "gap"; tanda: number }
   | { kind: "cortina"; slot: number }
   | { kind: "slot"; slot: number }
   | { kind: "column"; tanda: number; column: TrackColumn };
@@ -43,6 +45,7 @@ export const trackId = (tanda: number, index: number) => `track:${tanda}:${index
 export const tracksId = (tanda: number) => `tracks:${tanda}`;
 export const tandaId = (index: number) => `tanda:${index}`;
 export const NEW_TANDA_ID = "newTanda";
+export const gapId = (tanda: number) => `gap:${tanda}`;
 export const cortinaId = (slot: number) => `cortina:${slot}`;
 export const slotId = (slot: number) => `slot:${slot}`;
 export const columnId = (tanda: number, column: TrackColumn) => `column:${tanda}:${column}`;
@@ -58,7 +61,7 @@ export function parseId(id: string | number | null): DragId | null {
   const m = Number(b);
   if (kind === "track" && Number.isInteger(n) && Number.isInteger(m))
     return { kind, tanda: n, index: m };
-  if (kind === "tracks" && Number.isInteger(n)) return { kind, tanda: n };
+  if ((kind === "tracks" || kind === "gap") && Number.isInteger(n)) return { kind, tanda: n };
   if (kind === "tanda" && Number.isInteger(n)) return { kind, index: n };
   if ((kind === "cortina" || kind === "slot") && Number.isInteger(n)) return { kind, slot: n };
   if (kind === "column" && Number.isInteger(n) && isColumn(b)) return { kind, tanda: n, column: b };
@@ -67,8 +70,8 @@ export function parseId(id: string | number | null): DragId | null {
 
 /**
  * Only consider drop zones of the kind being dragged: tandas land among
- * tandas; tracks among tracks and track areas, or in a cortina slot or the
- * new-tanda zone when the pointer is in it (otherwise the nearest track
+ * tandas; tracks among tracks and track areas, or in a cortina slot, the
+ * new-tanda zone or a gap above a tanda when the pointer is in it (otherwise the nearest track
  * would always win); cortinas among tracks too, but only while the pointer
  * is in a tanda: let go anywhere else (its own slot, say, after a slip of
  * the mouse), a cortina stays where it is.
@@ -84,7 +87,10 @@ export const collision: CollisionDetection = (args) => {
     return closestCenter({ ...args, droppableContainers: headers });
   }
   if (dragging === "track") {
-    const within = pointerWithin({ ...args, droppableContainers: only("slot", "newTanda") });
+    const within = pointerWithin({
+      ...args,
+      droppableContainers: only("slot", "newTanda", "gap"),
+    });
     if (within.length > 0) return within;
   }
   if (dragging === "cortina") {
@@ -128,6 +134,19 @@ export function moveAcross(layout: Layout, activeId: string, overId: string): La
   const overIndex = next[to].indexOf(overId);
   next[to].splice(overIndex === -1 ? next[to].length : overIndex, 0, activeId);
   return next;
+}
+
+/**
+ * While dragging a track over `overId`: over a cortina slot, a gap above a
+ * tanda or the new-tanda zone, it's out of every tanda (it would leave its
+ * place there); over a track or a track area, as `moveAcross`.
+ */
+export function overTarget(layout: Layout, activeId: string, overId: string): Layout {
+  const kind = parseId(overId)?.kind;
+  if (kind === "slot" || kind === "gap" || kind === "newTanda") {
+    return layout.some((ids) => ids.includes(activeId)) ? without(layout, activeId) : layout;
+  }
+  return moveAcross(layout, activeId, overId);
 }
 
 /** At the drop: apply the final move within the track's (current) tanda. */
@@ -183,13 +202,15 @@ export function trackDrop(
       },
     };
   }
-  if (over?.kind === "newTanda") {
+  if (over?.kind === "newTanda" || over?.kind === "gap") {
     // The new tanda appears with Rust's view; until then the track is just gone.
     return {
       layout: without(layout, activeId),
       edit: {
         kind: "moveTrackToNewTanda",
         from: { tanda: original.tanda, index: original.index },
+        // In the gap above a tanda: there; otherwise at the end.
+        ...(over.kind === "gap" && { at: over.tanda }),
       },
     };
   }

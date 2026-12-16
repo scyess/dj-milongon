@@ -33,6 +33,9 @@ use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
 pub enum DropTarget {
     /// A new tanda at the end of the milonga.
     NewTanda,
+    /// A new tanda just above tanda `index` (its place then), with an empty
+    /// cortina slot after it (`Milonga::insert_tanda`).
+    NewTandaAt { index: u32 },
     /// The end of an existing tanda.
     Tanda { index: u32 },
     /// A cortina slot (`slot` is between tanda `slot` and `slot + 1`).
@@ -65,10 +68,20 @@ pub enum Edit {
         from: TrackPos,
         to: TrackPos,
     },
-    /// Starts a new tanda at the end with the track, like dropping a file on
-    /// "Drop here to start a new tanda". The tanda it left stays, even if empty.
+    /// Starts a new tanda with the track: at place `at` (just above the
+    /// tanda there, as `DropTarget::NewTandaAt`), or at the end without one,
+    /// like dropping a file on "Drop here to start a new tanda". The tanda
+    /// it left stays, even if empty.
     MoveTrackToNewTanda {
         from: TrackPos,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        at: Option<u32>,
+    },
+    /// An empty tanda at place `index` (the "+" above a tanda), with an
+    /// empty cortina slot after it.
+    InsertTanda {
+        index: u32,
     },
     /// Moves a track into a cortina slot, replacing the cortina there. Its
     /// edits are left behind: a cortina shows as tagged.
@@ -410,6 +423,11 @@ impl Session {
                 self.milonga.push_tanda(Tanda::new(refs));
                 (count, 0)
             }
+            DropTarget::NewTandaAt { index } => {
+                self.milonga
+                    .insert_tanda(index as usize, Tanda::new(refs))?;
+                (count, 0)
+            }
             DropTarget::Tanda { index } => {
                 let tanda = self
                     .milonga
@@ -493,7 +511,12 @@ impl Session {
         let milonga = &mut self.milonga;
         match edit {
             Edit::MoveTrack { from, to } => milonga.move_track(from.get(), to.get())?,
-            Edit::MoveTrackToNewTanda { from } => milonga.move_track_to_new_tanda(from.get())?,
+            Edit::MoveTrackToNewTanda { from, at } => {
+                milonga.move_track_to_new_tanda(from.get(), at.map(|at| at as usize))?;
+            }
+            Edit::InsertTanda { index } => {
+                milonga.insert_tanda(index as usize, Tanda::default())?
+            }
             Edit::MoveTrackToCortina { from, slot } => {
                 milonga.move_track_to_cortina(from.get(), slot as usize)?;
             }
@@ -1024,6 +1047,24 @@ mod tests {
     }
 
     #[test]
+    fn a_new_tanda_without_a_place_goes_at_the_end() {
+        // As the "Drop here to start a new tanda" zone sends it.
+        for json in [
+            r#"{"kind": "moveTrackToNewTanda", "from": {"tanda": 0, "index": 1}}"#,
+            r#"{"kind": "moveTrackToNewTanda", "from": {"tanda": 0, "index": 1}, "at": null}"#,
+        ] {
+            let edit: Edit = serde_json::from_str(json).unwrap();
+            assert_eq!(
+                edit,
+                Edit::MoveTrackToNewTanda {
+                    from: pos(0, 1),
+                    at: None
+                }
+            );
+        }
+    }
+
+    #[test]
     fn a_tandas_own_image_must_be_there_when_chosen() {
         let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         session
@@ -1263,7 +1304,10 @@ mod tests {
     fn a_track_moved_to_a_new_tanda_starts_one_at_the_end() {
         let mut session = two_tandas();
         session
-            .apply(Edit::MoveTrackToNewTanda { from: pos(1, 0) })
+            .apply(Edit::MoveTrackToNewTanda {
+                from: pos(1, 0),
+                at: None,
+            })
             .unwrap();
         assert_eq!(titles(&session.view()), [vec!["A", "B"], vec![], vec!["C"]]);
         assert_eq!(
@@ -1272,6 +1316,51 @@ mod tests {
             "a slot before the new tanda"
         );
         assert!(session.view().dirty);
+    }
+
+    #[test]
+    fn a_tanda_can_start_above_another_with_a_track_with_files_or_empty() {
+        let mut session = two_tandas();
+        session
+            .apply(Edit::SetTandaName {
+                index: 1,
+                name: Some("Late".into()),
+            })
+            .unwrap();
+        session
+            .apply(Edit::MoveTrackToNewTanda {
+                from: pos(0, 1),
+                at: Some(1),
+            })
+            .unwrap();
+        assert_eq!(titles(&session.view()), [vec!["A"], vec!["B"], vec!["C"]]);
+        session.apply(Edit::InsertTanda { index: 0 }).unwrap();
+        assert_eq!(
+            titles(&session.view()),
+            [vec![], vec!["A"], vec!["B"], vec!["C"]]
+        );
+        session
+            .add_tracks(vec![track("D", None)], DropTarget::NewTandaAt { index: 3 })
+            .unwrap();
+        let view = session.view();
+        assert_eq!(
+            titles(&view),
+            [vec![], vec!["A"], vec!["B"], vec!["D"], vec!["C"]]
+        );
+        assert_eq!(view.cortinas.len(), 4, "a slot for each new tanda");
+        // Numbered by place, named tandas keep their names.
+        let labels: Vec<&str> = view.tandas.iter().map(|t| t.label.as_str()).collect();
+        assert_eq!(labels, ["Tanda 1", "Tanda 2", "Tanda 3", "Tanda 4", "Late"]);
+        assert!(matches!(
+            session.add_tracks(vec![track("E", None)], DropTarget::NewTandaAt { index: 9 }),
+            Err(SessionError::Edit(EditError::NoSuchTanda(9)))
+        ));
+        // Nowhere to go: nothing changes.
+        session.dirty = false;
+        let before = session.view();
+        assert!(session.apply(Edit::InsertTanda { index: 9 }).is_err());
+        assert_eq!(titles(&session.view()), titles(&before));
+        assert!(!session.view().dirty);
     }
 
     #[test]

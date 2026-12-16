@@ -3,4 +3,4 @@
 /**
  * Where dropped tracks go.
  */
-export type DropTarget = { "kind": "newTanda" } | { "kind": "tanda", index: number, } | { "kind": "cortina", slot: number, };
+export type DropTarget = { "kind": "newTanda" } | { "kind": "newTandaAt", index: number, } | { "kind": "tanda", index: number, } | { "kind": "cortina", slot: number, };

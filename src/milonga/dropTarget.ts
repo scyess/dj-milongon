@@ -3,7 +3,8 @@ import type { Point } from "../ipc/fileDrop";
 
 /**
  * Drop targets are marked in the DOM with `data-drop-target`, encoded as
- * "tanda:2", "cortina:0" or "newTanda". Native drops only tell us a point,
+ * "tanda:2", "cortina:0", "newTanda" or "newTandaAt:1" (the gap above
+ * tanda 1). Native drops only tell us a point,
  * so we look up which marked element is under it.
  */
 export const DROP_TARGET_ATTRIBUTE = "data-drop-target";
@@ -12,6 +13,8 @@ export function encodeTarget(target: DropTarget): string {
   switch (target.kind) {
     case "newTanda":
       return "newTanda";
+    case "newTandaAt":
+      return `newTandaAt:${target.index}`;
     case "tanda":
       return `tanda:${target.index}`;
     case "cortina":
@@ -25,6 +28,7 @@ export function decodeTarget(encoded: string | null | undefined): DropTarget | n
   const n = Number(number);
   if (kind === "newTanda" && number === undefined) return { kind: "newTanda" };
   if (kind === "tanda" && Number.isInteger(n)) return { kind: "tanda", index: n };
+  if (kind === "newTandaAt" && Number.isInteger(n)) return { kind: "newTandaAt", index: n };
   if (kind === "cortina" && Number.isInteger(n)) return { kind: "cortina", slot: n };
   return null;
 }
