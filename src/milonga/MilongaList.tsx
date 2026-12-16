@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -21,6 +21,7 @@ import {
   collision,
   cortinaDrop,
   cortinaInsertion,
+  columnDrop,
   isBelow,
   keyboardCoordinates,
   layoutOf,
@@ -37,7 +38,8 @@ import {
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { useMilongaStore } from "./milongaStore";
 import { usePreferencesStore } from "../settings/preferencesStore";
-import { COLUMNS, moveColumn } from "./columns";
+import { COLUMNS } from "./columns";
+import { useColumnResize, widthVariables } from "./columnWidths";
 import { TandaBlock } from "./TandaBlock";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
@@ -66,6 +68,25 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
   /** The last drop changed something: no drop animation (it would fly back to where the item was). */
   const [moved, setMoved] = useState(false);
+
+  // The columns' widths, for every tanda (milonga.css reads them): set here
+  // directly, not through React, so a divider's drag redraws no tanda.
+  const scroll = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let set: string[] = [];
+    const apply = () => {
+      const element = scroll.current;
+      if (!element) return;
+      const saved = usePreferencesStore.getState().preferences.trackColumnWidths;
+      const variables = widthVariables(saved, useColumnResize.getState());
+      for (const name of set) element.style.removeProperty(name);
+      for (const [name, value] of Object.entries(variables)) element.style.setProperty(name, value);
+      set = Object.keys(variables);
+    };
+    apply();
+    const unsubscribe = [usePreferencesStore.subscribe(apply), useColumnResize.subscribe(apply)];
+    return () => unsubscribe.forEach((stop) => stop());
+  }, []);
 
   const sensors = useSensors(
     // A small distance before dragging starts, so a click still selects.
@@ -128,12 +149,9 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
       // A column moved among one tanda's headers: in every tanda, for the
       // app (a preference, not an edit of the milonga).
       reset();
-      const onto = parseId(overId);
-      if (onto?.kind !== "column") return;
       const preferences = usePreferencesStore.getState();
-      const order = preferences.preferences.trackColumns;
-      const next = moveColumn(order, dragged.column, onto.column);
-      if (next !== order) await preferences.change({ trackColumns: [...next] });
+      const next = columnDrop(preferences.preferences.trackColumns, id, overId);
+      if (next) await preferences.change({ trackColumns: [...next] });
       return;
     }
     let change: Edit | null;
@@ -172,7 +190,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
       onDragEnd={onDragEnd}
       onDragCancel={reset}
     >
-      <div className="milonga-scroll">
+      <div className="milonga-scroll" ref={scroll}>
         <SortableContext items={tandaIds} strategy={verticalListSortingStrategy}>
           {view.tandas.map((tanda, i) => (
             <Fragment key={tandaIds[i]}>

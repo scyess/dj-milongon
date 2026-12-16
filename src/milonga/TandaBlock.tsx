@@ -7,17 +7,14 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { TandaView } from "../ipc/bindings/TandaView";
-import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import type { TrackView } from "../ipc/bindings/TrackView";
-import { COLUMNS } from "./columns";
-import { columnId, parseId, tandaId, tracksId } from "./dnd";
+import { ColumnHeader } from "./ColumnHeader";
+import { draggableDivider, partnerOf } from "./columnWidths";
+import { columnId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { describeTime } from "./format";
-import { formatDuration } from "../shared/duration";
 import { useMilongaStore } from "./milongaStore";
-import { samePos } from "../player/nowPlaying";
-import { PreviewButton } from "../player/PreviewButton";
-import { usePlayerStore } from "../player/playerStore";
+import { TrackRow } from "./TrackRow";
 import { useShallow } from "zustand/react/shallow";
 import { usePreferencesStore } from "../settings/preferencesStore";
 
@@ -108,7 +105,13 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
               strategy={horizontalListSortingStrategy}
             >
               {columns.map((column) => (
-                <ColumnHeader key={column} tanda={index} column={column} />
+                <ColumnHeader
+                  key={column}
+                  tanda={index}
+                  column={column}
+                  partner={partnerOf(columns, column)}
+                  draggable={draggableDivider(columns, column)}
+                />
               ))}
             </SortableContext>
           </tr>
@@ -149,172 +152,5 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
         </SortableContext>
       </table>
     </section>
-  );
-}
-
-/**
- * A column's header: drag it (or pick it up with Space or Enter, move it
- * with the arrow keys) to another place among this tanda's headers, and the
- * column moves in every tanda (MilongaList saves the order for the app).
- */
-function ColumnHeader({ tanda, column }: { tanda: number; column: TrackColumn }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: columnId(tanda, column),
-    // A header stays a header (not dnd-kit's button, which is "pressed" while dragged).
-    attributes: { role: "columnheader", roleDescription: "movable column header" },
-  });
-  const { label, className } = COLUMNS[column];
-  const classes = [className, "column-header", isDragging && "dragging-item"];
-  return (
-    <th
-      ref={setNodeRef}
-      className={classes.filter(Boolean).join(" ")}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
-      title="Drag to move this column, in every tanda"
-      {...attributes}
-      {...listeners}
-    >
-      {column === "preview" ? (
-        <>
-          {/* Not a 🎧 button: the arrows say the column moves. */}
-          <span aria-hidden="true">◅🎧▻</span>
-          <span className="visually-hidden">{label}</span>
-        </>
-      ) : (
-        label
-      )}
-    </th>
-  );
-}
-
-function TrackRow({
-  id,
-  item,
-  columns,
-  position,
-  insertBefore,
-}: {
-  id: string;
-  item: TrackView;
-  /** The columns, in the DJ's order (after the track number). */
-  columns: TrackColumn[];
-  position: number;
-  /** A cortina being dragged would land just above this track. */
-  insertBefore: boolean;
-}) {
-  const selection = useMilongaStore((s) => s.selection);
-  const select = useMilongaStore((s) => s.select);
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id,
-    // A table row stays a row (not dnd-kit's button).
-    attributes: { role: "row" },
-  });
-  const at = parseId(id);
-  const { track, missing, overrides } = item;
-  const playingAt = usePlayerStore((s) => s.playback?.current?.at);
-  const doubleClickToPlay = usePreferencesStore((s) => s.preferences.doubleClickToPlay);
-  const playing =
-    at?.kind === "track" && samePos(playingAt, { kind: "track", tanda: at.tanda, index: at.index });
-
-  const selected =
-    at?.kind === "track" &&
-    selection?.kind === "track" &&
-    selection.at.tanda === at.tanda &&
-    selection.at.index === at.index;
-  const edited = Object.values(overrides).some((v) => v !== null && v !== undefined);
-  let tooltip = track.path;
-  if (missing) tooltip = `File not found: ${track.path}`;
-  else if (track.tagError) tooltip = `Could not read tags: ${track.tagError}`;
-  const classes = [
-    missing && "track-missing",
-    !missing && track.tagError && "track-unreadable",
-    selected && "selected",
-    playing && "playing",
-    isDragging && "dragging-item",
-    insertBefore && "insert-before",
-  ];
-
-  const cell = (column: TrackColumn) => {
-    switch (column) {
-      case "title":
-        return (
-          <>
-            {track.title}
-            {edited && (
-              <span className="edited-marker" title="Edited in this milonga">
-                ✎
-              </span>
-            )}
-            {missing && <span className="badge-missing">missing</span>}
-          </>
-        );
-      case "orchestra":
-        return track.orchestra;
-      case "singer":
-        return track.singer;
-      case "year":
-        return track.year;
-      case "genre":
-        return track.genre;
-      case "time":
-        return formatDuration(track.durationMs);
-      case "preview":
-        return (
-          <PreviewButton
-            className="preview-button"
-            path={track.path}
-            name={track.title}
-            disabled={missing}
-          />
-        );
-      default: {
-        // A column added to TrackColumn and not drawn here: a type error.
-        const unknown: never = column;
-        return unknown;
-      }
-    }
-  };
-
-  return (
-    <tr
-      ref={setNodeRef}
-      style={{
-        transform: CSS.Translate.toString(transform),
-        transition: transition,
-      }}
-      className={classes.filter(Boolean).join(" ") || undefined}
-      title={tooltip}
-      aria-selected={selected}
-      aria-current={playing || undefined}
-      onClick={() =>
-        at?.kind === "track" && select({ kind: "track", at: { tanda: at.tanda, index: at.index } })
-      }
-      // A setting (on by default): selects the track and plays the milonga
-      // from it, exactly as its "Play from here" button does, even while
-      // another track plays. Not for a missing file (that button is off
-      // too), nor for a double-click on the row's 🎧 button.
-      // The second press of a double-click would select the word under the
-      // pointer: not what the DJ meant when it plays the track. (Dragging
-      // across text still selects it.)
-      onMouseDown={(event) => {
-        if (doubleClickToPlay && event.detail > 1) event.preventDefault();
-      }}
-      onDoubleClick={(event) => {
-        if (!doubleClickToPlay || missing || at?.kind !== "track") return;
-        if (event.target instanceof Element && event.target.closest("button")) return;
-        const pos = { tanda: at.tanda, index: at.index };
-        select({ kind: "track", at: pos });
-        void usePlayerStore.getState().playFrom({ kind: "track", ...pos });
-      }}
-      {...attributes}
-      {...listeners}
-    >
-      <td className="col-index">{playing ? <span title="Playing">▶</span> : position}</td>
-      {columns.map((column) => (
-        <td key={column} className={COLUMNS[column].className}>
-          {cell(column)}
-        </td>
-      ))}
-    </tr>
   );
 }

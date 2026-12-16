@@ -1,15 +1,9 @@
-import { useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { type KeyboardEvent, type RefObject } from "react";
 import { usePreferencesStore } from "../settings/preferencesStore";
-import { DRAG_THRESHOLD, useSize } from "../shared/useSize";
-import {
-  BIG_STEP,
-  clampSide,
-  SIDE_DEFAULT,
-  SIDE_MIN,
-  sideFromPointer,
-  sideMax,
-  STEP,
-} from "./sideWidth";
+import { arrowStep } from "../shared/resize";
+import { useDragResize } from "../shared/useDragResize";
+import { useSize } from "../shared/useSize";
+import { clampSide, SIDE_DEFAULT, SIDE_MIN, sideFromPointer, sideMax } from "./sideWidth";
 
 type Props = {
   /** The grid holding the milonga, this border and the side panel. */
@@ -30,62 +24,33 @@ type Props = {
  */
 export function SideDivider({ body, width, onDrag, controls }: Props) {
   const change = usePreferencesStore((s) => s.change);
-  /** The width being dragged to, from the press until it's let go. */
-  const dragged = useRef<number | null>(null);
-  /** The pointer moved since the press: only then is the width saved. */
-  const moved = useRef(false);
   const bodyWidth = useSize(body).width;
-  /** Where the press was: a wobble smaller than DRAG_THRESHOLD isn't a drag. */
-  const pressedAt = useRef(0);
 
   const limit = (next: number, within: number) => clampSide(next, within || Infinity);
   const shown = limit(width, bodyWidth);
   const save = (next: number) => void change({ sidePanelWidth: next });
-  /** The body's width now (handlers read it live: the window may have changed). */
-  const liveWidth = () => body.current?.getBoundingClientRect().width ?? 0;
+  /** The body's size now (handlers read it live: the window may have changed). */
+  const bodyRect = () => body.current?.getBoundingClientRect();
 
-  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    // The main button only; Control-click is macOS's right-click (its menu
-    // would swallow the release).
-    if (event.button !== 0 || event.ctrlKey) return;
-    event.preventDefault(); // no text selection while dragging
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragged.current = limit(width, liveWidth());
-    moved.current = false;
-    pressedAt.current = event.clientX;
-  };
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const rect = body.current?.getBoundingClientRect();
-    if (dragged.current === null || !rect) return;
-    // No button held any more (a release the page never saw): it's over.
-    if (event.buttons === 0) return end(true);
-    if (!moved.current && Math.abs(event.clientX - pressedAt.current) < DRAG_THRESHOLD) return;
-    dragged.current = limit(sideFromPointer(rect.right, event.clientX), rect.width);
-    moved.current = true;
-    onDrag(dragged.current);
-  };
-  /** The drag ends, however the pointer let go: saved if it moved (`keep`). */
-  const end = (keep: boolean) => {
-    const next = dragged.current;
-    if (next === null) return;
-    dragged.current = null;
-    // Saved (and shown at once by the store) before the dragged width goes.
-    // Compared with the saved width: `width` is the dragged one by now.
-    const saved = usePreferencesStore.getState().preferences.sidePanelWidth;
-    if (keep && moved.current && next !== saved) save(next);
-    onDrag(null);
-  };
+  const drag = useDragResize({
+    axis: "x",
+    // Where the body is, and where the pointer was pressed.
+    begin: (event) => {
+      const rect = bodyRect();
+      return rect ? { right: rect.right, width: rect.width, x: event.clientX } : null;
+    },
+    move: (from, by) => limit(sideFromPointer(from.right, from.x + by), from.width),
+    onLive: onDrag,
+    onCommit: save,
+  });
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? BIG_STEP : STEP;
     // Left moves the border left: the panel, on the right, grows.
-    const by = { ArrowLeft: step, ArrowRight: -step }[event.key];
+    const by = arrowStep(event, "ArrowRight", "ArrowLeft");
     if (by === undefined) return;
     event.preventDefault();
-    const within = liveWidth();
-    const from = limit(width, within);
-    const next = limit(from + by, within);
-    if (next !== from) save(next);
+    const within = bodyRect()?.width ?? 0;
+    save(limit(limit(width, within) + by, within));
   };
 
   return (
@@ -100,13 +65,7 @@ export function SideDivider({ body, width, onDrag, controls }: Props) {
       aria-valuemax={bodyWidth ? sideMax(bodyWidth) : Math.max(shown, SIDE_MIN)}
       tabIndex={0}
       title="Drag to resize the side panel (double-click: back to its usual width)"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={() => end(true)}
-      // A cancelled drag (the system took the pointer) changes nothing; a
-      // lost capture (a menu, the window losing focus) keeps what was dragged.
-      onPointerCancel={() => end(false)}
-      onLostPointerCapture={() => end(true)}
+      {...drag}
       onDoubleClick={() => save(SIDE_DEFAULT)}
       onKeyDown={onKeyDown}
     />

@@ -9,7 +9,8 @@ import {
 import type { Edit } from "../ipc/bindings/Edit";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TrackColumn } from "../ipc/bindings/TrackColumn";
-import { COLUMNS } from "./columns";
+import { moveItem } from "../shared/arrays";
+import { COLUMNS, moveColumn } from "./columns";
 
 /**
  * Drag and drop inside the milonga, as pure functions over string ids.
@@ -100,6 +101,11 @@ export function layoutOf(view: MilongaView): Layout {
   return view.tandas.map((tanda, t) => tanda.tracks.map((_, i) => trackId(t, i)));
 }
 
+/** `layout` without the track `id` (it went elsewhere: a slot, a new tanda). */
+function without(layout: Layout, id: string): Layout {
+  return layout.map((ids) => ids.filter((other) => other !== id));
+}
+
 /** Which tanda (in the layout) currently holds `id`, if any. */
 function containerOf(layout: Layout, id: string): number | null {
   const parsed = parseId(id);
@@ -118,7 +124,7 @@ export function moveAcross(layout: Layout, activeId: string, overId: string): La
   const to = containerOf(layout, overId);
   if (from === null || to === null || from === to) return layout;
 
-  const next = layout.map((ids) => ids.filter((id) => id !== activeId));
+  const next = without(layout, activeId);
   const overIndex = next[to].indexOf(overId);
   next[to].splice(overIndex === -1 ? next[to].length : overIndex, 0, activeId);
   return next;
@@ -134,9 +140,7 @@ export function finishMove(layout: Layout, activeId: string, overId: string | nu
   const to = parseId(overId)?.kind === "tracks" ? ids.length - 1 : ids.indexOf(overId);
   if (from === to || to === -1) return layout;
   const next = [...layout];
-  const moved = [...ids];
-  moved.splice(to, 0, ...moved.splice(from, 1));
-  next[t] = moved;
+  next[t] = [...moveItem(ids, from, to)];
   return next;
 }
 
@@ -171,7 +175,7 @@ export function trackDrop(
   if (over?.kind === "slot") {
     // It shows in the slot with Rust's view; until then it's just gone.
     return {
-      layout: layout.map((ids) => ids.filter((id) => id !== activeId)),
+      layout: without(layout, activeId),
       edit: {
         kind: "moveTrackToCortina",
         from: { tanda: original.tanda, index: original.index },
@@ -182,7 +186,7 @@ export function trackDrop(
   if (over?.kind === "newTanda") {
     // The new tanda appears with Rust's view; until then the track is just gone.
     return {
-      layout: layout.map((ids) => ids.filter((id) => id !== activeId)),
+      layout: without(layout, activeId),
       edit: {
         kind: "moveTrackToNewTanda",
         from: { tanda: original.tanda, index: original.index },
@@ -191,6 +195,22 @@ export function trackDrop(
   }
   const final = finishMove(layout, activeId, overId);
   return { layout: final, edit: trackMoveEdit(final, activeId) };
+}
+
+/**
+ * The column order after a header (`activeId`) is dropped on another of
+ * its tanda's headers (`overId`), or null if nothing moved.
+ */
+export function columnDrop(
+  order: readonly TrackColumn[],
+  activeId: string,
+  overId: string | null,
+): readonly TrackColumn[] | null {
+  const from = parseId(activeId);
+  const onto = parseId(overId);
+  if (from?.kind !== "column" || onto?.kind !== "column") return null;
+  const next = moveColumn(order, from.column, onto.column);
+  return next === order ? null : next;
 }
 
 /** The edit for a tanda dropped over another tanda, or null. */

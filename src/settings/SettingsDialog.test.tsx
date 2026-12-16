@@ -51,16 +51,7 @@ describe("the Settings window", () => {
     expect(checkbox()).not.toBeChecked();
     expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
       {
-        preferences: {
-          doubleClickToPlay: false,
-          defaultFadeMs: 3000,
-          cortinaFolder: null,
-          appearance: "system",
-          sidePanelWidth: 300,
-          cortinaListHeight: null,
-          cortinaSort: null,
-          trackColumns: DEFAULT_PREFERENCES.trackColumns,
-        },
+        preferences: { ...DEFAULT_PREFERENCES, doubleClickToPlay: false },
       },
     ]);
     expect(usePreferencesStore.getState().preferences.doubleClickToPlay).toBe(false);
@@ -118,14 +109,9 @@ describe("the Settings window", () => {
   it("shows the preference as Rust last kept it", async () => {
     await setup({
       ...settingsHandlers({
+        ...DEFAULT_PREFERENCES,
         doubleClickToPlay: false,
         defaultFadeMs: 4500,
-        cortinaFolder: null,
-        appearance: "system",
-        sidePanelWidth: 300,
-        cortinaListHeight: null,
-        cortinaSort: null,
-        trackColumns: DEFAULT_PREFERENCES.trackColumns,
       }),
     });
     await openFromMenu();
@@ -142,16 +128,7 @@ describe("the Settings window", () => {
     await user.type(fade(), "4.5{Enter}");
     expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
       {
-        preferences: {
-          doubleClickToPlay: true,
-          defaultFadeMs: 4500,
-          cortinaFolder: null,
-          appearance: "system",
-          sidePanelWidth: 300,
-          cortinaListHeight: null,
-          cortinaSort: null,
-          trackColumns: DEFAULT_PREFERENCES.trackColumns,
-        },
+        preferences: { ...DEFAULT_PREFERENCES, defaultFadeMs: 4500 },
       },
     ]);
     await waitFor(() => expect(fade()).toHaveValue(4.5));
@@ -162,16 +139,7 @@ describe("the Settings window", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const saved = calls.filter((c) => c.cmd === "preferences_set");
     expect(saved[saved.length - 1].args).toEqual({
-      preferences: {
-        doubleClickToPlay: true,
-        defaultFadeMs: 6000,
-        cortinaFolder: null,
-        appearance: "system",
-        sidePanelWidth: 300,
-        cortinaListHeight: null,
-        cortinaSort: null,
-        trackColumns: DEFAULT_PREFERENCES.trackColumns,
-      },
+      preferences: { ...DEFAULT_PREFERENCES, defaultFadeMs: 6000 },
     });
     await openFromMenu();
 

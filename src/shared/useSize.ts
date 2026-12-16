@@ -1,8 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
 
-/** How far the pointer must move before a press counts as a drag, in CSS pixels. */
-export const DRAG_THRESHOLD = 3;
-
 /**
  * An element's size, followed as it changes (0 × 0 until it's known, or
  * where there's no ResizeObserver, as in the tests).

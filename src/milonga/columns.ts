@@ -1,10 +1,12 @@
 import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import { DEFAULT_PREFERENCES } from "../settings/preferencesStore";
+import { moveItem } from "../shared/arrays";
 
 /**
  * A tanda's track columns, after the track number (which stays first). The
  * DJ drags their headers into another order, the same in every tanda (an
- * app preference, `Preferences.trackColumns`, which Rust keeps whole).
+ * app preference, `Preferences.trackColumns`, which Rust keeps whole). Their
+ * widths: `columnWidths.ts`.
  */
 
 /** Each column's header and its cells' class (widths: milonga.css). */
@@ -27,10 +29,5 @@ export function moveColumn(
   column: TrackColumn,
   onto: TrackColumn,
 ): readonly TrackColumn[] {
-  const from = order.indexOf(column);
-  const to = order.indexOf(onto);
-  if (from === -1 || to === -1 || from === to) return order;
-  const next = [...order];
-  next.splice(to, 0, ...next.splice(from, 1));
-  return next;
+  return moveItem(order, order.indexOf(column), order.indexOf(onto));
 }

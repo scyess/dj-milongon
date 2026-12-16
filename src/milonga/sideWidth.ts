@@ -4,6 +4,7 @@
  */
 
 import { DEFAULT_PREFERENCES } from "../settings/preferencesStore";
+import { clampRound } from "../shared/resize";
 
 /** The width it starts with (Rust's default), and goes back to on a double-click of the border. */
 export const SIDE_DEFAULT = DEFAULT_PREFERENCES.sidePanelWidth;
@@ -13,9 +14,6 @@ export const SIDE_MIN = 260;
 export const SIDE_MAX_SHARE = 0.6;
 /** The border's width: wide enough to grab, and apart from what's beside it. */
 export const DIVIDER = 10;
-/** How far an arrow key moves the border (with Shift, `BIG_STEP`). */
-export const STEP = 10;
-export const BIG_STEP = 50;
 
 /** The widest it can be in a body `body` pixels wide (never below the narrowest). */
 export function sideMax(body: number): number {
@@ -24,7 +22,7 @@ export function sideMax(body: number): number {
 
 /** `width` kept within the limits for a body `body` pixels wide. */
 export function clampSide(width: number, body: number): number {
-  return Math.round(Math.min(Math.max(width, SIDE_MIN), sideMax(body)));
+  return clampRound(width, SIDE_MIN, sideMax(body));
 }
 
 /** The width for the border dragged to `pointerX`, in a body whose right edge is `right`. */

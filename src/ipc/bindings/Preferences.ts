@@ -57,4 +57,11 @@ cortinaSort?: CortinaSort | null,
  * 2026-12-15: an app preference for now). Always each column once
  * (`tidy`).
  */
-trackColumns: Array<TrackColumn>, };
+trackColumns: Array<TrackColumn>, 
+/**
+ * The widths the DJ gave the track columns, in CSS pixels, the same in
+ * every tanda; a column without one has its usual width. Not the
+ * title's: it takes the room left (`tidy` drops it, and keeps the rest
+ * between 30 and 800).
+ */
+trackColumnWidths: { [key in TrackColumn]?: number }, };

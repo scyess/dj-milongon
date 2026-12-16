@@ -13,6 +13,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   cortinaListHeight: null,
   cortinaSort: null,
   trackColumns: ["title", "orchestra", "singer", "year", "genre", "time", "preview"],
+  trackColumnWidths: {},
 };
 
 /**
@@ -26,7 +27,8 @@ export type PreferencesState = {
   /**
    * Changes some preferences: shown at once, then sent to Rust. Changes go
    * one at a time, in order (a quick double-click on the checkbox sends two),
-   * so Rust keeps the last one, and only the last answer is shown.
+   * so Rust keeps the last one, and only the last answer is shown. A change
+   * to what they are already sends nothing.
    */
   change: (change: Partial<Preferences>) => Promise<void>;
   /** Asks for the cortina folder (Rust's dialog) and shows what Rust kept. */
@@ -56,6 +58,13 @@ export const usePreferencesStore = create<PreferencesState>()((set, get) => {
     },
 
     change: (change) => {
+      // Nothing new (a drag back to where it was, a reset of what's usual):
+      // nothing to save.
+      const current = get().preferences;
+      const same = (Object.keys(change) as (keyof Preferences)[]).every(
+        (key) => JSON.stringify(change[key] ?? null) === JSON.stringify(current[key] ?? null),
+      );
+      if (same) return queue;
       const mine = ++latest;
       const wanted = { ...get().preferences, ...change };
       set({ preferences: wanted, error: null });

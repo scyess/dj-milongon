@@ -77,7 +77,8 @@ src-tauri/src/
                         the app looks for it: commands/ runs a thread per lost device),
                         device.rs (the real devices: the only code that touches sound hardware; turns the device's errors into deck
                         events, `DeviceLost` and `OutputTrouble`), testing.rs (fakes for the tests)
-  settings.rs           app settings file (audio devices and volumes, display monitor, the DJ's preferences, tag mapping)
+  settings/             app settings file (mod.rs: the file and its store, audio devices and volumes, display monitor, tag
+                        mapping; preferences.rs: the DJ's preferences, from the Settings window and from dragging, each kept within limits)
   display.rs            PURE: what the display window shows (DisplayFeed follows playback and the look), monitor names and choice
   monitor_names.rs      the monitors' names as the system shows them (AppKit on macOS, the display configuration on Windows; out of the
                         coverage minimum, like device.rs): the only code that asks; matching them to Tauri's monitors is in display.rs
@@ -88,7 +89,8 @@ src-tauri/src/
                         crashes; `follow` runs the deck-event loops, recording what they can't handle
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
-  shared/               helpers used by several features (useSize.ts: an element's size, and the drag threshold for the resize strips; modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app)
+  shared/               helpers used by several features (useDragResize.ts and resize.ts: what every resize handle shares, the
+                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
   milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; SideDivider.tsx and sideWidth.ts: the border that resizes it; panel/: one file per tab's view
