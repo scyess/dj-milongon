@@ -4,7 +4,15 @@ import type { TrackField } from "../../ipc/bindings/TrackField";
 import { MAC } from "../../shared/platform";
 import { useMilongaStore } from "../milongaStore";
 import { describeRows, type Row } from "../selection";
-import { anyEdited, bulkChanges, bulkReset, selectedTracks, shared, writePlan } from "./bulk";
+import {
+  anyEdited,
+  bulkChanges,
+  bulkReset,
+  canClearAll,
+  selectedTracks,
+  shared,
+  writePlan,
+} from "./bulk";
 import { OverrideField } from "./fields";
 
 /**
@@ -27,6 +35,11 @@ export function RowsPanel({ view, rows }: { view: MilongaView; rows: Row[] }) {
   const field = (name: TrackField, label: string) => {
     const value = shared(tracks, name);
     const original = shared(tracks, name, "tags");
+    // What's typed (or "" for ✕), for every track.
+    const commit = (typed: string) => {
+      const changes = bulkChanges(tracks, name, typed);
+      if (changes !== "invalid") setField(name, changes);
+    };
     return (
       <OverrideField
         key={`${key}:${name}:${value}`}
@@ -44,11 +57,9 @@ export function RowsPanel({ view, rows }: { view: MilongaView; rows: Row[] }) {
                 bulkChanges(tracks, "year", typed) === "invalid" ? "Enter a four-digit year." : null
             : undefined
         }
-        onCommit={(typed) => {
-          const changes = bulkChanges(tracks, name, typed);
-          if (changes !== "invalid") setField(name, changes);
-        }}
+        onCommit={commit}
         onReset={() => setField(name, bulkReset(tracks))}
+        onClearAll={canClearAll(tracks, name) ? () => commit("") : undefined}
       />
     );
   };

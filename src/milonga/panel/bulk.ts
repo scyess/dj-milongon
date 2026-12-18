@@ -44,6 +44,15 @@ export function shared(
   return values.size === 1 ? [...values][0] : null;
 }
 
+/**
+ * Whether `field` gets "Clear for all" (✕): when it shows "Mixed" (it can't
+ * be emptied by typing then), except Title (a track always has one: an
+ * empty title is the file's). The owner's choice, 2026-12-17.
+ */
+export function canClearAll(tracks: TrackView[], field: TrackField): boolean {
+  return field !== "title" && shared(tracks, field) === null;
+}
+
 /** Whether any of them has an edit in `field`. */
 export function anyEdited(tracks: TrackView[], field: TrackField): boolean {
   return tracks.some(

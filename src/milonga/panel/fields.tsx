@@ -145,6 +145,12 @@ type OverrideFieldProps = Omit<TextFieldProps, "className" | "after" | "below"> 
   onReset: () => void;
   /** ↺'s name for screen readers; "Reset <label>" by default. */
   resetLabel?: string;
+  /**
+   * A field showing "Mixed" (several tracks): clears it for them all, as an
+   * emptied field does for one (an empty field that stays empty commits
+   * nothing). The owner's choice, 2026-12-17.
+   */
+  onClearAll?: () => void;
 };
 
 /**
@@ -158,6 +164,7 @@ export function OverrideField({
   origin,
   onReset,
   resetLabel,
+  onClearAll,
   label,
   placeholder,
   ...field
@@ -169,17 +176,30 @@ export function OverrideField({
       placeholder={placeholder ?? (overridden ? "(hidden)" : "(none)")}
       className={overridden ? "overridden" : undefined}
       after={
-        overridden && (
-          <button
-            type="button"
-            className="reset"
-            onClick={onReset}
-            aria-label={resetLabel ?? `Reset ${label}`}
-            title="Use the original value"
-          >
-            ↺
-          </button>
-        )
+        <>
+          {onClearAll && (
+            <button
+              type="button"
+              className="reset"
+              onClick={onClearAll}
+              aria-label={`Clear ${label} for all selected tracks`}
+              title="Leave blank for all selected tracks"
+            >
+              ✕
+            </button>
+          )}
+          {overridden && (
+            <button
+              type="button"
+              className="reset"
+              onClick={onReset}
+              aria-label={resetLabel ?? `Reset ${label}`}
+              title="Use the original value"
+            >
+              ↺
+            </button>
+          )}
+        </>
       }
       below={
         overridden && (

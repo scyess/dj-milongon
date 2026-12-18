@@ -2,7 +2,7 @@
 //! menu bar on the main window): File (New, Open, Open Recent, Save, Save
 //! As), Edit (Undo, Redo), Settings… and About.
 
-use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 use std::sync::PoisonError;
 
@@ -371,6 +371,10 @@ fn product_name<R: Runtime>(app: &AppHandle<R>) -> &str {
 
 #[cfg(target_os = "macos")]
 fn attach_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    // Here only: Windows and Linux build their menus whole (an import
+    // unused there fails their Clippy check).
+    use tauri::menu::MenuItemKind;
+
     let name = product_name(app).to_owned();
     let about = MenuItem::with_id(
         app,

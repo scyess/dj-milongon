@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeTanda, makeTrackView, makeView } from "../../test/milonga";
 import type { Row } from "../selection";
-import { anyEdited, bulkChanges, bulkReset, shared, writePlan } from "./bulk";
+import { anyEdited, bulkChanges, bulkReset, canClearAll, shared, writePlan } from "./bulk";
 
 // Two Pugliese tracks: one with Morán, one with Chanel (its genre edited).
 const recuerdo = makeTrackView({ title: "Recuerdo", year: 1944 });
@@ -40,6 +40,19 @@ describe("editing several tracks", () => {
     expect(bulkChanges(tracks, "title", "")).toEqual([
       { id: recuerdo.id, overrides: { title: null } },
       { id: yumba.id, overrides: { title: null } },
+    ]);
+  });
+
+  it("offers Clear for all on a Mixed field, never the title", () => {
+    expect(canClearAll(tracks, "singer")).toBe(true);
+    expect(canClearAll(tracks, "orchestra"), "shared: emptied by typing").toBe(false);
+    expect(shared(tracks, "title")).toBeNull();
+    expect(canClearAll(tracks, "title")).toBe(false);
+    // Cleared: hidden where a file has a value; no edit where it has none.
+    const noSinger = makeTrackView({ title: "Instrumental", singer: null });
+    expect(bulkChanges([recuerdo, noSinger], "singer", "")).toEqual([
+      { id: recuerdo.id, overrides: { singer: "" } },
+      { id: noSinger.id, overrides: { singer: null } },
     ]);
   });
 

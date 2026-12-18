@@ -416,10 +416,30 @@ describe("Write changes back to original file", () => {
         { id: shown.tandas[0].tracks[1].id, overrides: { genre: "Vals" } },
       ],
     });
-    // ↺ (La yumba's singer is edited) is for all of them.
-    await user.click(details.getByRole("button", { name: "Reset Singer for all selected tracks" }));
+    // A Mixed field can be cleared for all; not the title (Mixed here too).
+    expect(
+      details.queryByRole("button", { name: "Clear Title for all selected tracks" }),
+    ).toBeNull();
+    expect(
+      details.queryByRole("button", { name: "Clear Orchestra for all selected tracks" }),
+      "shared: emptied by typing",
+    ).toBeNull();
+    await user.click(details.getByRole("button", { name: "Clear Singer for all selected tracks" }));
     await waitFor(() => expect(edits(calls)).toHaveLength(2));
     expect(edits(calls)[1]).toEqual({
+      kind: "setTracksField",
+      field: "singer",
+      changes: [
+        { id: shown.tandas[0].tracks[0].id, overrides: { singer: "" } },
+        { id: shown.tandas[0].tracks[1].id, overrides: { singer: "" } },
+      ],
+    });
+    calls.splice(0, calls.length);
+
+    // ↺ (La yumba's singer is edited) is for all of them.
+    await user.click(details.getByRole("button", { name: "Reset Singer for all selected tracks" }));
+    await waitFor(() => expect(edits(calls)).toHaveLength(1));
+    expect(edits(calls)[0]).toEqual({
       kind: "setTracksField",
       field: "singer",
       changes: [
