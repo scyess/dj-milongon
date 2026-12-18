@@ -844,6 +844,12 @@
   color: var(--accent);
 }
 
+/* Selected too: its ▶ in the selection's text color (after the rule above,
+   which has the same specificity), not accent on accent. */
+.track-list tbody tr.selected .col-index {
+  color: inherit;
+}
+
 .milonga-settings {
   margin-top: 16px;
 }
@@ -852,9 +858,40 @@
   cursor: default;
 }
 
+/* Selected: as a selected track looks (the owner's wish, 2026-12-18), its
+   usually muted parts too. */
 .cortina-slot.selected {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--pane-bg);
+}
+
+.cortina-slot.selected
+  :is(
+    .cortina-label,
+    .cortina-title,
+    .cortina-duration,
+    .cortina-placeholder,
+    .cortina-clear:not(:hover, :focus-visible)
+  ) {
+  color: inherit;
+}
+
+/* On the accent: the ✕ as a white mark on red when it's about to remove,
+   the drop's outline and 🎧's focus ring in white. (After the rules above:
+   the same specificity as some of them.) */
+.cortina-slot.selected .cortina-clear:is(:hover, :focus-visible) {
+  color: var(--pane-bg);
+  background: var(--error);
+  outline-color: var(--pane-bg);
+}
+
+.cortina-slot.selected.drop-hover {
+  outline-color: var(--pane-bg);
+}
+
+.cortina-slot.selected .preview-button:focus-visible {
+  outline: 2px solid var(--pane-bg);
 }
 
 .panel-readonly {
