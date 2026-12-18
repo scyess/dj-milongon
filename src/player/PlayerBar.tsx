@@ -203,7 +203,9 @@ function PreviewRow({
 /**
  * A position slider with the time on either side. It follows the playing
  * position; while the DJ drags it, it shows the drag instead, and seeks once,
- * on release.
+ * on release. The time on the right is the track's length, or, clicked, the
+ * time left, counting down (the owner's wish, 2026-12-18); clicked again,
+ * the length.
  */
 function SeekSlider({
   label,
@@ -219,12 +221,16 @@ function SeekSlider({
   onSeek: (ms: number) => void;
 }) {
   const [scrub, setScrub] = useState<number | null>(null);
+  const [timeLeft, setTimeLeft] = useState(false);
   const shown = scrub ?? positionMs;
   const max = durationMs ?? 0;
   const commit = () => {
     if (scrub !== null) onSeek(scrub);
     setScrub(null);
   };
+  // In whole seconds, as shown: the time played and the time left add up
+  // to the length shown.
+  const left = Math.max(0, Math.round((durationMs ?? 0) / 1000) - Math.round(shown / 1000)) * 1000;
   // The played part is filled in: the CSS reads this percentage.
   const played = max > 0 ? Math.min(100, (shown / max) * 100) : 0;
 
@@ -244,7 +250,22 @@ function SeekSlider({
         onPointerUp={commit}
         onKeyUp={commit}
       />
-      <span className="seek-time">{disabled ? "" : formatDuration(durationMs)}</span>
+      {disabled || durationMs === null ? (
+        <span className="seek-time">{disabled ? "" : formatDuration(durationMs)}</span>
+      ) : (
+        <button
+          type="button"
+          className="seek-time seek-time-toggle"
+          // Says what it shows (its text changes): "Length 3:00", "Time left 1:59".
+          aria-label={
+            timeLeft ? `Time left ${formatDuration(left)}` : `Length ${formatDuration(durationMs)}`
+          }
+          title={timeLeft ? "Time left: click for the length" : "Length: click for the time left"}
+          onClick={() => setTimeLeft((on) => !on)}
+        >
+          {timeLeft ? `−${formatDuration(left)}` : formatDuration(durationMs)}
+        </button>
+      )}
     </div>
   );
 }

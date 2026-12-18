@@ -198,6 +198,26 @@ describe("the player bar", () => {
     expect(now).toHaveTextContent("Silence before the next track");
   });
 
+  it("shows the track's length, or, clicked, the time left, counting down", async () => {
+    const user = userEvent.setup();
+    await setup();
+    const at = { kind: "track", tanda: 0, index: 1 } as const;
+    await rustSends(playing({ current: nowPlaying(at, 61_000) }));
+    const time = bar().getByRole("button", { name: "Length 3:00" });
+    await user.click(time);
+    expect(time).toHaveTextContent("−1:59");
+    expect(time).toHaveAccessibleName("Time left 1:59");
+    await rustSends(playing({ current: nowPlaying(at, 62_000) }));
+    expect(time).toHaveTextContent("−1:58");
+    // Following a drag of the slider.
+    fireEvent.change(bar().getByRole("slider", { name: "Position" }), {
+      target: { value: "120000" },
+    });
+    expect(time).toHaveTextContent("−1:00");
+    await user.click(time);
+    expect(time).toHaveTextContent("3:00");
+  });
+
   it("warns across the window when the app stopped following playback, saying what to do", async () => {
     await setup();
     await rustSends(playing({ current: nowPlaying({ kind: "track", tanda: 0, index: 0 }) }));

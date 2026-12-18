@@ -151,6 +151,23 @@
   text-align: center;
 }
 
+/* The length, or the time left: a button that looks like the time (its
+   grey, its fixed-width digits), with room for the "−". */
+.seek-time-toggle {
+  min-width: 3.8em;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.seek-time-toggle:hover {
+  color: var(--text);
+}
+
 /* A slider drawn by hand: the played part fills with the accent colour,
    up to the percentage the component sets in --played. */
 .seek input[type="range"] {
