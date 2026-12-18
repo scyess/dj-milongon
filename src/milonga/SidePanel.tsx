@@ -71,8 +71,8 @@ export const SidePanel = memo(function SidePanel({
     content = <TrackPanel view={view} at={selection.at} />;
   } else if (view && current === "item" && selection?.kind === "cortina") {
     content = <CortinaPanel view={view} slot={selection.slot} />;
-  } else if (current === "item" && selection?.kind === "rows") {
-    content = <RowsPanel rows={selection.rows} />;
+  } else if (view && current === "item" && selection?.kind === "rows") {
+    content = <RowsPanel view={view} rows={selection.rows} />;
   }
 
   return (

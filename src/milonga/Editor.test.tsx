@@ -388,6 +388,80 @@ describe("Write changes back to original file", () => {
     expect(String(question?.args.message)).toContain("1 change");
   });
 
+  it("edits several tracks together, and writes them all after asking once", async () => {
+    const shown = milonga({ singer: "Roberto Chanel" });
+    const { user, calls } = await setup(shown, {
+      "plugin:dialog|message": () => "Write",
+      milonga_write_tags: () => shown,
+    });
+    await user.click(screen.getByText("Recuerdo"));
+    await user.keyboard("{Control>}");
+    await user.click(screen.getByText("La yumba"));
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    await user.keyboard("{/Control}");
+    const details = within(panel());
+    expect(details.getByText(/the cortina isn't changed/)).toBeInTheDocument();
+    // Shared: shown; different: empty, "Mixed".
+    expect(details.getByLabelText("Orchestra")).toHaveValue("Osvaldo Pugliese");
+    expect(details.getByLabelText("Singer")).toHaveValue("");
+    expect(details.getByLabelText("Singer")).toHaveAttribute("placeholder", "Mixed");
+
+    await user.type(details.getByLabelText("Genre"), "{Control>}a{/Control}Vals{Enter}");
+    await waitFor(() => expect(edits(calls)).toHaveLength(1));
+    expect(edits(calls)[0]).toEqual({
+      kind: "setTracksField",
+      field: "genre",
+      changes: [
+        { id: shown.tandas[0].tracks[0].id, overrides: { genre: "Vals" } },
+        { id: shown.tandas[0].tracks[1].id, overrides: { genre: "Vals" } },
+      ],
+    });
+    // ↺ (La yumba's singer is edited) is for all of them.
+    await user.click(details.getByRole("button", { name: "Reset Singer for all selected tracks" }));
+    await waitFor(() => expect(edits(calls)).toHaveLength(2));
+    expect(edits(calls)[1]).toEqual({
+      kind: "setTracksField",
+      field: "singer",
+      changes: [
+        { id: shown.tandas[0].tracks[0].id, overrides: {} },
+        { id: shown.tandas[0].tracks[1].id, overrides: {} },
+      ],
+    });
+
+    // Only La yumba has edits (in this view): written alone, as one track is.
+    await user.click(
+      details.getByRole("button", { name: "Write changes back to 1 original file" }),
+    );
+    await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_write_tags")).toBe(true));
+  });
+
+  it("asks once, naming how many files, before writing several", async () => {
+    const view = milonga({ singer: "Roberto Chanel" });
+    view.tandas[0].tracks[0] = makeTrackView({ title: "Recuerdo" }, false, { genre: "Vals" });
+    const { user, calls } = await setup(view, {
+      "plugin:dialog|message": () => "Write",
+      milonga_write_tags: () => view,
+    });
+    await user.click(screen.getByText("Recuerdo"));
+    await user.keyboard("{Shift>}");
+    await user.click(screen.getByText("La yumba"));
+    await user.keyboard("{/Shift}");
+    await user.click(
+      within(panel()).getByRole("button", { name: "Write changes back to 2 original files" }),
+    );
+    // (This fake's view keeps the edits: said too.)
+    expect(
+      await screen.findByText(/^Written to the tags of 2 files\. 2 edits/),
+    ).toBeInTheDocument();
+    const questions = calls.filter((c) => c.cmd === "plugin:dialog|message");
+    expect(questions).toHaveLength(1);
+    expect(String(questions[0].args.message)).toContain("2 changes into the tags of 2 files");
+    expect(calls.filter((c) => c.cmd === "milonga_write_tags").map((c) => c.args)).toEqual([
+      { at: { tanda: 0, index: 0 } },
+      { at: { tanda: 0, index: 1 } },
+    ]);
+  });
+
   it("writes nothing if the DJ cancels", async () => {
     const { user, calls } = await setup(milonga({ singer: "Roberto Chanel" }), {
       "plugin:dialog|message": () => "Cancel",

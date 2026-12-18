@@ -84,6 +84,20 @@ export function confirmWriteTags(fileName: string, changes: number): Promise<boo
   });
 }
 
+/** Asks before changing several audio files, saying how many. */
+export function confirmWriteTagsOf(files: number, changes: number): Promise<boolean> {
+  const what = changes === 1 ? "1 change" : `${changes} changes`;
+  return ask(
+    `Write ${what} into the tags of ${files} files? This changes each of these audio files itself.`,
+    {
+      title: `Write changes back to ${files} original files?`,
+      kind: "warning",
+      okLabel: "Write",
+      cancelLabel: "Cancel",
+    },
+  );
+}
+
 /**
  * The question before removing a tanda: it mentions its cortina only if one
  * would be lost (`losesCortina`, from Rust: the slots on either side merge,

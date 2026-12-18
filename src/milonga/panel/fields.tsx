@@ -45,6 +45,8 @@ type TextFieldProps = {
   validate?: (typed: string) => string | null;
   /** Shown while the field is empty. */
   placeholder?: string;
+  /** Said by screen readers with the field (a placeholder may not be): "Mixed". */
+  note?: string;
   /** Added to the field's classes. */
   className?: string;
   /** After the input, on its row. */
@@ -64,6 +66,7 @@ export function TextField({
   onCommit,
   validate,
   placeholder = "(none)",
+  note,
   className,
   after,
   below,
@@ -111,7 +114,9 @@ export function TextField({
       <div className="panel-input-row">
         <input
           id={id}
-          aria-describedby={info ? `${id}-info` : undefined}
+          aria-describedby={
+            [info && `${id}-info`, note && `${id}-note`].filter(Boolean).join(" ") || undefined
+          }
           value={draft}
           placeholder={placeholder}
           aria-invalid={error ? true : undefined}
@@ -121,18 +126,25 @@ export function TextField({
         />
         {after}
       </div>
+      {note && (
+        <span id={`${id}-note`} className="visually-hidden">
+          {note}
+        </span>
+      )}
       {error ? <p className="panel-error">{error}</p> : below}
     </div>
   );
 }
 
-type OverrideFieldProps = Omit<TextFieldProps, "placeholder" | "className" | "after" | "below"> & {
+type OverrideFieldProps = Omit<TextFieldProps, "className" | "after" | "below"> & {
   /** The value without the DJ's edit: from the file. */
   original: string;
   overridden: boolean;
   /** Where `original` comes from, e.g. "File". */
   origin: string;
   onReset: () => void;
+  /** ↺'s name for screen readers; "Reset <label>" by default. */
+  resetLabel?: string;
 };
 
 /**
@@ -145,14 +157,16 @@ export function OverrideField({
   overridden,
   origin,
   onReset,
+  resetLabel,
   label,
+  placeholder,
   ...field
 }: OverrideFieldProps) {
   return (
     <TextField
       {...field}
       label={label}
-      placeholder={overridden ? "(hidden)" : "(none)"}
+      placeholder={placeholder ?? (overridden ? "(hidden)" : "(none)")}
       className={overridden ? "overridden" : undefined}
       after={
         overridden && (
@@ -160,7 +174,7 @@ export function OverrideField({
             type="button"
             className="reset"
             onClick={onReset}
-            aria-label={`Reset ${label}`}
+            aria-label={resetLabel ?? `Reset ${label}`}
             title="Use the original value"
           >
             ↺

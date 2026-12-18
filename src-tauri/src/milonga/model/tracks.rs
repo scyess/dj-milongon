@@ -120,6 +120,14 @@ impl Milonga {
         Ok(())
     }
 
+    /// The track with `id`, wherever it is.
+    pub fn track_by_id_mut(&mut self, id: ItemId) -> Option<&mut TrackRef> {
+        self.items.iter_mut().find_map(|item| match item {
+            Item::Tanda(tanda) => tanda.tracks.iter_mut().find(|track| track.id == id),
+            Item::Cortina(_) => None,
+        })
+    }
+
     /// Moves several rows (tracks, and cortinas out of their slots) to one
     /// place, in play order (several rows dragged: milestone 10, item 2).
     /// `to` is counted as the milonga is before the move. A cortina leaves

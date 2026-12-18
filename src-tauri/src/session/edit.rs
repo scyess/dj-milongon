@@ -11,7 +11,7 @@ use ts_rs::TS;
 use super::{Focus, Session, SessionError, TrackPos, focus};
 use crate::milonga::look::{DisplayLook, LookError};
 use crate::milonga::model::{
-    EditError, ItemId, MoveTo, Tanda, TandaOverrides, TrackGap, TrackOverrides,
+    EditError, ItemId, MoveTo, Tanda, TandaOverrides, TrackField, TrackGap, TrackOverrides,
 };
 
 /// A change the DJ makes in the editor. One command applies any of them, so
@@ -85,6 +85,14 @@ pub enum Edit {
         at: TrackPos,
         overrides: TrackOverrides,
     },
+    /// One field edited for several tracks at once (several rows
+    /// selected): each track, found by id, gets that field of its change;
+    /// its other edits stay as they are. One step to undo. Ids no longer
+    /// there are left out.
+    SetTracksField {
+        field: TrackField,
+        changes: Vec<TrackChange>,
+    },
     SetTandaOverrides {
         index: u32,
         overrides: TandaOverrides,
@@ -137,6 +145,15 @@ pub enum Edit {
     SetTitle {
         title: Option<String>,
     },
+}
+
+/// One track's edit, among several made at once (`Edit::SetTracksField`):
+/// only the edited field of `overrides` is used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TrackChange {
+    pub id: ItemId,
+    pub overrides: TrackOverrides,
 }
 
 /// Where several rows go (`Edit::MoveItems`), counted as the milonga is
@@ -199,6 +216,7 @@ impl Edit {
             Edit::RemoveTanda { .. } => "Remove Tanda",
             Edit::ClearCortina { .. } => "Remove Cortina",
             Edit::SetTrackOverrides { .. } => "Edit Track",
+            Edit::SetTracksField { .. } => "Edit Tracks",
             Edit::SetTandaOverrides { .. } => "Edit Tanda",
             Edit::SetFadeMs { .. } => "Fade Time",
             Edit::SetTrackGap { .. } => "Gap",
@@ -266,6 +284,13 @@ impl Session {
             Edit::SetTrackOverrides { at, overrides } => {
                 let (tanda, index) = at.get();
                 milonga.set_track_overrides(tanda, index, overrides)?;
+            }
+            Edit::SetTracksField { field, changes } => {
+                for TrackChange { id, overrides } in changes {
+                    if let Some(track) = milonga.track_by_id_mut(id) {
+                        field.copy(&overrides, &mut track.overrides);
+                    }
+                }
             }
             Edit::SetTandaOverrides { index, overrides } => {
                 milonga.set_tanda_overrides(index as usize, overrides)?;

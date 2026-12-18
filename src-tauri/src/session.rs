@@ -30,7 +30,7 @@ use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
 mod edit;
 mod focus;
 mod history;
-pub use edit::{Edit, MoveTarget};
+pub use edit::{Edit, MoveTarget, TrackChange};
 pub use focus::{Focus, Section};
 use history::History;
 
@@ -663,7 +663,7 @@ fn placeholder_track(path: &Path) -> Track {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::milonga::model::{DEFAULT_FADE_MS, OwnLook, YearOverride};
+    use crate::milonga::model::{DEFAULT_FADE_MS, ItemId, OwnLook, TrackField, YearOverride};
     use crate::tracks::tags::TagField;
     use std::fs;
 
@@ -1087,6 +1087,76 @@ mod tests {
             })
             .unwrap();
         assert_eq!(titles(&session.view()), [vec!["B"], vec!["C", "A"]]);
+    }
+
+    #[test]
+    fn one_field_is_edited_for_several_tracks_by_id_keeping_their_other_edits() {
+        let mut session = two_tandas();
+        let view = session.view();
+        let (a, c) = (view.tandas[0].tracks[0].id, view.tandas[1].tracks[0].id);
+        session
+            .apply(Edit::SetTrackOverrides {
+                at: pos(0, 0),
+                overrides: TrackOverrides {
+                    genre: Some("Vals".into()),
+                    ..TrackOverrides::default()
+                },
+            })
+            .unwrap();
+        // A was moved meanwhile: found by id all the same.
+        session
+            .apply(Edit::MoveTrack {
+                from: pos(0, 0),
+                to: pos(0, 1),
+            })
+            .unwrap();
+        let singer = TrackOverrides {
+            singer: Some("Podestá".into()),
+            // Not the edited field: ignored.
+            title: Some("Not this".into()),
+            ..TrackOverrides::default()
+        };
+        let change = |id| TrackChange {
+            id,
+            overrides: singer.clone(),
+        };
+        let gone = ItemId::default();
+        let edit = Edit::SetTracksField {
+            field: TrackField::Singer,
+            changes: vec![change(a), change(c), change(gone)],
+        };
+        session.apply(edit).unwrap();
+        let view = session.view();
+        let a_now = &view.tandas[0].tracks[1];
+        assert_eq!(a_now.id, a);
+        assert_eq!(a_now.track.singer.as_deref(), Some("Podestá"));
+        assert_eq!(
+            a_now.overrides.genre.as_deref(),
+            Some("Vals"),
+            "its other edit kept"
+        );
+        assert_eq!(a_now.track.title, "A", "not the edited field");
+        assert_eq!(
+            view.tandas[1].tracks[0].track.singer.as_deref(),
+            Some("Podestá")
+        );
+        let (action, focus) = session.undo().unwrap();
+        assert_eq!(action, "Edit Tracks");
+        assert_eq!(
+            focus,
+            Focus::Item {
+                id: a,
+                section: None
+            },
+            "the first in play order"
+        );
+        assert!(
+            session.view().tandas[1].tracks[0]
+                .overrides
+                .singer
+                .is_none(),
+            "all undone"
+        );
     }
 
     #[test]

@@ -333,6 +333,31 @@ pub struct TrackOverrides {
     pub genre: Option<String>,
 }
 
+/// One of a track's fields the DJ can edit (`TrackOverrides`' fields).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TrackField {
+    Title,
+    Orchestra,
+    Singer,
+    Year,
+    Genre,
+}
+
+impl TrackField {
+    /// Sets this field of `to` to what it is in `from` (an edit, or none).
+    pub fn copy(self, from: &TrackOverrides, to: &mut TrackOverrides) {
+        match self {
+            TrackField::Title => to.title.clone_from(&from.title),
+            TrackField::Orchestra => to.orchestra.clone_from(&from.orchestra),
+            TrackField::Singer => to.singer.clone_from(&from.singer),
+            TrackField::Year => to.year = from.year,
+            TrackField::Genre => to.genre.clone_from(&from.genre),
+        }
+    }
+}
+
 /// A track's year as the DJ set it: a different year, or none at all (for a
 /// year that's known to be wrong when the right one isn't known).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -11,7 +11,8 @@ import * as ipc from "../ipc/milonga";
 import { usePlayerStore } from "../player/playerStore";
 import { describeDrop } from "./format";
 import { countOverrides, overriddenFields } from "./overrides";
-import { allRows, clickRow, selectedIds, type ClickMode } from "./rows";
+import { allRows, clickRow, rowsOf, selectedIds, type ClickMode } from "./rows";
+import { writePlan } from "./panel/bulk";
 import {
   rowId,
   selectionAfter,
@@ -113,6 +114,13 @@ export type MilongaState = {
    * found by id when its turn comes; nothing if it's gone by then.
    */
   insertTandaAbove: (id: ItemId) => Promise<void>;
+  /**
+   * "Write changes back" for the selected rows' tracks with edits (as they
+   * are when its turn comes), after asking once, naming how many files;
+   * says which couldn't be. The same file twice with different edits:
+   * nothing written, and why.
+   */
+  writeTracksTags: () => Promise<void>;
   /** "Write changes back to original file" for a track, after asking. */
   writeTags: (at: TrackPos) => Promise<void>;
   /** `target` is null when the drop missed every drop target. */
@@ -293,6 +301,23 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     set({ view, selection: selectionAfter(before, view, selection), ...more });
   }
 
+  /** "Write changes back to original file" for the track at `at`, after asking. */
+  async function writeTagsAt(at: TrackPos) {
+    const track = get().view?.tandas[at.tanda]?.tracks[at.index];
+    if (!track) return;
+    const changes = countOverrides(track.overrides);
+    const name = fileName(track.track.path);
+    if (changes === 0 || !(await ipc.confirmWriteTags(name, changes))) return;
+    const view = await ipc.writeTags(at);
+    const kept = countOverrides(view.tandas[at.tanda]?.tracks[at.index]?.overrides ?? {});
+    show(view, {
+      notice:
+        kept === 0
+          ? `Written to the tags of “${name}”.`
+          : `Written to “${name}”. ${kept === 1 ? "1 edit" : `${kept} edits`} the file's tags can't show stayed in the milonga.`,
+    });
+  }
+
   async function applyEdit(edit: Edit) {
     show(await ipc.editMilonga(edit));
   }
@@ -308,7 +333,16 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     if (!action) return;
     show(view, { notice: `${done}: ${action}` });
     if (!focus) return;
-    if (focus.kind === "item") {
+    // Several rows selected, the change among them (edited together, say):
+    // they stay selected, whatever the change was.
+    const current = get().selection;
+    const among =
+      focus.kind === "item" &&
+      current?.kind === "rows" &&
+      selectedIds(view, current).includes(focus.id);
+    if (among) {
+      set({ tab: null });
+    } else if (focus.kind === "item") {
       const selection = selectionOf(view, focus.id);
       // As a click would: its own tab, and Shift-clicks count from it.
       if (selection) get().select(selection);
@@ -495,21 +529,60 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
         if (index !== -1) await applyEdit({ kind: "insertTanda", index });
       }),
 
-    writeTags: (at) =>
+    writeTags: (at) => enqueue(() => writeTagsAt(at)),
+
+    writeTracksTags: () =>
       enqueue(async () => {
-        const track = get().view?.tandas[at.tanda]?.tracks[at.index];
-        if (!track) return;
-        const changes = countOverrides(track.overrides);
-        const name = fileName(track.track.path);
-        if (changes === 0 || !(await ipc.confirmWriteTags(name, changes))) return;
-        const view = await ipc.writeTags(at);
-        const kept = countOverrides(view.tandas[at.tanda]?.tracks[at.index]?.overrides ?? {});
-        show(view, {
-          notice:
-            kept === 0
-              ? `Written to the tags of “${name}”.`
-              : `Written to “${name}”. ${kept === 1 ? "1 edit" : `${kept} edits`} the file's tags can't show stayed in the milonga.`,
-        });
+        // The selection as it is now, its turn come: an edit or a drop
+        // queued before it may have moved its tracks.
+        const { view, selection } = get();
+        if (!view) return;
+        const plan = writePlan(view, rowsOf(selection));
+        if (plan.conflict) {
+          set({
+            error: `“${plan.conflict}” is selected more than once, with different edits: write them one at a time.`,
+          });
+          return;
+        }
+        if (plan.writes.length === 0) return;
+        if (plan.writes.length === 1) return writeTagsAt(plan.writes[0].at);
+        const changes = plan.writes.reduce(
+          (sum, { track }) => sum + countOverrides(track.overrides),
+          0,
+        );
+        if (!(await ipc.confirmWriteTagsOf(plan.writes.length, changes))) return;
+        // One file at a time (each safely, in Rust); the others go on if one fails.
+        const failed: string[] = [];
+        let latest: MilongaView | null = null;
+        for (const { at, track } of plan.writes) {
+          try {
+            latest = await ipc.writeTags(at);
+          } catch (err) {
+            failed.push(`“${fileName(track.track.path)}” (${message(err)})`);
+          }
+        }
+        const written = plan.writes.length - failed.length;
+        if (!latest) {
+          set({ error: `Nothing was written. ${failed.join(", ")}.` });
+          return;
+        }
+        const after = latest;
+        // Edits the tags can't show stay in the milonga, as for one track.
+        const kept = plan.writes.reduce(
+          (sum, { at }) =>
+            sum + countOverrides(after.tandas[at.tanda]?.tracks[at.index]?.overrides ?? {}),
+          0,
+        );
+        const parts = [
+          failed.length === 0
+            ? `Written to the tags of ${written} files.`
+            : `Written to ${written} of ${plan.writes.length} files. Not written: ${failed.join(", ")}.`,
+          kept > 0 &&
+            `${kept === 1 ? "1 edit" : `${kept} edits`} the files' tags can't show stayed in the milonga.`,
+          plan.missing > 0 &&
+            `${plan.missing === 1 ? "1 missing file was" : `${plan.missing} missing files were`} skipped.`,
+        ];
+        show(after, { notice: parts.filter(Boolean).join(" ") });
       }),
 
     settleUnsaved,

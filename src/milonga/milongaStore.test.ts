@@ -6,6 +6,7 @@ import { LOOK } from "../test/display";
 import { done, fakeBackend, makeTanda, makeView } from "../test/milonga";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 import type { Focus } from "../ipc/bindings/Focus";
+import type { Selection } from "./selection";
 
 /** What Rust last said about the main output. */
 function playerIs(state: PlayState) {
@@ -143,6 +144,27 @@ describe("the milonga store", () => {
     focus = { kind: "place", id: a.id };
     await store.undo();
     expect(useMilongaStore.getState().selection).toEqual({ kind: "tanda", index: 1 });
+  });
+
+  it("keeps several rows selected when the change undone is among them", async () => {
+    const [a, b] = [makeTanda(["A"]), makeTanda(["B"])];
+    const view = makeView({ tandas: [a, b] });
+    const focus: Focus = { kind: "item", id: b.tracks[0].id, section: null };
+    fakeBackend({
+      milonga_view: () => view,
+      milonga_undo: () => ({ view, action: "Edit Tracks", focus }),
+    });
+    await useMilongaStore.getState().load();
+    const rows: Selection = {
+      kind: "rows",
+      rows: [
+        { kind: "track", at: { tanda: 0, index: 0 } },
+        { kind: "track", at: { tanda: 1, index: 0 } },
+      ],
+    };
+    useMilongaStore.setState({ selection: rows });
+    await useMilongaStore.getState().undo();
+    expect(useMilongaStore.getState().selection).toEqual(rows);
   });
 
   it("undoes and redoes, naming the change, and changes nothing when there's none", async () => {

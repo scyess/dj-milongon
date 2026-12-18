@@ -91,6 +91,12 @@ pub fn of_edit(edit: &Edit, before: &Milonga, after: &Milonga) -> (Focus, Focus)
             let at = first.and_then(|id| where_is(before, id));
             (item(first), place(at))
         }
+        Edit::SetTracksField { ref changes, .. } => {
+            // The first of them in play order (the page keeps the others
+            // selected, if they still are).
+            let ids: Vec<ItemId> = changes.iter().map(|change| change.id).collect();
+            both(item(first_row(&ids, before)))
+        }
         Edit::MoveItems { ref ids, .. } => {
             // The first of them, in play order, where it was or went.
             both(item(first_row(ids, before)))
