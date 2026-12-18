@@ -23,7 +23,11 @@ use super::order::{
     Cursor, Entry, Gap, PlayPos, as_it_is_now, find, gap_after, place_of, play_order,
 };
 use super::silence::{SilenceCache, SilenceMeter};
-use crate::milonga::model::Milonga;
+use crate::milonga::model::{Milonga, TrackGap};
+
+/// How many items, from the playing one, have their silence measured ahead
+/// with "Minimum gap": about a tanda, a cortina and the next tanda.
+const MEASURE_AHEAD: usize = 10;
 
 /// The silence after a manual fade, before the next tanda.
 pub const SILENCE_AFTER_FADE: Duration = Duration::from_secs(1);
@@ -160,6 +164,7 @@ impl Player {
 
     /// Starts playing at `at`, replacing whatever is playing.
     pub fn play_from(&mut self, milonga: &Milonga, at: PlayPos) -> Result<(), PlaybackError> {
+        self.measure_ahead(milonga, |entry| entry.at == at);
         if !self.driver.has_deck() {
             return Err(PlaybackError::NoOutput);
         }
@@ -300,7 +305,26 @@ impl Player {
 
     /// The milonga changed: re-queue if what's next is different now.
     pub fn refresh(&mut self, milonga: &Milonga) {
+        let playing = self.current.as_ref().map(|item| item.entry.id);
+        self.measure_ahead(milonga, |entry| Some(entry.id) == playing);
         self.queue_next(milonga);
+    }
+
+    /// With "Minimum gap", the next few items' files are measured ahead of
+    /// time, from the one `from` finds (else the top), off the locks the
+    /// controls need: a track change then finds their silence waiting. Only
+    /// a window, refreshed as playback moves on: no file read that may never
+    /// be played (on a milonga change, on Play, at each track start). Not
+    /// for another setting (reads already asked for still finish).
+    fn measure_ahead(&mut self, milonga: &Milonga, from: impl Fn(&Entry) -> bool) {
+        if !matches!(milonga.track_gap(), TrackGap::Minimum { .. }) {
+            return;
+        }
+        let order = play_order(milonga);
+        let start = order.iter().position(from).unwrap_or(0);
+        let window = order[start..].iter().take(MEASURE_AHEAD);
+        self.silences
+            .prefetch(window.map(|entry| entry.path.as_str()));
     }
 
     /// Another milonga is about to replace the one this plays from (New,
@@ -324,9 +348,10 @@ impl Player {
     /// Handles an event from the deck. Returns whether the view changed.
     pub fn on_event(&mut self, milonga: &Milonga, event: DeckEvent) -> bool {
         match event {
-            // Kept exactly; the page told only when the second it shows
-            // changes (its time reads m:ss, and its slider moves less than
-            // a pixel a tenth of a second): one message a second, not ten.
+            // Kept exactly (the deck says it four times a second); the page
+            // told only when the second it shows changes (its time reads
+            // m:ss, and its slider moves less than a pixel in a quarter of a
+            // second): one message a second.
             DeckEvent::Position { token, ms } => match &mut self.current {
                 Some(current) if current.token == token => {
                     let ms = u32::try_from(ms).unwrap_or(u32::MAX);
@@ -347,7 +372,9 @@ impl Player {
                 let order = play_order(milonga);
                 self.cursor = Some(Cursor::advance(self.cursor.as_ref(), &order, next.entry.id));
                 self.last = Some(next.entry.clone());
+                let started = next.entry.id;
                 self.current = Some(next);
+                self.measure_ahead(milonga, |entry| entry.id == started);
                 self.queue_next(milonga);
                 true
             }
@@ -497,8 +524,8 @@ impl Player {
     /// What the UI shows. `behind`: the app couldn't handle an event from
     /// the audio (`commands` knows; required, so no caller can forget it).
     pub fn view(&self, milonga: &Milonga, behind: bool) -> PlaybackView {
-        // Sent ten times a second while playing: the two items' places
-        // only, not the whole play order (which copies every path).
+        // Sent every second while playing: the two items' places only, not
+        // the whole play order (which copies every path).
         let now_playing = |item: &Item| {
             let at = place_of(milonga, item.entry.id);
             NowPlaying {
@@ -1110,6 +1137,47 @@ mod tests {
         let current = player.view(&m, false).current.unwrap();
         assert_eq!(current.position_ms, 1500);
         assert_eq!(current.duration_ms, Some(180_000));
+    }
+
+    /// Notes each file it measures.
+    struct Recording(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl SilenceMeter for Recording {
+        fn measure(&self, path: &str) -> Option<crate::playback::silence::Edges> {
+            self.0.lock().unwrap().push(path.to_owned());
+            FakeSilence.measure(path)
+        }
+    }
+
+    #[test]
+    fn with_minimum_gap_only_the_files_ahead_are_measured_ahead() {
+        let measured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (link, deck) = fake_deck();
+        let mut player = Player::new(Box::new(FakeLoader), Box::new(Recording(measured.clone())));
+        player.attach(link);
+        deck.try_iter().for_each(drop);
+        let paths: Vec<String> = (1..=12).map(|n| format!("t{n}")).collect();
+        let tanda: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let mut m = milonga(&[&tanda], &[]);
+        let settle = || std::thread::sleep(Duration::from_millis(100));
+
+        // Another setting: no file read.
+        m.set_track_gap(TrackGap::Fixed { ms: 2000 });
+        player.refresh(&m);
+        settle();
+        assert!(measured.lock().unwrap().is_empty());
+
+        // Minimum: the first ten, not the rest.
+        m.set_track_gap(TrackGap::Minimum { ms: 2000 });
+        player.refresh(&m);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while measured.lock().unwrap().len() < 10 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        settle();
+        let seen: std::collections::HashSet<String> =
+            measured.lock().unwrap().iter().cloned().collect();
+        assert_eq!(seen, paths[..10].iter().cloned().collect());
     }
 
     #[test]

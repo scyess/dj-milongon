@@ -6,9 +6,11 @@
 //! threshold is deliberately low: surface noise on transfers from 78s counts
 //! as sound, so such tracks get the full gap added.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::BufReader;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use rodio::{Decoder, Source};
@@ -29,7 +31,7 @@ pub struct Edges {
 
 /// Measures the silence at a file's ends. A trait so the player can be
 /// tested without audio files.
-pub trait SilenceMeter: Send {
+pub trait SilenceMeter: Send + Sync {
     /// `None` if the file can't be measured (then a minimum gap adds all of
     /// its silence).
     fn measure(&self, path: &str) -> Option<Edges>;
@@ -44,28 +46,85 @@ impl SilenceMeter for FileSilence {
     }
 }
 
-/// Each file's silence, measured once.
+/// What's known of each file's silence (`None`: it couldn't be measured).
+type Known = HashMap<String, Option<Edges>>;
+
+/// Each file's silence, measured once, ahead of time where it can be: a
+/// thread of its own measures the files it's given (`prefetch`), so the
+/// player, which asks at each track change while holding the locks the
+/// controls also need, finds the answer waiting instead of reading the file
+/// then (owner's request, 2026-12-18). Its own small lock is held only to
+/// look up or note a result, never while a file is read, and never while
+/// taking another.
 pub struct SilenceCache {
-    meter: Box<dyn SilenceMeter>,
-    known: HashMap<String, Option<Edges>>,
+    meter: Arc<dyn SilenceMeter>,
+    known: Arc<Mutex<Known>>,
+    /// Files already given to the thread (not to ask twice).
+    asked: HashSet<String>,
+    /// To the measuring thread; it ends when this goes (with the player),
+    /// once it has measured what it was given.
+    ahead: Sender<String>,
 }
 
 impl SilenceCache {
     pub fn new(meter: Box<dyn SilenceMeter>) -> Self {
+        let meter: Arc<dyn SilenceMeter> = Arc::from(meter);
+        let known = Arc::new(Mutex::new(Known::new()));
+        let (ahead, files) = channel::<String>();
+        let (worker_meter, worker_known) = (Arc::clone(&meter), Arc::clone(&known));
+        // If the thread can't start, the sends fail and `edges` measures
+        // each file when it's needed, as before.
+        let _ = std::thread::Builder::new()
+            .name("silence".into())
+            .spawn(move || {
+                for path in files {
+                    if lock(&worker_known).contains_key(&path) {
+                        continue;
+                    }
+                    // Read with no lock held. Only a success is kept: a file
+                    // not there yet (a drive plugged in later) is measured
+                    // again when it's played (`edges`).
+                    if let Some(edges) = worker_meter.measure(&path) {
+                        lock(&worker_known).insert(path, Some(edges));
+                    }
+                }
+            });
         Self {
             meter,
-            known: HashMap::new(),
+            known,
+            asked: HashSet::new(),
+            ahead,
         }
     }
 
+    /// Measures these files ahead of time, on the cache's thread (those not
+    /// known or asked for already).
+    pub fn prefetch<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
+        for path in paths {
+            if !self.asked.contains(path) && !lock(&self.known).contains_key(path) {
+                self.asked.insert(path.to_owned());
+                // Fails only if the thread is gone: `edges` measures then.
+                let _ = self.ahead.send(path.to_owned());
+            }
+        }
+    }
+
+    /// A file's silence: as measured ahead of time, or now if it wasn't yet
+    /// (a file played as soon as it was added, say).
     pub fn edges(&mut self, path: &str) -> Option<Edges> {
-        if let Some(known) = self.known.get(path) {
+        if let Some(known) = lock(&self.known).get(path) {
             return *known;
         }
         let measured = self.meter.measure(path);
-        self.known.insert(path.to_owned(), measured);
+        lock(&self.known).insert(path.to_owned(), measured);
         measured
     }
+}
+
+/// The lock, even if a panic elsewhere poisoned it: plain data, never left
+/// half-changed.
+fn lock(known: &Mutex<Known>) -> MutexGuard<'_, Known> {
+    known.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Measures a file. Reads only its first and last few seconds when the
@@ -311,6 +370,41 @@ mod tests {
             assert_eq!(ms(cache.edges("a.flac").unwrap().leading), 100);
             assert_eq!(cache.edges("missing.flac"), None);
         }
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_file_that_fails_ahead_is_measured_again_when_needed() {
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut cache = SilenceCache::new(Box::new(CountingMeter(count.clone())));
+        cache.prefetch(["missing.flac"]);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while count.load(std::sync::atomic::Ordering::SeqCst) < 1
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Not kept: tried again (and then kept, as played files are).
+        assert_eq!(cache.edges("missing.flac"), None);
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(cache.edges("missing.flac"), None);
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn files_are_measured_ahead_on_the_caches_thread_and_found_waiting() {
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut cache = SilenceCache::new(Box::new(CountingMeter(count.clone())));
+        cache.prefetch(["a.flac", "b.flac", "a.flac"]);
+        // Measured by the cache's thread, each once.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while lock(&cache.known).len() < 2 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        // Found waiting: not measured again.
+        assert_eq!(ms(cache.edges("b.flac").unwrap().leading), 100);
+        cache.prefetch(["a.flac", "b.flac"]);
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 }

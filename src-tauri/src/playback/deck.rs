@@ -76,6 +76,11 @@ pub enum DeckCommand {
     Volume(f32),
 }
 
+/// How often the deck says where it is while playing (the owner's call,
+/// 2026-12-18: four, not ten; the page shows whole seconds). Commands are
+/// checked more often, on their own count (`until_poll`).
+pub const POSITIONS_A_SECOND: u64 = 4;
+
 /// How long the deck takes to move from one volume to another, at most.
 pub const VOLUME_GLIDE: Duration = Duration::from_millis(30);
 
@@ -93,7 +98,7 @@ pub type OutputId = u64;
 pub enum DeckEvent {
     /// The audio for `token` started (after any gap or silence before it).
     Started { token: Token },
-    /// Played up to `ms` (sent about ten times a second while playing).
+    /// Played up to `ms` (sent [`POSITIONS_A_SECOND`] times a second while playing).
     Position { token: Token, ms: u64 },
     /// The audio for `token` ended, or was faded out.
     Finished { token: Token },
@@ -316,7 +321,7 @@ impl Deck {
                     token: current.token,
                     ms: self.format.millis(current.frames),
                 };
-                self.until_report = u64::from(self.format.rate.get()) / 10;
+                self.until_report = u64::from(self.format.rate.get()) / POSITIONS_A_SECOND;
                 // `self.send()` would borrow all of `self`, but `current`
                 // still borrows `self.current`; using the field directly
                 // borrows only `self.events`, which doesn't overlap.
@@ -663,13 +668,13 @@ mod tests {
     }
 
     #[test]
-    fn reports_the_position_about_ten_times_a_second() {
+    fn reports_the_position_four_times_a_second() {
         let mut rig = rig();
         rig.send(DeckCommand::Play {
             token: 7,
-            audio: tone(0.5, 250),
+            audio: tone(0.5, 600),
         });
-        rig.take(250);
+        rig.take(600);
         let positions: Vec<u64> = rig
             .events
             .try_iter()
@@ -678,7 +683,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(positions, [0, 100, 200]);
+        assert_eq!(positions, [0, 250, 500]);
     }
 
     #[test]

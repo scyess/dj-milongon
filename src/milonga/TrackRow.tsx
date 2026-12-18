@@ -45,7 +45,7 @@ export function TrackRow({
   const at = parseId(id);
   const { track, missing, overrides } = item;
   // A true or false, not the playing position: a position comes with every
-  // playback update (ten a second), a new object each time, and would
+  // playback update (every second while playing), a new object each time, and would
   // redraw every row; this redraws only the row whose answer changes.
   const playing = usePlayerStore(
     (s) =>
