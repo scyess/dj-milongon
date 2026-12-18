@@ -107,4 +107,34 @@ impl Milonga {
             self.items.push(Item::Tanda(tanda));
         }
     }
+
+    /// Whether "Clear empty tandas" would remove any: an empty tanda whose
+    /// removal loses no cortina.
+    pub fn has_clearable_tanda(&self) -> bool {
+        self.clearable_tanda().is_some()
+    }
+
+    /// "Clear empty tandas" (the owner's rule, 2026-12-17): removes every
+    /// empty tanda except one with a filled cortina slot on each side (the
+    /// first and last tandas have one side), as removing it would lose one.
+    /// Each goes as the tanda's × would remove it; its neighbours are checked
+    /// again after. How many went.
+    pub fn clear_empty_tandas(&mut self) -> usize {
+        let mut removed = 0;
+        while let Some(index) = self.clearable_tanda() {
+            if self.remove_tanda(index).is_err() {
+                break;
+            }
+            removed += 1;
+        }
+        removed
+    }
+
+    /// The first empty tanda "Clear empty tandas" would remove.
+    fn clearable_tanda(&self) -> Option<usize> {
+        self.tandas()
+            .enumerate()
+            .find(|(index, tanda)| tanda.tracks.is_empty() && !self.removal_loses_cortina(*index))
+            .map(|(index, _)| index)
+    }
 }

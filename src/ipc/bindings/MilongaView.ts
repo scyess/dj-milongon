@@ -46,6 +46,10 @@ cortinaLooks: Array<OwnLook>,
  */
 cortinas: Array<TrackView | null>, 
 /**
+ * Whether "Clear empty tandas" would remove any.
+ */
+canClearEmptyTandas: boolean, 
+/**
  * How long the tandas take, without the cortinas.
  */
 time: RunningTime, };

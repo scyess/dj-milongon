@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { TrackView } from "../ipc/bindings/TrackView";
 import { makeTanda, makeTrackView, makeView, nextId } from "../test/milonga";
-import { playStart, selectedFile, selectionAfter, sideTabs, type Selection } from "./selection";
+import {
+  describeRows,
+  playStart,
+  selectedFile,
+  selectionAfter,
+  sideTabs,
+  type Selection,
+} from "./selection";
 
 const track = (tanda: number, index: number): Selection => ({
   kind: "track",
@@ -74,6 +81,81 @@ describe("selectionAfter", () => {
     expect(selectionAfter(null, before, tanda(0))).toBeNull();
     expect(selectionAfter(before, before, null)).toBeNull();
     expect(selectionAfter(before, before, tanda(1))).toEqual(tanda(1));
+  });
+});
+
+describe("several rows", () => {
+  it("follow their items through a change, those gone left out", () => {
+    const before = makeView({ tandas: [makeTanda(["A", "B"]), makeTanda(["C"])] });
+    const [a, b] = before.tandas[0].tracks;
+    // B removed, A moved into tanda 2.
+    const after = makeView({
+      tandas: [makeTanda([]), { ...before.tandas[1], tracks: [before.tandas[1].tracks[0], a] }],
+    });
+    const rows: Selection = {
+      kind: "rows",
+      rows: [
+        { kind: "track", at: { tanda: 0, index: 0 } },
+        { kind: "track", at: { tanda: 0, index: 1 } },
+        { kind: "track", at: { tanda: 1, index: 0 } },
+      ],
+    };
+    // In play order as they are now.
+    expect(selectionAfter(before, after, rows)).toEqual({
+      kind: "rows",
+      rows: [
+        { kind: "track", at: { tanda: 1, index: 0 } },
+        { kind: "track", at: { tanda: 1, index: 1 } },
+      ],
+    });
+    expect(b.id).not.toBe(a.id);
+    // Down to one: a single selection.
+    const two: Selection = { kind: "rows", rows: rows.rows.slice(0, 2) };
+    expect(selectionAfter(before, after, two)).toEqual({
+      kind: "track",
+      at: { tanda: 1, index: 1 },
+    });
+  });
+
+  it("leave out a cortina slot that was emptied", () => {
+    const cortina = makeTrackView({ title: "K" });
+    const before = makeView({ tandas: [makeTanda(["A"]), makeTanda(["B"])], cortinas: [cortina] });
+    const after = { ...before, cortinas: [null] };
+    const rows: Selection = {
+      kind: "rows",
+      rows: [
+        { kind: "track", at: { tanda: 0, index: 0 } },
+        { kind: "cortina", slot: 0 },
+        { kind: "track", at: { tanda: 1, index: 0 } },
+      ],
+    };
+    expect(selectionAfter(before, after, rows)).toEqual({
+      kind: "rows",
+      rows: [rows.rows[0], rows.rows[2]],
+    });
+    // One empty slot selected alone stays so.
+    const slot: Selection = { kind: "cortina", slot: 0 };
+    expect(selectionAfter(before, after, slot)).toEqual(slot);
+  });
+
+  it("are named by count, in their own tab, and play from the first track", () => {
+    const view = makeView({ tandas: [makeTanda(["A", "B"]), makeTanda(["C"])] });
+    const rows: Selection = {
+      kind: "rows",
+      rows: [
+        { kind: "cortina", slot: 0 },
+        { kind: "track", at: { tanda: 1, index: 0 } },
+        { kind: "track", at: { tanda: 0, index: 1 } },
+      ],
+    };
+    expect(describeRows(rows.rows)).toBe("2 tracks, 1 cortina");
+    expect(describeRows(rows.rows.slice(0, 1))).toBe("1 cortina");
+    expect(sideTabs(view, rows).map((tab) => tab.label)).toEqual([
+      "Milonga",
+      "2 tracks, 1 cortina",
+    ]);
+    expect(playStart(rows)).toEqual({ kind: "track", tanda: 1, index: 0 });
+    expect(selectedFile(view, rows)).toBeNull();
   });
 });
 

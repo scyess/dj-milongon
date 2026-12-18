@@ -103,6 +103,7 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
     cortinas,
     cortinaIds: cortinas.map((cortina) => cortina?.id ?? nextId()),
     cortinaLooks: cortinas.map(() => ({})),
+    canClearEmptyTandas: false,
     time: {
       ms: tandas.reduce((sum, t) => sum + t.time.ms, 0),
       unknown: tandas.reduce((sum, t) => sum + t.time.unknown, 0),

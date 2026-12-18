@@ -82,6 +82,25 @@ pub fn of_edit(edit: &Edit, before: &Milonga, after: &Milonga) -> (Focus, Focus)
         }
         Edit::RemoveTanda { index } => (item(tanda_id(before, index)), place(near(after, index))),
         Edit::InsertTanda { index } => (place(near(before, index)), item(tanda_id(after, index))),
+        Edit::RemoveItems { ref ids } => {
+            // Undone: the first, in play order, of those it removed back;
+            // redone: where it was.
+            let first = first_removed(ids, before, after);
+            let at = first.and_then(|id| where_is(before, id));
+            (item(first), place(at))
+        }
+        Edit::ClearEmptyTandas => {
+            // Undone: the first tanda that went, back; redone: its place.
+            let gone = before
+                .tandas()
+                .enumerate()
+                .find(|(_, tanda)| !after.tandas().any(|t| t.id == tanda.id));
+            let index = gone.map_or(0, |(index, _)| u32::try_from(index).unwrap_or(u32::MAX));
+            (
+                item(gone.map(|(_, tanda)| tanda.id)),
+                place(near(after, index)),
+            )
+        }
         Edit::SetFadeMs { .. } | Edit::SetTrackGap { .. } => both(settings),
         Edit::SetTitle { .. } => both(Focus::Title),
         Edit::SetDisplayLook { .. } => both(display(None)),
@@ -142,6 +161,40 @@ fn track_id(milonga: &Milonga, tanda: u32, index: u32) -> Option<ItemId> {
 
 fn slot_id(milonga: &Milonga, slot: u32) -> Option<ItemId> {
     milonga.cortinas().nth(slot as usize).map(|slot| slot.id)
+}
+
+/// The first row, in play order, that `ids` removed: a track gone from
+/// `after`, or a slot filled before and empty after (not one already empty,
+/// nor an id it didn't have).
+fn first_removed(ids: &[ItemId], before: &Milonga, after: &Milonga) -> Option<ItemId> {
+    let filled = |milonga: &Milonga, id: ItemId| {
+        milonga
+            .cortinas()
+            .any(|slot| slot.id == id && slot.path.is_some())
+    };
+    let has_track = |milonga: &Milonga, id: ItemId| {
+        milonga
+            .tandas()
+            .any(|tanda| tanda.tracks.iter().any(|track| track.id == id))
+    };
+    let removed = |id: ItemId| {
+        ids.contains(&id)
+            && ((has_track(before, id) && !has_track(after, id))
+                || (filled(before, id) && !filled(after, id)))
+    };
+    before.row_ids().find(|&id| removed(id))
+}
+
+/// The item a removed track or emptied slot was in or is: its tanda, or the
+/// slot itself.
+fn where_is(milonga: &Milonga, id: ItemId) -> Option<ItemId> {
+    if milonga.cortinas().any(|slot| slot.id == id) {
+        return Some(id);
+    }
+    milonga
+        .tandas()
+        .find(|tanda| tanda.tracks.iter().any(|track| track.id == id))
+        .map(|tanda| tanda.id)
 }
 
 /// The tanda at `index`, or the last one before it: where a tanda that was
@@ -288,6 +341,33 @@ mod tests {
         let (undo, redo) = of_drop(DropTarget::NewTandaAt { index: 0 }, &before, &after);
         assert_eq!(undo, place(Some(id_of(&before, 0))));
         assert_eq!(redo, item(Some(id_of(&after, 0))));
+    }
+
+    #[test]
+    fn rows_removed_or_tandas_cleared_come_back_selected_when_undone() {
+        let before = milonga();
+        let b = before.track(0, 1).unwrap().id;
+        let c = before.track(1, 0).unwrap().id;
+        let mut after = before.clone();
+        after.remove_items(&[b, c]);
+        let (undo, redo) = of_edit(&Edit::RemoveItems { ids: vec![b, c] }, &before, &after);
+        assert_eq!(undo, item(Some(b)));
+        // An empty slot or a tanda first, a later track in play order: the
+        // first row it really removed.
+        let empty = before.cortinas().next().unwrap().id;
+        let tanda = id_of(&before, 1);
+        let ids = vec![empty, tanda, c, b];
+        let (undo, _) = of_edit(&Edit::RemoveItems { ids }, &before, &after);
+        assert_eq!(undo, item(Some(b)));
+        assert_eq!(redo, place(Some(id_of(&before, 0))), "its tanda");
+
+        let mut before = after.clone();
+        before.insert_tanda(0, Tanda::default()).unwrap();
+        let mut after = before.clone();
+        after.clear_empty_tandas();
+        let (undo, redo) = of_edit(&Edit::ClearEmptyTandas, &before, &after);
+        assert_eq!(undo, item(Some(id_of(&before, 0))));
+        assert_eq!(redo, place(Some(id_of(&after, 0))));
     }
 
     #[test]

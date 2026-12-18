@@ -11,7 +11,15 @@ import * as ipc from "../ipc/milonga";
 import { usePlayerStore } from "../player/playerStore";
 import { describeDrop } from "./format";
 import { countOverrides, overriddenFields } from "./overrides";
-import { selectionAfter, selectionOf, type Selection, type SideTab } from "./selection";
+import { allRows, clickRow, selectedIds, type ClickMode } from "./rows";
+import {
+  rowId,
+  selectionAfter,
+  selectionOf,
+  type Row,
+  type Selection,
+  type SideTab,
+} from "./selection";
 import { fileName } from "../shared/path";
 
 /**
@@ -56,6 +64,15 @@ export type MilongaState = {
   reread: () => Promise<void>;
   /** Selects something (or nothing), opening its own tab in the side panel. */
   select: (selection: Selection) => void;
+  /**
+   * The row later Shift-clicks count from: the last one clicked (by id, so
+   * it follows the row through edits).
+   */
+  anchor: ItemId | null;
+  /** A row (a track or a filled cortina) clicked: alone, ⌘ (added or taken out), or Shift (a range). */
+  clickRow: (row: Row, mode: ClickMode) => void;
+  /** ⌘A: every track and filled cortina. */
+  selectAll: () => void;
   /** Opens a tab of the side panel, for as long as the selection lasts. */
   openTab: (tab: SideTab) => void;
   /**
@@ -133,6 +150,7 @@ export const initialMilongaState = {
   error: null,
   selection: null,
   tab: null,
+  anchor: null,
   generation: 0,
   reveal: null,
   dragging: false,
@@ -292,7 +310,8 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     if (!focus) return;
     if (focus.kind === "item") {
       const selection = selectionOf(view, focus.id);
-      if (selection) set({ selection, tab: null });
+      // As a click would: its own tab, and Shift-clicks count from it.
+      if (selection) get().select(selection);
     } else if (focus.kind === "milonga") {
       set({ tab: "milonga" });
     }
@@ -362,7 +381,21 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     saveAs: () => enqueue(saveAs),
 
-    select: (selection) => set({ selection, tab: null }),
+    select: (selection) => {
+      const { view } = get();
+      const row = selection?.kind === "track" || selection?.kind === "cortina" ? selection : null;
+      set({ selection, tab: null, anchor: view && row ? rowId(view, row) : null });
+    },
+
+    clickRow: (row, mode) => {
+      const { view, selection, anchor } = get();
+      if (view) set({ ...clickRow(view, selection, anchor, row, mode), tab: null });
+    },
+
+    selectAll: () => {
+      const { view } = get();
+      if (view) set({ selection: allRows(view), tab: null });
+    },
 
     openTab: (tab) => set({ tab }),
 
@@ -437,6 +470,13 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
         } else if (selection?.kind === "cortina") {
           // Empties the slot; the slot itself stays between its tandas.
           await applyEdit({ kind: "clearCortina", slot: selection.slot });
+        } else if (selection?.kind === "rows") {
+          // All at once, one step to undo; no question first (the owner's
+          // call: undo is there). Their tandas stay, even emptied.
+          const { view } = get();
+          const ids = view ? selectedIds(view, selection) : [];
+          // The selection follows: the rows gone, the slots emptied, leave it.
+          if (ids.length > 0) await applyEdit({ kind: "removeItems", ids });
         }
       }),
 

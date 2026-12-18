@@ -22,7 +22,8 @@
   min-width: 0;
 }
 
-.reset-columns {
+/* Both at the right, "Clear empty tandas" first. */
+.clear-empty-tandas {
   margin-left: auto;
 }
 

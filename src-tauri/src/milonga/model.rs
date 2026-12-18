@@ -17,6 +17,8 @@ use super::look::DisplayLook;
 // The tandas' layout: adding, moving and removing tandas with the cortina
 // slots between them (more of `Milonga`'s methods, in their own file).
 mod layout;
+// The tracks' edits: removing and moving them (more of `Milonga`'s methods).
+mod tracks;
 
 /// An edit that refers to something that isn't there. The UI only sends
 /// positions it got from the current view, so this means it's out of date.
@@ -641,6 +643,19 @@ impl Milonga {
         }
     }
 
+    /// Every row's id (each track's, and each cortina slot's, filled or
+    /// not), in play order.
+    pub fn row_ids(&self) -> impl Iterator<Item = ItemId> + '_ {
+        self.items
+            .iter()
+            .flat_map(|item| -> Box<dyn Iterator<Item = ItemId> + '_> {
+                match item {
+                    Item::Tanda(tanda) => Box::new(tanda.tracks.iter().map(|t| t.id)),
+                    Item::Cortina(slot) => Box::new(std::iter::once(slot.id)),
+                }
+            })
+    }
+
     /// Every audio file the milonga refers to, in play order.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         self.items
@@ -674,106 +689,6 @@ impl Milonga {
             .tracks
             .get_mut(index)
             .ok_or(EditError::NoSuchTrack { tanda, index })
-    }
-
-    /// Removes a track. Its tanda stays, even if now empty: deleting a tanda
-    /// is a separate, deliberate action.
-    pub fn remove_track(&mut self, tanda: usize, index: usize) -> Result<TrackRef, EditError> {
-        self.track(tanda, index)?;
-        let tracks = &mut self
-            .tanda_mut(tanda)
-            .ok_or(EditError::NoSuchTanda(tanda))?
-            .tracks;
-        Ok(tracks.remove(index))
-    }
-
-    /// Moves a track, within a tanda or to another one. `to_index` is the
-    /// track's position in the destination once it's there; past the end
-    /// means last.
-    pub fn move_track(
-        &mut self,
-        (from_tanda, from_index): (usize, usize),
-        (to_tanda, to_index): (usize, usize),
-    ) -> Result<(), EditError> {
-        // Check both ends before changing anything, so a bad edit changes nothing.
-        self.track(from_tanda, from_index)?;
-        self.tanda(to_tanda)?;
-        let track = self.remove_track(from_tanda, from_index)?;
-        let tracks = &mut self
-            .tanda_mut(to_tanda)
-            .ok_or(EditError::NoSuchTanda(to_tanda))?
-            .tracks;
-        tracks.insert(to_index.min(tracks.len()), track);
-        Ok(())
-    }
-
-    /// Moves a track into a new tanda: at place `at` (as
-    /// [`Milonga::insert_tanda`]), or at the end (`None`, with a new cortina
-    /// slot before it, as for any new tanda). The tanda it left stays, even
-    /// if now empty.
-    pub fn move_track_to_new_tanda(
-        &mut self,
-        (tanda, index): (usize, usize),
-        at: Option<usize>,
-    ) -> Result<(), EditError> {
-        // Check both ends before changing anything.
-        self.track(tanda, index)?;
-        let count = self.tandas().count();
-        let at = at.unwrap_or(count);
-        if at > count {
-            return Err(EditError::NoSuchTanda(at));
-        }
-        let track = self.remove_track(tanda, index)?;
-        self.insert_tanda(at, Tanda::new(vec![track]))
-    }
-
-    /// Moves a track into cortina slot `slot`, replacing the cortina there
-    /// (owner's rules, 2026-12-15). Its overrides are left behind (a cortina
-    /// shows as tagged; the page says which, from its view before). The
-    /// slot takes the track's id, so playback and the page's selection
-    /// follow it.
-    pub fn move_track_to_cortina(
-        &mut self,
-        (tanda, index): (usize, usize),
-        slot: usize,
-    ) -> Result<(), EditError> {
-        // Check both ends before changing anything.
-        self.track(tanda, index)?;
-        self.slot_mut(slot).ok_or(EditError::NoSuchSlot(slot))?;
-        let track = self.remove_track(tanda, index)?;
-        let target = self.slot_mut(slot).ok_or(EditError::NoSuchSlot(slot))?;
-        target.path = Some(track.path);
-        target.id = track.id;
-        Ok(())
-    }
-
-    /// Moves cortina slot `slot`'s cortina into a tanda, at `index` once
-    /// there (past the end: last). The slot is left empty, with a new id:
-    /// the cortina's goes with it, for playback and the selection.
-    pub fn move_cortina_to_track(
-        &mut self,
-        slot: usize,
-        (tanda, index): (usize, usize),
-    ) -> Result<(), EditError> {
-        self.tanda(tanda)?;
-        let source = self.slot_mut(slot).ok_or(EditError::NoSuchSlot(slot))?;
-        let path = source.path.take().ok_or(EditError::EmptySlot(slot))?;
-        let id = source.id;
-        source.id = ItemId::default();
-        let tracks = &mut self
-            .tanda_mut(tanda)
-            .ok_or(EditError::NoSuchTanda(tanda))?
-            .tracks;
-        let at = index.min(tracks.len());
-        tracks.insert(
-            at,
-            TrackRef {
-                path,
-                overrides: TrackOverrides::default(),
-                id,
-            },
-        );
-        Ok(())
     }
 
     pub fn set_track_overrides(
@@ -1222,6 +1137,55 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    #[test]
+    fn several_rows_are_removed_at_once_leaving_their_tandas() {
+        let mut milonga = layout(&["a", "b"], &["k"]);
+        milonga
+            .tanda_mut(0)
+            .unwrap()
+            .tracks
+            .push(TrackRef::new("a2"));
+        let a = milonga.track(0, 0).unwrap().id;
+        let a2 = milonga.track(0, 1).unwrap().id;
+        let b = milonga.track(1, 0).unwrap().id;
+        let slot = milonga.cortinas().next().unwrap().id;
+        let tanda = milonga.tanda(0).unwrap().id;
+        milonga.remove_items(&[a, b, slot, tanda]);
+        assert_eq!(
+            describe(&milonga),
+            "a2 || ",
+            "tandas stay, emptied, or named"
+        );
+        milonga.remove_items(&[a2]);
+        assert_eq!(describe(&milonga), " || ");
+        let before = milonga.clone();
+        milonga.remove_items(&[a, slot]);
+        assert_eq!(milonga, before, "gone already: nothing");
+    }
+
+    #[test]
+    fn clearing_empty_tandas_keeps_those_between_cortinas() {
+        // Empty: 1 (kept: a cortina on its one side, after it), 3 and 4
+        // (an empty slot beside each: they go, merging their slots, k3
+        // kept), and 6 (last, an empty slot before it: goes).
+        let mut milonga = layout(&["", "b", "", "", "e", ""], &["k1", "", "k3", "", ""]);
+        for index in [0, 2, 3, 5] {
+            milonga.tanda_mut(index).unwrap().tracks.clear();
+        }
+        assert_eq!(describe(&milonga), " |k1| b ||  |k3|  || e || ");
+        assert!(milonga.has_clearable_tanda());
+        assert_eq!(milonga.clear_empty_tandas(), 3);
+        assert_eq!(describe(&milonga), " |k1| b |k3| e");
+        assert!(!milonga.has_clearable_tanda());
+        assert_eq!(milonga.clear_empty_tandas(), 0);
+
+        // An empty tanda with no slots: gone.
+        let mut alone = layout(&["x"], &[]);
+        alone.tanda_mut(0).unwrap().tracks.clear();
+        assert_eq!(alone.clear_empty_tandas(), 1);
+        assert_eq!(alone.tandas().count(), 0);
     }
 
     #[test]

@@ -64,7 +64,8 @@ src-tauri/src/
   tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping),
                         write.rs ("Write changes back to original file": the ONLY code that modifies audio files; always through a copy
                         in the file's folder that replaces it in one step, so a crash never leaves it half-written and playback reading it is undisturbed)
-  milonga/              model.rs (model/layout.rs: where tandas go, with the cortina slots between them), look.rs (the
+  milonga/              model.rs (model/layout.rs: where tandas go, with the cortina slots between them; model/tracks.rs: removing and
+                        moving tracks), look.rs (the
                         display's look), file.rs (only place that reads/writes .milonga files).
                         Plain data: depends on nothing else
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering
@@ -93,12 +94,12 @@ src-tauri/src/
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features (useDragResize.ts and resize.ts: what every resize handle shares, the
-                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app; textField.ts: ⌘Z in a text field is its typing's)
+                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app; textField.ts: ⌘Z in a text field is its typing's; platform.ts: ⌘ on a Mac, Ctrl elsewhere)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
   milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; SideDivider.tsx and sideWidth.ts: the border that resizes it; panel/: one file per tab's view
                         and their parts, with the fields and editing hook they share; reveal.ts and useReveal.ts: an undone or redone
-                        change brought into view) player/
+                        change brought into view; rows.ts and clickMode.ts: selecting several rows) player/
   settings/             the Settings window (Settings… in the app menu; in the File menu on Windows) and the preferences and tag mapping stores; useAppearance applies the light or dark choice to the main window's page
   display/              the display window's page (display.html → main.tsx), and the main window's Display section
                         (opening the window, and the look; App passes it to the side panel)

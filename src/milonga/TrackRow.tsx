@@ -12,6 +12,8 @@ import { COLUMNS } from "./columns";
 import { parseId } from "./dnd";
 import { useMilongaStore } from "./milongaStore";
 import { REVEAL_ITEM } from "./reveal";
+import { clickMode } from "./clickMode";
+import { isRowSelected } from "./rows";
 
 /**
  * A track's row in its tanda: the number (▶ while it plays), then its cells
@@ -35,6 +37,7 @@ export function TrackRow({
 }) {
   const selection = useMilongaStore((s) => s.selection);
   const select = useMilongaStore((s) => s.select);
+  const clickRow = useMilongaStore((s) => s.clickRow);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
     // A table row stays a row (not dnd-kit's button).
@@ -47,11 +50,11 @@ export function TrackRow({
   const playing =
     at?.kind === "track" && samePos(playingAt, { kind: "track", tanda: at.tanda, index: at.index });
 
-  const selected =
-    at?.kind === "track" &&
-    selection?.kind === "track" &&
-    selection.at.tanda === at.tanda &&
-    selection.at.index === at.index;
+  const row =
+    at?.kind === "track"
+      ? ({ kind: "track", at: { tanda: at.tanda, index: at.index } } as const)
+      : null;
+  const selected = row !== null && isRowSelected(selection, row);
   const edited = Object.values(overrides).some((v) => v !== null && v !== undefined);
   let tooltip = track.path;
   if (missing) tooltip = `File not found: ${track.path}`;
@@ -118,9 +121,10 @@ export function TrackRow({
       title={tooltip}
       aria-selected={selected}
       aria-current={playing || undefined}
-      onClick={() =>
-        at?.kind === "track" && select({ kind: "track", at: { tanda: at.tanda, index: at.index } })
-      }
+      onClick={(event) => {
+        const mode = clickMode(event);
+        if (row && mode) clickRow(row, mode);
+      }}
       // A setting (on by default): selects the track and plays the milonga
       // from it, exactly as its "Play from here" button does, even while
       // another track plays. Not for a missing file (that button is off
@@ -129,7 +133,12 @@ export function TrackRow({
       // pointer: not what the DJ meant when it plays the track. (Dragging
       // across text still selects it.)
       onMouseDown={(event) => {
-        if (doubleClickToPlay && event.detail > 1) event.preventDefault();
+        // Shift-click selects rows, not the text between them; the focus
+        // still comes here (Delete then removes the rows).
+        if (event.shiftKey) {
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+        } else if (doubleClickToPlay && event.detail > 1) event.preventDefault();
       }}
       onDoubleClick={(event) => {
         if (!doubleClickToPlay || missing || at?.kind !== "track") return;

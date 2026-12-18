@@ -13,6 +13,7 @@ import { draggableDivider, partnerOf } from "./columnWidths";
 import { columnId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { REVEAL_ITEM } from "./reveal";
+import { withSelectionKey } from "./clickMode";
 import { describeTime } from "./format";
 import { useMilongaStore } from "./milongaStore";
 import { TandaName } from "./TandaName";
@@ -72,7 +73,11 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
       aria-label={label}
       {...{ [DROP_TARGET_ATTRIBUTE]: encodeTarget({ kind: "tanda", index }) }}
     >
-      <header className="tanda-header" onClick={() => select({ kind: "tanda", index })}>
+      <header
+        className="tanda-header"
+        // Tandas are selected alone (the owner's rule): with Shift or ⌘, nothing.
+        onClick={(event) => !withSelectionKey(event) && select({ kind: "tanda", index })}
+      >
         <button
           type="button"
           className="drag-handle"

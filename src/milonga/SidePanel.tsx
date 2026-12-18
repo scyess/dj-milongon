@@ -2,6 +2,7 @@ import { memo, useId, type KeyboardEvent, type ReactNode } from "react";
 import { useMilongaStore } from "./milongaStore";
 import { CortinaPanel } from "./panel/CortinaPanel";
 import { MilongaSettings } from "./panel/MilongaSettings";
+import { RowsPanel } from "./panel/RowsPanel";
 import { TandaPanel } from "./panel/TandaPanel";
 import { TrackPanel } from "./panel/TrackPanel";
 import { sideTabs, type SideTab } from "./selection";
@@ -10,7 +11,8 @@ import { sideTabs, type SideTab } from "./selection";
  * The panel beside the milonga, in tabs (`sideTabs`): "Milonga" always (its
  * settings, then `children`: the display's section, shown only there), then
  * the selection's: for a track its tanda's and its own, for a tanda its own,
- * for a cortina its own (each view in its own file under `panel/`). Every
+ * for a cortina its own, for several rows theirs (each view in its own file
+ * under `panel/`). Every
  * selection opens its own tab; a tab the DJ opens stays through edits (the
  * store's `tab`).
  */
@@ -69,6 +71,8 @@ export const SidePanel = memo(function SidePanel({
     content = <TrackPanel view={view} at={selection.at} />;
   } else if (view && current === "item" && selection?.kind === "cortina") {
     content = <CortinaPanel view={view} slot={selection.slot} />;
+  } else if (current === "item" && selection?.kind === "rows") {
+    content = <RowsPanel rows={selection.rows} />;
   }
 
   return (

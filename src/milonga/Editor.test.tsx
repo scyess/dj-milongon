@@ -414,6 +414,54 @@ describe("removing", () => {
     expect(edits(calls)[0]).toEqual({ kind: "removeTrack", at: { tanda: 0, index: 0 } });
   });
 
+  it("selects several rows with Ctrl and Shift, all with Ctrl+A, and removes them with Delete", async () => {
+    const view = milonga();
+    const { user, calls } = await setup(view);
+    const selected = () =>
+      screen
+        .getAllByRole("row")
+        .filter((row) => row.getAttribute("aria-selected") === "true")
+        .map((row) => row.textContent);
+    await user.click(screen.getByText("Recuerdo"));
+    await user.keyboard("{Control>}");
+    await user.click(screen.getByText("Bahía Blanca"));
+    await user.keyboard("{/Control}");
+    expect(selected()).toHaveLength(2);
+    expect(within(panel()).getByRole("heading", { name: "2 tracks selected" })).toBeInTheDocument();
+    // A tanda's header with Ctrl or Shift: nothing.
+    await user.keyboard("{Shift>}");
+    await user.click(screen.getByRole("heading", { name: "Tanda 2" }));
+    // Shift: every row from the last clicked, the cortina too.
+    await user.click(screen.getByText("La yumba"));
+    await user.keyboard("{/Shift}");
+    expect(
+      within(panel()).getByRole("heading", { name: "2 tracks, 1 cortina selected" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Control>}a{/Control}");
+    expect(
+      within(panel()).getByRole("heading", { name: "3 tracks, 1 cortina selected" }),
+    ).toBeInTheDocument();
+
+    await user.keyboard("{Delete}");
+    await waitFor(() => expect(edits(calls)).toHaveLength(1));
+    expect(edits(calls)[0]).toEqual({
+      kind: "removeItems",
+      ids: [
+        view.tandas[0].tracks[0].id,
+        view.tandas[0].tracks[1].id,
+        view.cortinaIds[0],
+        view.tandas[1].tracks[0].id,
+      ],
+    });
+  });
+
+  it("clears the empty tandas on request", async () => {
+    const view = { ...milonga(), canClearEmptyTandas: true };
+    const { user, calls } = await setup(view);
+    await user.click(screen.getByRole("button", { name: "Clear empty tandas" }));
+    await waitFor(() => expect(edits(calls)).toEqual([{ kind: "clearEmptyTandas" }]));
+  });
+
   it("doesn't remove anything when Delete is pressed while typing", async () => {
     const { user, calls } = await setup(milonga());
     const details = await selectTrack(user, "Recuerdo");

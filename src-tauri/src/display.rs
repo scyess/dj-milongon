@@ -440,6 +440,7 @@ mod tests {
             track_gap: TrackGap::None,
             display: DisplayLook::default(),
             time: RunningTime::default(),
+            can_clear_empty_tandas: false,
             tandas: vec![
                 tanda(
                     "Carlos Di Sarli",

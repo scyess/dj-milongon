@@ -89,6 +89,8 @@ pub struct MilongaView {
     pub cortina_looks: Vec<OwnLook>,
     /// `cortinas[i]` sits between `tandas[i]` and `tandas[i + 1]`.
     pub cortinas: Vec<Option<TrackView>>,
+    /// Whether "Clear empty tandas" would remove any.
+    pub can_clear_empty_tandas: bool,
     /// How long the tandas take, without the cortinas.
     pub time: RunningTime,
 }
@@ -537,6 +539,7 @@ impl Session {
             time: milonga_time(tandas.iter().map(|t| t.time)),
             tandas,
             cortina_ids: self.milonga.cortinas().map(|slot| slot.id).collect(),
+            can_clear_empty_tandas: self.milonga.has_clearable_tanda(),
             cortina_looks: self
                 .milonga
                 .cortinas()
@@ -1018,6 +1021,39 @@ mod tests {
         assert_eq!(session.redo().map(|(action, _)| action), Some("Move Track"));
         assert_eq!(titles(&session.view()), [vec!["B", "A"]]);
         assert_eq!(session.redo(), None);
+    }
+
+    #[test]
+    fn several_rows_go_in_one_step_and_empty_tandas_are_cleared_on_request() {
+        let mut session = two_tandas();
+        let view = session.view();
+        let ids = [view.tandas[1].tracks[0].id];
+        let json = format!(
+            r#"{{"kind": "removeItems", "ids": [{}]}}"#,
+            serde_json::to_string(&ids[0]).unwrap()
+        );
+        session.apply(serde_json::from_str(&json).unwrap()).unwrap();
+        let view = session.view();
+        assert_eq!(
+            titles(&view),
+            [vec!["A", "B"], vec![]],
+            "the emptied tanda stays"
+        );
+        assert!(view.can_clear_empty_tandas);
+        let clear: Edit = serde_json::from_str(r#"{"kind": "clearEmptyTandas"}"#).unwrap();
+        session.apply(clear).unwrap();
+        let view = session.view();
+        assert_eq!(titles(&view), [vec!["A", "B"]]);
+        assert!(!view.can_clear_empty_tandas);
+        assert_eq!(
+            session.undo().map(|(action, _)| action),
+            Some("Clear Empty Tandas")
+        );
+        assert_eq!(
+            session.undo().map(|(action, _)| action),
+            Some("Remove Tracks")
+        );
+        assert_eq!(titles(&session.view()), [vec!["A", "B"], vec!["C"]]);
     }
 
     #[test]

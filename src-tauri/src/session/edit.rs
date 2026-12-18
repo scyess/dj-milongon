@@ -10,7 +10,7 @@ use ts_rs::TS;
 
 use super::{Focus, Session, SessionError, TrackPos, focus};
 use crate::milonga::look::{DisplayLook, LookError};
-use crate::milonga::model::{EditError, Tanda, TandaOverrides, TrackGap, TrackOverrides};
+use crate::milonga::model::{EditError, ItemId, Tanda, TandaOverrides, TrackGap, TrackOverrides};
 
 /// A change the DJ makes in the editor. One command applies any of them, so
 /// adding a kind of edit means one new variant (the command pattern; in Java,
@@ -39,6 +39,14 @@ pub enum Edit {
     InsertTanda {
         index: u32,
     },
+    /// Removes the tracks with these ids and empties the cortina slots with
+    /// them (several rows selected, then Delete); tandas stay, even emptied.
+    RemoveItems {
+        ids: Vec<ItemId>,
+    },
+    /// "Clear empty tandas": removes the empty tandas that don't have a
+    /// cortina on each side (`Milonga::clear_empty_tandas`).
+    ClearEmptyTandas,
     /// Moves a track into a cortina slot, replacing the cortina there. Its
     /// edits are left behind: a cortina shows as tagged.
     MoveTrackToCortina {
@@ -142,6 +150,8 @@ impl Edit {
         match self {
             Edit::MoveTrack { .. } => "Move Track",
             Edit::MoveTrackToNewTanda { .. } | Edit::InsertTanda { .. } => "New Tanda",
+            Edit::RemoveItems { .. } => "Remove Tracks",
+            Edit::ClearEmptyTandas => "Clear Empty Tandas",
             Edit::MoveTrackToCortina { .. } => "Move Track to Cortina",
             Edit::MoveCortinaToTrack { .. } => "Move Cortina to Tanda",
             Edit::MoveTanda { .. } => "Move Tanda",
@@ -188,6 +198,10 @@ impl Session {
             }
             Edit::InsertTanda { index } => {
                 milonga.insert_tanda(index as usize, Tanda::default())?
+            }
+            Edit::RemoveItems { ids } => milonga.remove_items(&ids),
+            Edit::ClearEmptyTandas => {
+                milonga.clear_empty_tandas();
             }
             Edit::MoveTrackToCortina { from, slot } => {
                 milonga.move_track_to_cortina(from.get(), slot as usize)?;

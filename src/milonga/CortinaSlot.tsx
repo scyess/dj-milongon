@@ -11,6 +11,8 @@ import { usePlayerStore } from "../player/playerStore";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import type { ItemId } from "../ipc/bindings/ItemId";
 import { REVEAL_ITEM } from "./reveal";
+import { clickMode } from "./clickMode";
+import { isRowSelected } from "./rows";
 
 type Props = {
   cortina: TrackView | null;
@@ -30,9 +32,8 @@ type Props = {
 export function CortinaSlot({ cortina, slot, id, hovered }: Props) {
   const edit = useMilongaStore((s) => s.edit);
   const select = useMilongaStore((s) => s.select);
-  const selected = useMilongaStore(
-    (s) => s.selection?.kind === "cortina" && s.selection.slot === slot,
-  );
+  const clickRow = useMilongaStore((s) => s.clickRow);
+  const selected = useMilongaStore((s) => isRowSelected(s.selection, { kind: "cortina", slot }));
   const playingAt = usePlayerStore((s) => s.playback?.current?.at);
   const playing = samePos(playingAt, { kind: "cortina", slot });
   const doubleClickToPlay = usePreferencesStore((s) => s.preferences.doubleClickToPlay);
@@ -71,13 +72,21 @@ export function CortinaSlot({ cortina, slot, id, hovered }: Props) {
       role="group"
       aria-label={`Cortina ${slot + 1}`}
       aria-current={playing || undefined}
-      onClick={() => select({ kind: "cortina", slot })}
+      onClick={(event) => {
+        // A filled slot is a row, selected with others; an empty one only alone.
+        const mode = clickMode(event);
+        if (cortina && mode) clickRow({ kind: "cortina", slot }, mode);
+        else if (mode === "only") select({ kind: "cortina", slot });
+      }}
       // As for a track (the same setting): plays the milonga from this
       // cortina, as its "Play from here" button does; not for a missing
       // file, an empty slot, or a double-click on its buttons. The second
       // press would otherwise select the word under the pointer.
       onMouseDown={(event) => {
-        if (doubleClickToPlay && event.detail > 1) event.preventDefault();
+        if (event.shiftKey) {
+          event.preventDefault();
+          event.currentTarget.focus({ preventScroll: true });
+        } else if (doubleClickToPlay && event.detail > 1) event.preventDefault();
       }}
       onDoubleClick={(event) => {
         if (!doubleClickToPlay || !cortina || cortina.missing) return;

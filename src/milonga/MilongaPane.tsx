@@ -8,11 +8,14 @@ import { MilongaList } from "./MilongaList";
 import { MilongaTitle } from "./MilongaTitle";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { ResetColumns } from "./ResetColumns";
+import { ClearEmptyTandas } from "./ClearEmptyTandas";
 import { SideDivider } from "./SideDivider";
 import { SidePanel } from "./SidePanel";
 import { sideColumns } from "./sideWidth";
 import "./milonga.css";
 import { useReveal } from "./useReveal";
+import { toggleKey } from "../shared/platform";
+import { isTextField } from "../shared/textField";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 
@@ -29,7 +32,7 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
   const busy = useMilongaStore((s) => s.busy);
   const notice = useMilongaStore((s) => s.notice);
   const error = useMilongaStore((s) => s.error);
-  const { load, drop, select, removeSelected } = useMilongaStore.getState();
+  const { load, drop, select, removeSelected, selectAll } = useMilongaStore.getState();
   /** Files are being dragged over the window. */
   const [dragging, setDragging] = useState(false);
   const body = useRef<HTMLDivElement>(null);
@@ -45,13 +48,23 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
     void load();
   }, [load]);
 
-  // Delete/Backspace removes the selected track or tanda; Escape deselects.
-  // Ignored while typing in a field, where those keys edit text, and while
-  // a modal (Settings) is open: it isn't about the selection.
+  // Delete/Backspace removes the selection; Escape deselects; ⌘A (Ctrl+A on
+  // Windows) selects every row. Ignored while typing in a field, where those
+  // keys edit text, and while a modal (Settings) is open: it isn't about the
+  // selection.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (modalOpen() || target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (modalOpen()) return;
+      // ⌘A: in a text field, its text; anywhere else (a checkbox, a
+      // slider), every row.
+      if (event.key.toLowerCase() === "a" && toggleKey(event) && !event.shiftKey) {
+        if (isTextField(target)) return;
+        event.preventDefault();
+        selectAll();
+        return;
+      }
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         void removeSelected();
@@ -61,7 +74,7 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [removeSelected, select]);
+  }, [removeSelected, select, selectAll]);
 
   useEffect(() => {
     // Subscribing is async, so the component may unmount before it finishes;
@@ -119,6 +132,7 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
       <div className="milonga-toolbar" style={{ gridTemplateColumns: sideColumns(sideWidth) }}>
         <div className="milonga-toolbar-main">
           <MilongaTitle view={view} />
+          <ClearEmptyTandas />
           <ResetColumns />
         </div>
         <span

@@ -10,6 +10,7 @@ import { useCortinaFolderStore } from "./milonga/cortinaFolderStore";
 import { playStart, selectedFile } from "./milonga/selection";
 import { PlayerBar } from "./player/PlayerBar";
 import { modalOpen } from "./shared/modal";
+import { MAC } from "./shared/platform";
 import { undoOrRedo } from "./shared/textField";
 import { usePreferencesStore } from "./settings/preferencesStore";
 import { AboutDialog } from "./about/AboutDialog";
@@ -19,9 +20,6 @@ import { SettingsDialog } from "./settings/SettingsDialog";
 import { useAppearance } from "./settings/useAppearance";
 import "./shared/fields.css";
 import "./App.css";
-
-/** On a Mac, Ctrl+Y isn't Redo: in a text field it pastes what Ctrl+K cut. */
-const MAC = navigator.userAgent.includes("Mac");
 
 /**
  * Undo or redo, from a key or the Edit menu: a text field's typing, or the
@@ -37,6 +35,7 @@ function history(kind: "undo" | "redo") {
 function handleShortcut(event: KeyboardEvent) {
   if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
   const key = event.key.toLowerCase();
+  // On a Mac, Ctrl+Y isn't Redo: in a text field it pastes what Ctrl+K cut.
   const redoY = key === "y" && event.ctrlKey && !event.metaKey && !MAC;
   const kind = key === "z" ? (event.shiftKey ? "redo" : "undo") : redoY ? "redo" : null;
   if (kind) {
