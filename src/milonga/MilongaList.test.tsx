@@ -171,13 +171,33 @@ describe("MilongaList drag and drop", () => {
     });
   });
 
-  it("takes a dragged track out of the tandas while it's over a gap", async () => {
+  it("keeps a dragged track in the tandas while it passes a gap or a slot", async () => {
+    // Crossing from Tanda 1 into Tanda 2 passes the slot and the gap between
+    // them: the track must still land where it's let go.
     await fire("onDragStart", drag("track:0:0"));
+    await fire("onDragOver", drag("track:0:0", "slot:0"));
+    await fire("onDragOver", drag("track:0:0", "gap:1"));
+    expect(titlesIn(1).some((row) => row.includes("Recuerdo"))).toBe(true);
     await fire("onDragOver", drag("track:0:0", "track:1:0"));
     expect(titlesIn(2).some((row) => row.includes("Recuerdo"))).toBe(true);
-    await fire("onDragOver", drag("track:0:0", "gap:1"));
-    expect(titlesIn(2).some((row) => row.includes("Recuerdo"))).toBe(false);
-    expect(titlesIn(1).some((row) => row.includes("Recuerdo"))).toBe(false);
+    await fire("onDragEnd", drag("track:0:0", "track:0:0"));
+    expect(edit).toHaveBeenCalledWith({
+      kind: "moveTrack",
+      from: { tanda: 0, index: 0 },
+      to: { tanda: 1, index: 0 },
+    });
+  });
+
+  it("moves a track within the first tanda, past the gap above it", async () => {
+    await fire("onDragStart", drag("track:0:1"));
+    await fire("onDragOver", drag("track:0:1", "gap:0"));
+    await fire("onDragOver", drag("track:0:1", "track:0:0"));
+    await fire("onDragEnd", drag("track:0:1", "track:0:0"));
+    expect(edit).toHaveBeenCalledWith({
+      kind: "moveTrack",
+      from: { tanda: 0, index: 1 },
+      to: { tanda: 0, index: 0 },
+    });
   });
 
   it("shows where files from Finder would start a new tanda", () => {

@@ -115,7 +115,8 @@ function without(layout: Layout, id: string): Layout {
 /** Which tanda (in the layout) currently holds `id`, if any. */
 function containerOf(layout: Layout, id: string): number | null {
   const parsed = parseId(id);
-  if (parsed?.kind === "tracks") return parsed.tanda;
+  // A tanda the layout doesn't have (the view changed meanwhile): none.
+  if (parsed?.kind === "tracks") return parsed.tanda < layout.length ? parsed.tanda : null;
   const t = layout.findIndex((ids) => ids.includes(id));
   return t === -1 ? null : t;
 }
@@ -124,6 +125,9 @@ function containerOf(layout: Layout, id: string): number | null {
  * While dragging: if the track is over another tanda, move it there in the
  * layout (before the track it's over, or at the end of an empty area).
  * Moves within one tanda are left to dnd-kit's own animation until the drop.
+ * Over anything else (a cortina slot, a gap above a tanda, the new-tanda
+ * zone) the layout stays as it is: taking the track out of it would shift
+ * the rows under the pointer, and lose the track for the rest of the drag.
  */
 export function moveAcross(layout: Layout, activeId: string, overId: string): Layout {
   const from = containerOf(layout, activeId);
@@ -134,19 +138,6 @@ export function moveAcross(layout: Layout, activeId: string, overId: string): La
   const overIndex = next[to].indexOf(overId);
   next[to].splice(overIndex === -1 ? next[to].length : overIndex, 0, activeId);
   return next;
-}
-
-/**
- * While dragging a track over `overId`: over a cortina slot, a gap above a
- * tanda or the new-tanda zone, it's out of every tanda (it would leave its
- * place there); over a track or a track area, as `moveAcross`.
- */
-export function overTarget(layout: Layout, activeId: string, overId: string): Layout {
-  const kind = parseId(overId)?.kind;
-  if (kind === "slot" || kind === "gap" || kind === "newTanda") {
-    return layout.some((ids) => ids.includes(activeId)) ? without(layout, activeId) : layout;
-  }
-  return moveAcross(layout, activeId, overId);
 }
 
 /** At the drop: apply the final move within the track's (current) tanda. */

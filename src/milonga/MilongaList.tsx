@@ -26,8 +26,8 @@ import {
   isBelow,
   keyboardCoordinates,
   layoutOf,
+  moveAcross,
   NEW_TANDA_ID,
-  overTarget,
   parseId,
   tandaId,
   tandaMoveEdit,
@@ -142,7 +142,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
 
   const onDragOver = ({ active, over }: DragOverEvent) => {
     if (over && parseId(active.id)?.kind === "track") {
-      setLayout((current) => current && overTarget(current, String(active.id), String(over.id)));
+      setLayout((current) => current && moveAcross(current, String(active.id), String(over.id)));
     }
   };
 

@@ -18,6 +18,7 @@ import {
   trackMoveEdit,
   tracksId,
   gapId,
+  slotId,
 } from "./dnd";
 
 const view = makeView({ tandas: [makeTanda(["a", "b", "c"]), makeTanda(["x"]), makeTanda([])] });
@@ -94,6 +95,14 @@ describe("trackDrop", () => {
     });
     expect(trackDrop(layoutOf(view), "track:0:0", "track:0:0").edit).toBeNull();
     expect(trackDrop(layoutOf(view), "tanda:0", "track:0:0").edit).toBeNull();
+  });
+
+  it("leaves the layout as it is over a slot, a gap or the new-tanda zone", () => {
+    // Taking the track out there would lose it for the rest of the drag.
+    const layout = layoutOf(view);
+    for (const over of [slotId(0), gapId(1), NEW_TANDA_ID, tracksId(9)]) {
+      expect(moveAcross(layout, "track:0:0", over)).toBe(layout);
+    }
   });
 
   it("starts a new tanda when dropped on the new-tanda zone, even after crossing tandas", () => {
