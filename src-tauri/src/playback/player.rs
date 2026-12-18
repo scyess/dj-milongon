@@ -19,7 +19,9 @@ use super::control::{DeckDriver, file_name, millis};
 pub use super::control::{DeckLink, PlaybackError};
 use super::deck::{DeckCommand, DeckEvent, Queued, Token};
 use super::loader::Loader;
-use super::order::{Cursor, Entry, Gap, PlayPos, as_it_is_now, find, gap_after, play_order};
+use super::order::{
+    Cursor, Entry, Gap, PlayPos, as_it_is_now, find, gap_after, place_of, play_order,
+};
 use super::silence::{SilenceCache, SilenceMeter};
 use crate::milonga::model::Milonga;
 
@@ -278,11 +280,11 @@ impl Player {
     /// "Fade cortina": fades the playing cortina over the milonga's fade
     /// time, then 1 s of silence, then the next tanda.
     pub fn fade(&mut self, milonga: &Milonga) -> Result<(), PlaybackError> {
-        let order = play_order(milonga);
+        // The same rule as the view's (its Fade button).
         let is_cortina = self
             .current
             .as_ref()
-            .is_some_and(|c| as_it_is_now(&order, &c.entry).is_cortina());
+            .is_some_and(|c| is_cortina_now(&c.entry, milonga));
         if self.state != PlayState::Playing || !is_cortina {
             return Err(PlaybackError::NotACortina);
         }
@@ -322,10 +324,15 @@ impl Player {
     /// Handles an event from the deck. Returns whether the view changed.
     pub fn on_event(&mut self, milonga: &Milonga, event: DeckEvent) -> bool {
         match event {
+            // Kept exactly; the page told only when the second it shows
+            // changes (its time reads m:ss, and its slider moves less than
+            // a pixel a tenth of a second): one message a second, not ten.
             DeckEvent::Position { token, ms } => match &mut self.current {
                 Some(current) if current.token == token => {
-                    current.position_ms = u32::try_from(ms).unwrap_or(u32::MAX);
-                    true
+                    let ms = u32::try_from(ms).unwrap_or(u32::MAX);
+                    let shown = ms / 1000 != current.position_ms / 1000;
+                    current.position_ms = ms;
+                    shown
                 }
                 _ => false,
             },
@@ -490,13 +497,17 @@ impl Player {
     /// What the UI shows. `behind`: the app couldn't handle an event from
     /// the audio (`commands` knows; required, so no caller can forget it).
     pub fn view(&self, milonga: &Milonga, behind: bool) -> PlaybackView {
-        let order = play_order(milonga);
-        let now_playing = |item: &Item| NowPlaying {
-            at: order.iter().find(|e| e.id == item.entry.id).map(|e| e.at),
-            cortina: as_it_is_now(&order, &item.entry).is_cortina(),
-            path: item.entry.path.clone(),
-            position_ms: item.position_ms,
-            duration_ms: item.duration_ms,
+        // Sent ten times a second while playing: the two items' places
+        // only, not the whole play order (which copies every path).
+        let now_playing = |item: &Item| {
+            let at = place_of(milonga, item.entry.id);
+            NowPlaying {
+                at,
+                cortina: is_cortina_now(&item.entry, milonga),
+                path: item.entry.path.clone(),
+                position_ms: item.position_ms,
+                duration_ms: item.duration_ms,
+            }
         };
         PlaybackView {
             state: self.state,
@@ -508,6 +519,13 @@ impl Player {
             behind,
         }
     }
+}
+
+/// Whether `entry` plays as a cortina now: where it is now (an item
+/// dragged between a tanda and a slot changes kind), or where it was if it's
+/// gone. Both the view's Fade button and the fade itself ask this.
+fn is_cortina_now(entry: &Entry, milonga: &Milonga) -> bool {
+    place_of(milonga, entry.id).unwrap_or(entry.at).is_cortina()
 }
 
 #[cfg(test)]
@@ -1092,6 +1110,22 @@ mod tests {
         let current = player.view(&m, false).current.unwrap();
         assert_eq!(current.position_ms, 1500);
         assert_eq!(current.duration_ms, Some(180_000));
+    }
+
+    #[test]
+    fn the_page_hears_of_the_position_once_a_second() {
+        let (mut player, _deck) = player();
+        let m = milonga(&[&["a1"]], &[]);
+        player.play_from(&m, track(0, 0)).unwrap();
+        let position =
+            |player: &mut Player, ms| player.on_event(&m, DeckEvent::Position { token: 1, ms });
+        assert!(!position(&mut player, 100), "still 0:00");
+        assert!(!position(&mut player, 900));
+        assert!(position(&mut player, 1000), "0:01");
+        assert!(!position(&mut player, 1900));
+        // Kept exactly all the same.
+        assert_eq!(player.view(&m, false).current.unwrap().position_ms, 1900);
+        assert!(position(&mut player, 2000));
     }
 
     #[test]

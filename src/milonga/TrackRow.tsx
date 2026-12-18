@@ -35,7 +35,6 @@ export function TrackRow({
   /** A cortina, or several rows, being dragged would land just above this track. */
   insertBefore: boolean;
 }) {
-  const selection = useMilongaStore((s) => s.selection);
   const select = useMilongaStore((s) => s.select);
   const clickRow = useMilongaStore((s) => s.clickRow);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -45,16 +44,22 @@ export function TrackRow({
   });
   const at = parseId(id);
   const { track, missing, overrides } = item;
-  const playingAt = usePlayerStore((s) => s.playback?.current?.at);
+  // A true or false, not the playing position: a position comes with every
+  // playback update (ten a second), a new object each time, and would
+  // redraw every row; this redraws only the row whose answer changes.
+  const playing = usePlayerStore(
+    (s) =>
+      at?.kind === "track" &&
+      samePos(s.playback?.current?.at, { kind: "track", tanda: at.tanda, index: at.index }),
+  );
   const doubleClickToPlay = usePreferencesStore((s) => s.preferences.doubleClickToPlay);
-  const playing =
-    at?.kind === "track" && samePos(playingAt, { kind: "track", tanda: at.tanda, index: at.index });
 
   const row =
     at?.kind === "track"
       ? ({ kind: "track", at: { tanda: at.tanda, index: at.index } } as const)
       : null;
-  const selected = row !== null && isRowSelected(selection, row);
+  // A true or false too: a click elsewhere redraws only the rows it changes.
+  const selected = useMilongaStore((s) => row !== null && isRowSelected(s.selection, row));
   const edited = Object.values(overrides).some((v) => v !== null && v !== undefined);
   let tooltip = track.path;
   if (missing) tooltip = `File not found: ${track.path}`;

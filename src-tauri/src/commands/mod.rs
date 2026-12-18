@@ -115,9 +115,10 @@ where
 
 /// Sends an event to the main window only: the display window needn't (and
 /// mustn't) hear about playback.
-fn emit<R: Runtime, T: Serialize + Clone>(app: &AppHandle<R>, event: &str, payload: &T) {
-    // Fails only if the window is gone, e.g. while the app quits.
-    let _ = app.emit_to(MAIN_WINDOW, event, payload.clone());
+fn emit<R: Runtime, T: Serialize>(app: &AppHandle<R>, event: &str, payload: &T) {
+    // Fails only if the window is gone, e.g. while the app quits. Sent by
+    // reference: no copy of the view each time.
+    let _ = app.emit_to(MAIN_WINDOW, event, payload);
 }
 
 fn window_error(err: tauri::Error) -> CommandError {

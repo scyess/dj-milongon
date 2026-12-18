@@ -34,8 +34,10 @@ export function CortinaSlot({ cortina, slot, id, hovered }: Props) {
   const select = useMilongaStore((s) => s.select);
   const clickRow = useMilongaStore((s) => s.clickRow);
   const selected = useMilongaStore((s) => isRowSelected(s.selection, { kind: "cortina", slot }));
-  const playingAt = usePlayerStore((s) => s.playback?.current?.at);
-  const playing = samePos(playingAt, { kind: "cortina", slot });
+  // A true or false, so playback's updates redraw only the slot whose answer changes (as TrackRow).
+  const playing = usePlayerStore((s) =>
+    samePos(s.playback?.current?.at, { kind: "cortina", slot }),
+  );
   const doubleClickToPlay = usePreferencesStore((s) => s.preferences.doubleClickToPlay);
   // Destructured: the objects hold ref callbacks (see TandaBlock).
   const { setNodeRef: setDropRef, isOver, active } = useDroppable({ id: slotId(slot) });

@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import { Profiler, type ComponentProps } from "react";
 import type { DragEndEvent } from "@dnd-kit/core";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -8,6 +8,8 @@ import { settingsHandlers } from "../test/settings";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { MilongaList } from "./MilongaList";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
+import { makePlayback, nowPlaying } from "../test/player";
+import { initialPlayerState, usePlayerStore } from "../player/playerStore";
 
 /**
  * jsdom has no layout, so dnd-kit can't work out what's under a dragged
@@ -67,6 +69,7 @@ describe("MilongaList drag and drop", () => {
   const insertTandaAbove = vi.fn(async () => {});
 
   beforeEach(() => {
+    usePlayerStore.setState(initialPlayerState);
     edit.mockClear();
     moveTrackToCortina.mockClear();
     insertTandaAbove.mockClear();
@@ -172,6 +175,46 @@ describe("MilongaList drag and drop", () => {
       ids: [view.tandas[0].tracks[1].id, view.tandas[1].tracks[0].id],
       to: { kind: "newTanda", at: 0 },
     });
+  });
+
+  it("marks the playing row, and redraws no row when only the position moves", () => {
+    const at = { kind: "track", tanda: 0, index: 1 } as const;
+    act(() =>
+      usePlayerStore.setState({ playback: makePlayback({ current: nowPlaying(at, 1000) }) }),
+    );
+    const playing = screen.getByTitle("Playing").closest("tr");
+    expect(playing).toHaveAttribute("aria-current", "true");
+    expect(playing).toHaveTextContent("La yumba");
+
+    // The same place, a new position (a new object, as each update brings).
+    const renders = vi.fn();
+    render(
+      <Profiler id="list" onRender={renders}>
+        <MilongaList view={view} hover={null} />
+      </Profiler>,
+    );
+    renders.mockClear();
+    act(() =>
+      usePlayerStore.setState({ playback: makePlayback({ current: nowPlaying({ ...at }, 2000) }) }),
+    );
+    expect(renders).not.toHaveBeenCalled();
+  });
+
+  it("marks a playing cortina", () => {
+    const cortinaView = makeView({
+      tandas: view.tandas,
+      cortinas: [makeTrackView({ title: "Fly me to the moon" })],
+    });
+    act(() =>
+      usePlayerStore.setState({
+        playback: makePlayback({ current: nowPlaying({ kind: "cortina", slot: 0 }) }),
+      }),
+    );
+    const { container } = render(<MilongaList view={cortinaView} hover={null} />);
+    expect(within(container).getByRole("group", { name: "Cortina 1" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
   });
 
   it("moves a tanda by its handle", async () => {

@@ -29,41 +29,70 @@ pub struct Entry {
     pub at: PlayPos,
 }
 
+impl PlayPos {
+    pub fn is_cortina(self) -> bool {
+        matches!(self, PlayPos::Cortina { .. })
+    }
+}
+
 impl Entry {
     pub fn is_cortina(&self) -> bool {
-        matches!(self.at, PlayPos::Cortina { .. })
+        self.at.is_cortina()
     }
+}
+
+/// Everything playable, in play order: each item's id, file and place,
+/// borrowed (nothing copied). The one walk both [`play_order`] and
+/// [`place_of`] use, so they can't disagree. (In Java terms, a method
+/// returning a `Stream` both callers consume.)
+fn playable(milonga: &Milonga) -> impl Iterator<Item = (ItemId, &str, PlayPos)> + '_ {
+    let (mut tanda, mut slot) = (0u32, 0u32);
+    milonga.items().iter().flat_map(
+        move |item| -> Box<dyn Iterator<Item = (ItemId, &str, PlayPos)> + '_> {
+            match item {
+                Item::Tanda(t) => {
+                    let here = tanda;
+                    tanda += 1;
+                    Box::new((0u32..).zip(&t.tracks).map(move |(index, track)| {
+                        let at = PlayPos::Track { tanda: here, index };
+                        (track.id, track.path.as_str(), at)
+                    }))
+                }
+                Item::Cortina(cortina) => {
+                    let here = slot;
+                    slot += 1;
+                    let at = PlayPos::Cortina { slot: here };
+                    Box::new(
+                        cortina
+                            .path
+                            .as_deref()
+                            .map(|path| (cortina.id, path, at))
+                            .into_iter(),
+                    )
+                }
+            }
+        },
+    )
 }
 
 /// Everything playable, in play order.
 pub fn play_order(milonga: &Milonga) -> Vec<Entry> {
-    let mut order = Vec::new();
-    let (mut tanda, mut slot) = (0u32, 0u32);
-    for item in milonga.items() {
-        match item {
-            Item::Tanda(t) => {
-                for (index, track) in (0u32..).zip(&t.tracks) {
-                    order.push(Entry {
-                        id: track.id,
-                        path: track.path.clone(),
-                        at: PlayPos::Track { tanda, index },
-                    });
-                }
-                tanda += 1;
-            }
-            Item::Cortina(cortina) => {
-                if let Some(path) = &cortina.path {
-                    order.push(Entry {
-                        id: cortina.id,
-                        path: path.clone(),
-                        at: PlayPos::Cortina { slot },
-                    });
-                }
-                slot += 1;
-            }
-        }
-    }
-    order
+    playable(milonga)
+        .map(|(id, path, at)| Entry {
+            id,
+            path: path.to_owned(),
+            at,
+        })
+        .collect()
+}
+
+/// Where the item with `id` is in the play order now (a track, or a filled
+/// cortina slot), if it's there. Copies nothing: the playback view asks on
+/// every update while playing.
+pub fn place_of(milonga: &Milonga, id: ItemId) -> Option<PlayPos> {
+    playable(milonga)
+        .find(|(other, ..)| *other == id)
+        .map(|(.., at)| at)
 }
 
 /// `entry` as it is in `order` now (an item dragged between a tanda and a
@@ -217,6 +246,19 @@ mod tests {
         order.iter().map(|e| e.path.as_str()).collect()
     }
 
+    #[test]
+    fn an_items_place_is_found_as_in_the_play_order() {
+        // An empty tanda counts too.
+        let m = milonga(&[&["a1", "a2"], &[], &["b1"], &["c1"]], &["k", "", ""]);
+        let order = play_order(&m);
+        for entry in &order {
+            assert_eq!(place_of(&m, entry.id), Some(entry.at));
+        }
+        assert_eq!(order.len(), 5);
+        let empty = m.cortinas().nth(1).unwrap().id;
+        assert_eq!(place_of(&m, empty), None, "an empty slot isn't played");
+        assert_eq!(place_of(&m, ItemId::default()), None);
+    }
     #[test]
     fn plays_tandas_and_their_cortinas_in_order_skipping_empty_slots() {
         let m = milonga(&[&["a1", "a2"], &["b1"], &["c1"]], &["", "cortina"]);

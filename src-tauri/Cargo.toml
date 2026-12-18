@@ -39,6 +39,14 @@ serde-saphyr = "2.2.0"
 rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "mp4", "symphonia-alac", "vorbis", "wav"] }
 
 
+# The libraries optimized in dev builds too (`npm run tauri dev`), and so in
+# test builds: unoptimized, the audio decoder and sample conversion took
+# several times the CPU while playing. The app's own code stays unoptimized
+# (quick to rebuild, and its coverage lines as written); the first build after
+# a dependency change takes longer.
+[profile.dev.package."*"]
+opt-level = 2
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
