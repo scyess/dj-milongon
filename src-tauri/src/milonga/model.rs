@@ -19,6 +19,7 @@ use super::look::DisplayLook;
 mod layout;
 // The tracks' edits: removing and moving them (more of `Milonga`'s methods).
 mod tracks;
+pub use tracks::MoveTo;
 
 /// An edit that refers to something that isn't there. The UI only sends
 /// positions it got from the current view, so this means it's out of date.
@@ -1137,6 +1138,82 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    #[test]
+    fn several_rows_move_together_in_play_order() {
+        // a1 a2 | k | b1 | (empty) | c1
+        let mut milonga = layout(&["a1", "b1", "c1"], &["k", ""]);
+        milonga
+            .tanda_mut(0)
+            .unwrap()
+            .tracks
+            .push(TrackRef::new("a2"));
+        let id = |m: &Milonga, t, i| m.track(t, i).unwrap().id;
+        let (a1, a2, b1) = (id(&milonga, 0, 0), id(&milonga, 0, 1), id(&milonga, 1, 0));
+        let k = milonga.cortinas().next().unwrap().id;
+        let empty = milonga.cortinas().nth(1).unwrap().id;
+
+        // Into tanda 3 before c1, given in any order: play order kept; the
+        // cortina leaves its slot, its id with it; the empty slot is no row.
+        let mut moved = milonga.clone();
+        let to = MoveTo::Tanda { tanda: 2, index: 0 };
+        moved.move_items(&[b1, k, a1, empty], to).unwrap();
+        assert_eq!(
+            describe(&moved),
+            "a2 ||  || a1+k+b1+c1",
+            "tandas stay, emptied"
+        );
+        assert_eq!(moved.track(2, 1).unwrap().id, k);
+        assert_ne!(moved.cortinas().next().unwrap().id, k, "the slot, a new id");
+
+        // Rows not next to each other, dropped between them: a b c d with
+        // a and c dropped before c (index 2) gives b a c d.
+        let mut spread = layout(&["a"], &[]);
+        for path in ["b", "c", "d"] {
+            spread
+                .tanda_mut(0)
+                .unwrap()
+                .tracks
+                .push(TrackRef::new(path));
+        }
+        let (a, c) = (id(&spread, 0, 0), id(&spread, 0, 2));
+        let to = MoveTo::Tanda { tanda: 0, index: 2 };
+        spread.move_items(&[a, c], to).unwrap();
+        assert_eq!(describe(&spread), "b+a+c+d");
+
+        // Within their own tanda: counted as before the move.
+        let mut within = milonga.clone();
+        let to = MoveTo::Tanda { tanda: 0, index: 2 };
+        within.move_items(&[a1], to).unwrap();
+        assert_eq!(describe(&within), "a2+a1 |k| b1 || c1");
+
+        // Into a new tanda above tanda 2, or at the end.
+        let mut new = milonga.clone();
+        new.move_items(&[a2, b1], MoveTo::NewTanda { at: Some(1) })
+            .unwrap();
+        assert_eq!(describe(&new), "a1 |k| a2+b1 ||  || c1");
+        let mut end = milonga.clone();
+        end.move_items(&[a2], MoveTo::NewTanda { at: None })
+            .unwrap();
+        assert_eq!(describe(&end), "a1 |k| b1 || c1 || a2");
+
+        // Nowhere to go, or nothing to move: nothing changes.
+        let before = milonga.clone();
+        let far = MoveTo::Tanda { tanda: 9, index: 0 };
+        assert_eq!(
+            milonga.move_items(&[a1], far),
+            Err(EditError::NoSuchTanda(9))
+        );
+        let past = MoveTo::NewTanda { at: Some(9) };
+        assert_eq!(
+            milonga.move_items(&[a1], past),
+            Err(EditError::NoSuchTanda(9))
+        );
+        milonga
+            .move_items(&[empty], MoveTo::NewTanda { at: None })
+            .unwrap();
+        assert_eq!(milonga, before);
     }
 
     #[test]

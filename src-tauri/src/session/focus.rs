@@ -4,6 +4,8 @@
 //! milonga before and after it: one place for undo (in the milonga before),
 //! one for redo (in the milonga after).
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -88,6 +90,10 @@ pub fn of_edit(edit: &Edit, before: &Milonga, after: &Milonga) -> (Focus, Focus)
             let first = first_removed(ids, before, after);
             let at = first.and_then(|id| where_is(before, id));
             (item(first), place(at))
+        }
+        Edit::MoveItems { ref ids, .. } => {
+            // The first of them, in play order, where it was or went.
+            both(item(first_row(ids, before)))
         }
         Edit::ClearEmptyTandas => {
             // Undone: the first tanda that went, back; redone: its place.
@@ -183,6 +189,20 @@ fn first_removed(ids: &[ItemId], before: &Milonga, after: &Milonga) -> Option<It
                 || (filled(before, id) && !filled(after, id)))
     };
     before.row_ids().find(|&id| removed(id))
+}
+
+/// The first of `ids`, in play order, that's a row: a track, or a filled
+/// cortina slot.
+fn first_row(ids: &[ItemId], milonga: &Milonga) -> Option<ItemId> {
+    // Rows are tracks and slots: those that aren't empty slots.
+    let empty: HashSet<ItemId> = milonga
+        .cortinas()
+        .filter(|slot| slot.path.is_none())
+        .map(|slot| slot.id)
+        .collect();
+    milonga
+        .row_ids()
+        .find(|id| ids.contains(id) && !empty.contains(id))
 }
 
 /// The item a removed track or emptied slot was in or is: its tanda, or the
@@ -368,6 +388,28 @@ mod tests {
         let (undo, redo) = of_edit(&Edit::ClearEmptyTandas, &before, &after);
         assert_eq!(undo, item(Some(id_of(&before, 0))));
         assert_eq!(redo, place(Some(id_of(&after, 0))));
+    }
+
+    #[test]
+    fn rows_moved_together_are_gone_to_by_the_first_even_a_cortina() {
+        let mut before = milonga();
+        before.set_cortina(0, Some("k".into()));
+        let k = before.cortinas().next().unwrap().id;
+        let c = before.track(1, 0).unwrap().id;
+        let mut after = before.clone();
+        let to = crate::milonga::model::MoveTo::Tanda { tanda: 0, index: 0 };
+        after.move_items(&[c, k], to).unwrap();
+        let edit = Edit::MoveItems {
+            ids: vec![c, k],
+            to: crate::session::MoveTarget::Tanda { tanda: 0, index: 0 },
+        };
+        // The cortina first in play order: its slot when undone, the track
+        // it became (the same id) when redone.
+        assert_eq!(
+            of_edit(&edit, &before, &after),
+            (item(Some(k)), item(Some(k)))
+        );
+        assert_eq!(after.track(0, 0).unwrap().id, k);
     }
 
     #[test]

@@ -10,7 +10,9 @@ use ts_rs::TS;
 
 use super::{Focus, Session, SessionError, TrackPos, focus};
 use crate::milonga::look::{DisplayLook, LookError};
-use crate::milonga::model::{EditError, ItemId, Tanda, TandaOverrides, TrackGap, TrackOverrides};
+use crate::milonga::model::{
+    EditError, ItemId, MoveTo, Tanda, TandaOverrides, TrackGap, TrackOverrides,
+};
 
 /// A change the DJ makes in the editor. One command applies any of them, so
 /// adding a kind of edit means one new variant (the command pattern; in Java,
@@ -47,6 +49,12 @@ pub enum Edit {
     /// "Clear empty tandas": removes the empty tandas that don't have a
     /// cortina on each side (`Milonga::clear_empty_tandas`).
     ClearEmptyTandas,
+    /// Moves several rows (tracks, cortinas out of their slots) to one
+    /// place, in play order (`Milonga::move_items`).
+    MoveItems {
+        ids: Vec<ItemId>,
+        to: MoveTarget,
+    },
     /// Moves a track into a cortina slot, replacing the cortina there. Its
     /// edits are left behind: a cortina shows as tagged.
     MoveTrackToCortina {
@@ -131,6 +139,37 @@ pub enum Edit {
     },
 }
 
+/// Where several rows go (`Edit::MoveItems`), counted as the milonga is
+/// before the move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum MoveTarget {
+    /// Into tanda `tanda`, before its track `index` (past the end: last).
+    Tanda { tanda: u32, index: u32 },
+    /// Into a new tanda at place `at` (the gap above that tanda), or at the
+    /// end without one.
+    NewTanda {
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        at: Option<u32>,
+    },
+}
+
+impl From<MoveTarget> for MoveTo {
+    fn from(target: MoveTarget) -> Self {
+        match target {
+            MoveTarget::Tanda { tanda, index } => MoveTo::Tanda {
+                tanda: tanda as usize,
+                index: index as usize,
+            },
+            MoveTarget::NewTanda { at } => MoveTo::NewTanda {
+                at: at.map(|at| at as usize),
+            },
+        }
+    }
+}
+
 /// Changes of one kind to one thing, close together, are one step in the
 /// history (a drag): the display looks', by what they're the look of
 /// (the milonga's, tanda `n`'s, cortina slot `n`'s). (In Java, a
@@ -152,6 +191,7 @@ impl Edit {
             Edit::MoveTrackToNewTanda { .. } | Edit::InsertTanda { .. } => "New Tanda",
             Edit::RemoveItems { .. } => "Remove Tracks",
             Edit::ClearEmptyTandas => "Clear Empty Tandas",
+            Edit::MoveItems { .. } => "Move Tracks",
             Edit::MoveTrackToCortina { .. } => "Move Track to Cortina",
             Edit::MoveCortinaToTrack { .. } => "Move Cortina to Tanda",
             Edit::MoveTanda { .. } => "Move Tanda",
@@ -203,6 +243,7 @@ impl Session {
             Edit::ClearEmptyTandas => {
                 milonga.clear_empty_tandas();
             }
+            Edit::MoveItems { ids, to } => milonga.move_items(&ids, to.into())?,
             Edit::MoveTrackToCortina { from, slot } => {
                 milonga.move_track_to_cortina(from.get(), slot as usize)?;
             }

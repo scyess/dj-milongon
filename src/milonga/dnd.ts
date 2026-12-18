@@ -7,6 +7,8 @@ import {
   type CollisionDetection,
 } from "@dnd-kit/core";
 import type { Edit } from "../ipc/bindings/Edit";
+import type { ItemId } from "../ipc/bindings/ItemId";
+import type { Row } from "./selection";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import { moveItem } from "../shared/arrays";
@@ -71,34 +73,51 @@ export function parseId(id: string | number | null): DragId | null {
 /**
  * Only consider drop zones of the kind being dragged: tandas land among
  * tandas; tracks among tracks and track areas, or in a cortina slot, the
- * new-tanda zone or a gap above a tanda when the pointer is in it (otherwise the nearest track
- * would always win); cortinas among tracks too, but only while the pointer
- * is in a tanda: let go anywhere else (its own slot, say, after a slip of
- * the mouse), a cortina stays where it is.
+ * new-tanda zone or a gap above a tanda when the pointer is in it (otherwise
+ * the nearest track would always win); cortinas among tracks too, but only
+ * while the pointer is in a tanda: let go anywhere else (its own slot, say,
+ * after a slip of the mouse), a cortina stays where it is. Several rows
+ * (`several`: the dragged row is one of several selected) go into a tanda
+ * the pointer is in, or a new tanda; never a slot (it holds one).
  */
-export const collision: CollisionDetection = (args) => {
-  const dragging = parseId(args.active.id)?.kind;
-  const only = (...kinds: string[]) =>
-    args.droppableContainers.filter((c) => kinds.includes(parseId(c.id)?.kind ?? ""));
-  if (dragging === "tanda") return closestCenter({ ...args, droppableContainers: only("tanda") });
-  if (dragging === "column") {
-    // Among its own tanda's headers.
-    const headers = args.droppableContainers.filter((c) => sameHeaderRow(args.active.id, c.id));
-    return closestCenter({ ...args, droppableContainers: headers });
-  }
-  if (dragging === "track") {
-    const within = pointerWithin({
-      ...args,
-      droppableContainers: only("slot", "newTanda", "gap"),
-    });
-    if (within.length > 0) return within;
-  }
-  if (dragging === "cortina") {
-    const inTanda = pointerWithin({ ...args, droppableContainers: only("tanda") });
-    if (inTanda.length === 0) return [];
-  }
-  return closestCorners({ ...args, droppableContainers: only("track", "tracks") });
-};
+export const collisionFor =
+  (several: boolean): CollisionDetection =>
+  (args) => {
+    const dragging = parseId(args.active.id)?.kind;
+    const only = (...kinds: string[]) =>
+      args.droppableContainers.filter((c) => kinds.includes(parseId(c.id)?.kind ?? ""));
+    if (several) {
+      // Several rows: into a new tanda (a gap, the zone below) while the
+      // pointer is in it; else among a tanda's tracks while it's in one.
+      // Moved with the keyboard there's no pointer: among the tracks.
+      if (!args.pointerCoordinates) {
+        return closestCorners({ ...args, droppableContainers: only("track", "tracks") });
+      }
+      const within = pointerWithin({ ...args, droppableContainers: only("newTanda", "gap") });
+      if (within.length > 0) return within;
+      const inTanda = pointerWithin({ ...args, droppableContainers: only("tanda") });
+      if (inTanda.length === 0) return [];
+      return closestCorners({ ...args, droppableContainers: only("track", "tracks") });
+    }
+    if (dragging === "tanda") return closestCenter({ ...args, droppableContainers: only("tanda") });
+    if (dragging === "column") {
+      // Among its own tanda's headers.
+      const headers = args.droppableContainers.filter((c) => sameHeaderRow(args.active.id, c.id));
+      return closestCenter({ ...args, droppableContainers: headers });
+    }
+    if (dragging === "track") {
+      const within = pointerWithin({
+        ...args,
+        droppableContainers: only("slot", "newTanda", "gap"),
+      });
+      if (within.length > 0) return within;
+    }
+    if (dragging === "cortina") {
+      const inTanda = pointerWithin({ ...args, droppableContainers: only("tanda") });
+      if (inTanda.length === 0) return [];
+    }
+    return closestCorners({ ...args, droppableContainers: only("track", "tracks") });
+  };
 
 /** Track ids per tanda, in display order. */
 export type Layout = string[][];
@@ -235,15 +254,15 @@ export function tandaMoveEdit(activeId: string, overId: string | null): Edit | n
   return from.index === to ? null : { kind: "moveTanda", from: from.index, to };
 }
 
-/** Where a cortina dragged into a tanda would land. */
+/** Where a cortina, or several rows, dragged into a tanda would land. */
 export type Insertion = { tanda: number; index: number };
 
 /**
- * Where a cortina being dragged would land: before the track it's over, or
+ * Where a cortina (or several rows) being dragged would land: before the track it's over, or
  * after it when it's over the track's lower half (`below`); at the end of a
  * tanda's track area. Null over anything else.
  */
-export function cortinaInsertion(
+export function insertionAt(
   layout: Layout,
   overId: string | null,
   below: boolean,
@@ -254,6 +273,34 @@ export function cortinaInsertion(
   const index = layout[over.tanda]?.indexOf(overId) ?? -1;
   if (index === -1) return null;
   return { tanda: over.tanda, index: below ? index + 1 : index };
+}
+
+/**
+ * The edit for several rows (`ids`, Rust's) dropped: into a new tanda in the
+ * gap above a tanda or the zone below the last, or at `insertion` in a
+ * tanda (counted as the milonga is before the move). Null anywhere else.
+ */
+export function rowsDrop(
+  ids: ItemId[],
+  overId: string | null,
+  insertion: Insertion | null,
+): Edit | null {
+  const over = parseId(overId);
+  if (ids.length === 0) return null;
+  if (over?.kind === "gap")
+    return { kind: "moveItems", ids, to: { kind: "newTanda", at: over.tanda } };
+  if (over?.kind === "newTanda") return { kind: "moveItems", ids, to: { kind: "newTanda" } };
+  if (!insertion) return null;
+  return { kind: "moveItems", ids, to: { kind: "tanda", ...insertion } };
+}
+
+/** The row a dragged item stands for: a track, or a cortina. */
+export function draggedRow(id: string | number | null): Row | null {
+  const dragged = parseId(id);
+  if (dragged?.kind === "track") {
+    return { kind: "track", at: { tanda: dragged.tanda, index: dragged.index } };
+  }
+  return dragged?.kind === "cortina" ? { kind: "cortina", slot: dragged.slot } : null;
 }
 
 /** The edit for a cortina dropped at `insertion`, or null. */

@@ -103,6 +103,77 @@ describe("MilongaList drag and drop", () => {
     expect(useMilongaStore.getState().dragging).toBe(false);
   });
 
+  it("moves several selected rows together to the line, the rows staying put meanwhile", async () => {
+    const rows = [
+      { kind: "track", at: { tanda: 0, index: 0 } },
+      { kind: "track", at: { tanda: 1, index: 0 } },
+    ] as const;
+    act(() => useMilongaStore.setState({ selection: { kind: "rows", rows: [...rows] } }));
+    await fire("onDragStart", drag("track:1:0"));
+    // The overlay (shown by dnd-kit during a real drag) says how many.
+    const shown = [dnd.overlay?.children].flat() as { props?: { children?: unknown } }[];
+    expect(shown.some((child) => child?.props?.children === "2 tracks")).toBe(true);
+    // Over the lower half of La yumba: after it.
+    await fire("onDragMove", dragAt("track:1:0", "track:0:1", 105, 100));
+    await fire("onDragOver", drag("track:1:0", "track:0:1"));
+    expect(
+      titlesIn(2).some((row) => row.includes("Gallo ciego")),
+      "not moved meanwhile",
+    ).toBe(true);
+    await fire("onDragEnd", dragAt("track:1:0", "track:0:1", 105, 100));
+    expect(edit).toHaveBeenCalledWith({
+      kind: "moveItems",
+      ids: [view.tandas[0].tracks[0].id, view.tandas[1].tracks[0].id],
+      to: { kind: "tanda", tanda: 0, index: 2 },
+    });
+  });
+
+  it("moves several rows dragged by a selected cortina, and nothing when let go elsewhere", async () => {
+    const cortinaView = makeView({
+      tandas: view.tandas,
+      cortinas: [makeTrackView({ title: "Fly me to the moon" })],
+    });
+    act(() => {
+      useMilongaStore.setState({
+        view: cortinaView,
+        selection: {
+          kind: "rows",
+          rows: [
+            { kind: "track", at: { tanda: 0, index: 0 } },
+            { kind: "cortina", slot: 0 },
+          ],
+        },
+      });
+    });
+    render(<MilongaList view={cortinaView} hover={null} />);
+    await fire("onDragStart", drag("cortina:0"));
+    await fire("onDragEnd", dragAt("cortina:0", "slot:0", 0, 0));
+    expect(edit, "a slot: nowhere for several").not.toHaveBeenCalled();
+    await fire("onDragStart", drag("cortina:0"));
+    await fire("onDragEnd", dragAt("cortina:0", "newTanda", 0, 0));
+    expect(edit).toHaveBeenCalledWith({
+      kind: "moveItems",
+      ids: [view.tandas[0].tracks[0].id, cortinaView.cortinaIds[0]],
+      to: { kind: "newTanda" },
+    });
+  });
+
+  it("moves several selected rows into a new tanda in a gap", async () => {
+    const rows = [
+      { kind: "track", at: { tanda: 0, index: 1 } },
+      { kind: "track", at: { tanda: 1, index: 0 } },
+    ] as const;
+    act(() => useMilongaStore.setState({ selection: { kind: "rows", rows: [...rows] } }));
+    await fire("onDragStart", drag("track:0:1"));
+    expect(document.querySelector(".tanda-gap")?.className).toContain("armed");
+    await fire("onDragEnd", dragAt("track:0:1", "gap:0", 0, 0));
+    expect(edit).toHaveBeenCalledWith({
+      kind: "moveItems",
+      ids: [view.tandas[0].tracks[1].id, view.tandas[1].tracks[0].id],
+      to: { kind: "newTanda", at: 0 },
+    });
+  });
+
   it("moves a tanda by its handle", async () => {
     await fire("onDragStart", drag("tanda:0"));
     await fire("onDragOver", drag("tanda:0", "tanda:1"));

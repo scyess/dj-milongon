@@ -108,6 +108,7 @@ impl Milonga {
         self.tanda(tanda)?;
         let source = self.slot_mut(slot).ok_or(EditError::NoSuchSlot(slot))?;
         let path = source.path.take().ok_or(EditError::EmptySlot(slot))?;
+        // The slot gets a new id; the cortina keeps its own.
         let id = source.id;
         source.id = ItemId::default();
         let tracks = &mut self
@@ -115,14 +116,97 @@ impl Milonga {
             .ok_or(EditError::NoSuchTanda(tanda))?
             .tracks;
         let at = index.min(tracks.len());
-        tracks.insert(
-            at,
-            TrackRef {
-                path,
-                overrides: TrackOverrides::default(),
-                id,
-            },
-        );
+        tracks.insert(at, TrackRef::from_cortina(path, id));
         Ok(())
     }
+
+    /// Moves several rows (tracks, and cortinas out of their slots) to one
+    /// place, in play order (several rows dragged: milestone 10, item 2).
+    /// `to` is counted as the milonga is before the move. A cortina leaves
+    /// its slot empty (with a new id; its own goes with it, as when one is
+    /// dragged alone). Tandas stay, even emptied. Ids it doesn't have, or
+    /// empty slots, are left out.
+    pub fn move_items(&mut self, ids: &[ItemId], to: MoveTo) -> Result<(), EditError> {
+        let count = self.tandas().count();
+        let ids: HashSet<ItemId> = ids.iter().copied().collect();
+        // Checked first (a bad target changes nothing); in a tanda, where it
+        // lands once the moved tracks before it there are gone.
+        let to = match to {
+            MoveTo::NewTanda { at: Some(at) } if at > count => {
+                return Err(EditError::NoSuchTanda(at));
+            }
+            MoveTo::Tanda { tanda, index } => {
+                let tracks = &self.tanda(tanda)?.tracks;
+                let moved_before = tracks
+                    .iter()
+                    .take(index)
+                    .filter(|track| ids.contains(&track.id))
+                    .count();
+                MoveTo::Tanda {
+                    tanda,
+                    index: index.min(tracks.len()) - moved_before,
+                }
+            }
+            new => new,
+        };
+        let mut moved = Vec::new();
+        for item in &mut self.items {
+            match item {
+                Item::Tanda(tanda) => {
+                    let (going, staying): (Vec<_>, Vec<_>) = std::mem::take(&mut tanda.tracks)
+                        .into_iter()
+                        .partition(|track| ids.contains(&track.id));
+                    tanda.tracks = staying;
+                    moved.extend(going);
+                }
+                Item::Cortina(slot) if ids.contains(&slot.id) => {
+                    if let Some(path) = slot.path.take() {
+                        // The slot gets a new id; the cortina keeps its own.
+                        let id = slot.id;
+                        slot.id = ItemId::default();
+                        moved.push(TrackRef::from_cortina(path, id));
+                    }
+                }
+                Item::Cortina(_) => {}
+            }
+        }
+        if moved.is_empty() {
+            return Ok(());
+        }
+        match to {
+            MoveTo::Tanda { tanda, index } => {
+                let tracks = &mut self
+                    .tanda_mut(tanda)
+                    .ok_or(EditError::NoSuchTanda(tanda))?
+                    .tracks;
+                let index = index.min(tracks.len());
+                tracks.splice(index..index, moved);
+                Ok(())
+            }
+            MoveTo::NewTanda { at } => self.insert_tanda(at.unwrap_or(count), Tanda::new(moved)),
+        }
+    }
+}
+
+impl TrackRef {
+    /// A cortina moved into a tanda: a track of its file, with no edits (a
+    /// cortina shows as tagged), keeping its id (playback and the
+    /// selection follow it).
+    fn from_cortina(path: String, id: ItemId) -> Self {
+        Self {
+            path,
+            overrides: TrackOverrides::default(),
+            id,
+        }
+    }
+}
+
+/// Where several rows go ([`Milonga::move_items`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveTo {
+    /// Into tanda `tanda`, before its track `index` (past the end: last).
+    Tanda { tanda: usize, index: usize },
+    /// Into a new tanda at place `at` (with an empty slot after it), or at
+    /// the end.
+    NewTanda { at: Option<usize> },
 }

@@ -1,6 +1,7 @@
 import { useDroppable } from "@dnd-kit/core";
 import {
   horizontalListSortingStrategy,
+  type SortingStrategy,
   SortableContext,
   useSortable,
   verticalListSortingStrategy,
@@ -21,6 +22,9 @@ import { TrackRow } from "./TrackRow";
 import { useShallow } from "zustand/react/shallow";
 import { usePreferencesStore } from "../settings/preferencesStore";
 
+/** No row makes room while several rows are dragged: they'd land at the line. */
+const STAY_PUT: SortingStrategy = () => null;
+
 type Props = {
   tanda: TandaView;
   index: number;
@@ -30,12 +34,22 @@ type Props = {
   lookup: (id: string) => TrackView | undefined;
   /** Files from Finder are being dragged over this tanda. */
   hovered: boolean;
-  /** Where a cortina being dragged here would land (a line shows it), or null. */
+  /** Where a cortina, or several rows, dragged here would land (a line shows it), or null. */
   insertAt?: number | null;
+  /** Several rows are dragged: the tracks stay put (a line shows where they'd land). */
+  still?: boolean;
 };
 
 /** One tanda: its derived header, then its tracks in play order. Both can be dragged. */
-export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt = null }: Props) {
+export function TandaBlock({
+  tanda,
+  index,
+  trackIds,
+  lookup,
+  hovered,
+  insertAt = null,
+  still = false,
+}: Props) {
   const selection = useMilongaStore((s) => s.selection);
   const select = useMilongaStore((s) => s.select);
   const removeTanda = useMilongaStore((s) => s.removeTanda);
@@ -140,7 +154,7 @@ export function TandaBlock({ tanda, index, trackIds, lookup, hovered, insertAt =
             </SortableContext>
           </tr>
         </thead>
-        <SortableContext items={trackIds} strategy={verticalListSortingStrategy}>
+        <SortableContext items={trackIds} strategy={still ? STAY_PUT : verticalListSortingStrategy}>
           <tbody
             ref={setTracksRef}
             className={

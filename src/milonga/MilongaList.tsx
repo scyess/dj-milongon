@@ -18,10 +18,11 @@ import type { TrackView } from "../ipc/bindings/TrackView";
 import { CortinaSlot } from "./CortinaSlot";
 import type { Edit } from "../ipc/bindings/Edit";
 import {
-  collision,
+  collisionFor,
   cortinaDrop,
+  draggedRow,
   gapId,
-  cortinaInsertion,
+  insertionAt,
   columnDrop,
   isBelow,
   keyboardCoordinates,
@@ -29,6 +30,7 @@ import {
   moveAcross,
   NEW_TANDA_ID,
   parseId,
+  rowsDrop,
   tandaId,
   tandaMoveEdit,
   trackDrop,
@@ -38,10 +40,13 @@ import {
 } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { useMilongaStore } from "./milongaStore";
+import { isRowSelected, selectedIds } from "./rows";
+import { describeRows, type Row } from "./selection";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { COLUMNS } from "./columns";
 import { useColumnResize, widthVariables } from "./columnWidths";
 import { TandaBlock } from "./TandaBlock";
+import type { ItemId } from "../ipc/bindings/ItemId";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 
@@ -53,9 +58,10 @@ type Props = {
 
 /**
  * The tandas and cortina slots, with drag and drop: tracks within and between
- * tandas and into cortina slots, cortinas into tandas, tandas by their
- * handle. Rust applies each move; while dragging, a local `layout` previews
- * where tracks will land, and a line where a cortina will.
+ * tandas and into cortina slots, cortinas into tandas, several selected rows
+ * together, tandas by their handle. Rust applies each move; while dragging,
+ * a local `layout` previews where one track will land, and a line where a
+ * cortina or several rows will.
  */
 // Memoized: dragging the side panel's border re-renders the pane on every
 // pointer move, and the list doesn't change with it.
@@ -63,8 +69,14 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
   const edit = useMilongaStore((s) => s.edit);
   const insertTandaAbove = useMilongaStore((s) => s.insertTandaAbove);
   const moveTrackToCortina = useMilongaStore((s) => s.moveTrackToCortina);
-  /** Where the cortina being dragged would land; null otherwise. */
+  /** Where the cortina, or the rows, being dragged would land; null otherwise. */
   const [insertion, setInsertion] = useState<Insertion | null>(null);
+  /**
+   * The selected rows, while one of them is dragged: all of them move
+   * (milestone 10, item 2); null otherwise.
+   */
+  const [several, setSeveral] = useState<{ rows: Row[]; ids: ItemId[] } | null>(null);
+  const collision = useMemo(() => collisionFor(several !== null), [several]);
   /** Track ids per tanda while a track is being dragged; null otherwise. */
   const [layout, setLayout] = useState<Layout | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -115,18 +127,19 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
     setActiveId(null);
     setInsertion(null);
     setDragging(false);
+    setSeveral(null);
   };
 
-  /** Where a cortina dragged now would land (the pointer's half of the track it's over). */
+  /** Where a cortina or rows dragged now would land (the pointer's half of the track it's over). */
   const landing = ({ active, over }: Pick<DragEndEvent, "active" | "over">) =>
-    cortinaInsertion(
+    insertionAt(
       viewLayout,
       over ? String(over.id) : null,
       isBelow(active.rect.current.translated, over?.rect),
     );
 
   const onDragMove = (event: DragMoveEvent) => {
-    if (parseId(event.active.id)?.kind !== "cortina") return;
+    if (parseId(event.active.id)?.kind !== "cortina" && !several) return;
     const next = landing(event);
     setInsertion((current) =>
       current?.tanda === next?.tanda && current?.index === next?.index ? current : next,
@@ -137,11 +150,20 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
     setDragging(true);
     setMoved(false);
     setActiveId(String(active.id));
+    // One of several selected rows: they all move, shown by a line where
+    // they'd land (the rows stay put meanwhile: owner's choice).
+    // Their ids taken now, as everything else follows items by id.
+    const { selection } = useMilongaStore.getState();
+    const row = draggedRow(active.id);
+    if (row && selection?.kind === "rows" && isRowSelected(selection, row)) {
+      setSeveral({ rows: selection.rows, ids: selectedIds(view, selection) });
+      return;
+    }
     if (parseId(active.id)?.kind === "track") setLayout(layoutOf(view));
   };
 
   const onDragOver = ({ active, over }: DragOverEvent) => {
-    if (over && parseId(active.id)?.kind === "track") {
+    if (over && parseId(active.id)?.kind === "track" && !several) {
       setLayout((current) => current && moveAcross(current, String(active.id), String(over.id)));
     }
   };
@@ -161,7 +183,9 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
       return;
     }
     let change: Edit | null;
-    if (kind === "track") {
+    if (several) {
+      change = rowsDrop(several.ids, overId, landing({ active, over }));
+    } else if (kind === "track") {
       const drop = trackDrop(layout ?? layoutOf(view), id, overId);
       change = drop.edit;
       // Show the track where it landed until Rust's new view arrives.
@@ -213,7 +237,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
                 index={i}
                 label={tanda.label}
                 hovered={hover === encodeTarget({ kind: "newTandaAt", index: i })}
-                armed={active?.kind === "track"}
+                armed={active?.kind === "track" || several !== null}
                 onInsert={() => void insertTandaAbove(tanda.id)}
               />
               <TandaBlock
@@ -223,14 +247,19 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
                 lookup={lookup}
                 hovered={hover === encodeTarget({ kind: "tanda", index: i })}
                 insertAt={insertion?.tanda === i ? insertion.index : null}
+                still={several !== null}
               />
             </Fragment>
           ))}
         </SortableContext>
-        <NewTandaZone hovered={hover === NEW_TANDA} armed={active?.kind === "track"} />
+        <NewTandaZone
+          hovered={hover === NEW_TANDA}
+          armed={active?.kind === "track" || several !== null}
+        />
       </div>
       <DragOverlay dropAnimation={moved ? null : undefined}>
-        {active?.kind === "track" && activeId && (
+        {several && <div className="drag-preview">{describeRows(several.rows)}</div>}
+        {!several && active?.kind === "track" && activeId && (
           <div className="drag-preview">{lookup(activeId)?.track.title}</div>
         )}
         {active?.kind === "tanda" && (
@@ -239,7 +268,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
         {active?.kind === "column" && (
           <div className="drag-preview">{COLUMNS[active.column].label}</div>
         )}
-        {active?.kind === "cortina" && (
+        {!several && active?.kind === "cortina" && (
           <div className="drag-preview">{view.cortinas[active.slot]?.track.title}</div>
         )}
       </DragOverlay>
@@ -265,7 +294,7 @@ function TandaGap({
   label: string;
   /** Files from Finder are over it. */
   hovered: boolean;
-  /** A track is being dragged. */
+  /** A track, or several rows, are being dragged. */
   armed: boolean;
   onInsert: () => void;
 }) {
@@ -297,7 +326,8 @@ function TandaGap({
 /**
  * "Drop here to start a new tanda": a target for files from Finder and for
  * tracks dragged within the milonga. It fills the space below the last tanda,
- * and shows its outline (`armed`) while a track is being dragged.
+ * and shows its outline (`armed`) while a track, or several rows, are being
+ * dragged.
  */
 function NewTandaZone({ hovered, armed }: { hovered: boolean; armed: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: NEW_TANDA_ID });

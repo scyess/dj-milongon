@@ -32,7 +32,7 @@ export function TrackRow({
   /** The columns, in the DJ's order (after the track number). */
   columns: TrackColumn[];
   position: number;
-  /** A cortina being dragged would land just above this track. */
+  /** A cortina, or several rows, being dragged would land just above this track. */
   insertBefore: boolean;
 }) {
   const selection = useMilongaStore((s) => s.selection);

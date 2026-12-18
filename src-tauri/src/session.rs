@@ -30,7 +30,7 @@ use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
 mod edit;
 mod focus;
 mod history;
-pub use edit::Edit;
+pub use edit::{Edit, MoveTarget};
 pub use focus::{Focus, Section};
 use history::History;
 
@@ -1054,6 +1054,39 @@ mod tests {
             Some("Remove Tracks")
         );
         assert_eq!(titles(&session.view()), [vec!["A", "B"], vec!["C"]]);
+    }
+
+    #[test]
+    fn several_rows_move_in_one_step_from_the_pages_json() {
+        let mut session = two_tandas();
+        let view = session.view();
+        let (a, c) = (view.tandas[0].tracks[0].id, view.tandas[1].tracks[0].id);
+        let json = format!(
+            r#"{{"kind": "moveItems", "ids": [{}, {}], "to": {{"kind": "newTanda"}}}}"#,
+            serde_json::to_string(&a).unwrap(),
+            serde_json::to_string(&c).unwrap()
+        );
+        session.apply(serde_json::from_str(&json).unwrap()).unwrap();
+        assert_eq!(titles(&session.view()), [vec!["B"], vec![], vec!["A", "C"]]);
+        let (action, focus) = session.undo().unwrap();
+        assert_eq!(action, "Move Tracks");
+        assert_eq!(
+            focus,
+            Focus::Item {
+                id: a,
+                section: None
+            }
+        );
+        assert_eq!(titles(&session.view()), [vec!["A", "B"], vec!["C"]]);
+        let into: MoveTarget =
+            serde_json::from_str(r#"{"kind": "tanda", "tanda": 1, "index": 1}"#).unwrap();
+        session
+            .apply(Edit::MoveItems {
+                ids: vec![a],
+                to: into,
+            })
+            .unwrap();
+        assert_eq!(titles(&session.view()), [vec!["B"], vec!["C", "A"]]);
     }
 
     #[test]
