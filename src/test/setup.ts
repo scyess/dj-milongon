@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { clearMocks } from "@tauri-apps/api/mocks";
+import { resetDisplayWindow } from "../display/useDisplayWindow";
 
 // jsdom does no layout, so it has no elementFromPoint. Define one that finds
 // nothing; tests that need a drop target stub it (see aimAt in ./milonga.ts).
@@ -29,4 +30,6 @@ afterEach(() => {
   clearMocks();
   // Undo vi.spyOn() stubs such as aimAt().
   vi.restoreAllMocks();
+  // The display window's state is shared (a store): fresh for each test.
+  resetDisplayWindow();
 });

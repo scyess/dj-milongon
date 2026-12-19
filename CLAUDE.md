@@ -48,7 +48,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
   - During a tanda: the tanda header, the tracks numbered in two columns with the playing one highlighted (its number becomes ▶), and the previous and next tandas' headers. A track's orchestra appears under it only if it differs from the tanda's.
   - During a cortina: a "Cortina" heading, the cortina's title (highlighted, exactly as tagged) and artist, and the previous and next tandas' headers, placed as during a tanda.
   - Every header field (orchestra, singer, years, style, genre, in that order) shows only when the tanda has it.
-  - Its look (background color, an image fitted inside it and how far it fades into that color, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display). A tanda or cortina slot can have its own look, used while it plays (its tab's Display section: "Use Milonga Display" unchecked); between items the display keeps the last item's look, and when stopped shows the milonga's. The fonts are bundled, so they work offline.
+  - Its look (background color, an image fitted inside it and how far it fades into that color, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display, as does the 🖥️ by the milonga's name). A tanda or cortina slot can have its own look, used while it plays (its tab's Display section: "Use Milonga Display" unchecked); between items the display keeps the last item's look, and when stopped shows the milonga's. The fonts are bundled, so they work offline.
 - **Preview:** a second audio output (headphones), independent of the main output.
 - **No library:** tracks are dragged from Finder (files or folders) straight onto the milonga. There is no separate track library or index.
 - **Track references:** absolute file paths. Missing files are flagged and can't be played. Repairing missing paths (searching a chosen folder) is planned for later (see "Later" in `docs/PLAN.md`).
@@ -94,7 +94,7 @@ src-tauri/src/
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features (useDragResize.ts and resize.ts: what every resize handle shares, the
-                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings and About; ProblemBanner.tsx: the warning when something went wrong inside the app; textField.ts: ⌘Z in a text field is its typing's; platform.ts: ⌘ on a Mac, Ctrl elsewhere)
+                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings, About and the display's dialog (`useModal`: open, close, the focus given back); ProblemBanner.tsx: the warning when something went wrong inside the app; textField.ts: ⌘Z in a text field is its typing's; platform.ts: ⌘ on a Mac, Ctrl elsewhere)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
   milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; SideDivider.tsx and sideWidth.ts: the border that resizes it; panel/: one file per tab's view
@@ -102,7 +102,8 @@ src/
                         change brought into view; rows.ts and clickMode.ts: selecting several rows) player/
   settings/             the Settings window (Settings… in the app menu; in the File menu on Windows) and the preferences and tag mapping stores; useAppearance applies the light or dark choice to the main window's page
   display/              the display window's page (display.html → main.tsx), and the main window's Display section
-                        (opening the window, and the look; App passes it to the side panel)
+                        (opening the window, and the look; App passes it to the side panel) and the 🖥️ by the milonga's name
+                        (App passes it to the pane), sharing the window's state (useDisplayWindow.ts: one store)
 ```
 
 Rules:

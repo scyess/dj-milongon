@@ -26,7 +26,14 @@ const NEW_TANDA = encodeTarget({ kind: "newTanda" });
  * last tanda (starts a new tanda at the end). `belowDetails`
  * goes at the bottom of the side panel (App puts the Display section there).
  */
-export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
+export function MilongaPane({
+  belowDetails,
+  byTitle,
+}: {
+  belowDetails?: ReactNode;
+  /** After the milonga's name (App puts the display's 🖥️ there). */
+  byTitle?: ReactNode;
+}) {
   useReveal();
   const view = useMilongaStore((s) => s.view);
   const busy = useMilongaStore((s) => s.busy);
@@ -132,6 +139,7 @@ export function MilongaPane({ belowDetails }: { belowDetails?: ReactNode }) {
       <div className="milonga-toolbar" style={{ gridTemplateColumns: sideColumns(sideWidth) }}>
         <div className="milonga-toolbar-main">
           <MilongaTitle view={view} />
+          {byTitle}
           <ClearEmptyTandas />
           <ResetColumns />
         </div>

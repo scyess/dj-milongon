@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DisplayButton } from "./display/DisplayButton";
 import { DisplayPanel } from "./display/DisplayPanel";
 import { getAppVersion } from "./ipc/commands";
 import type { FileMenu } from "./ipc/bindings/FileMenu";
@@ -183,6 +184,7 @@ function App() {
       <ProblemBanner behind={behind} />
       <main className="app-panes">
         <MilongaPane
+          byTitle={<DisplayButton />}
           belowDetails={
             <DisplayPanel
               look={view?.display ?? null}

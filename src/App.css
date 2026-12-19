@@ -299,7 +299,31 @@ html {
 .modal-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
   margin-top: 16px;
+}
+
+/* 🖥️ by the milonga's name: Open display, or, with 🚫 over it, Close. */
+.display-button {
+  position: relative;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.display-button-off {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+
+.modal.display-dialog {
+  width: min(380px, 100%);
 }
 
 /* The cortina folder in Settings: its name, with the full path on hover. */
