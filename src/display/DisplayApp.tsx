@@ -15,6 +15,7 @@ import {
 } from "../ipc/display";
 import { details, oneLine } from "./format";
 import { lookStyle } from "./look";
+import { listening } from "../shared/listening";
 import "./display.css";
 
 /**
@@ -30,15 +31,13 @@ function useFromRust<T>(
   const [value, setValue] = useState(initial);
   useEffect(() => {
     let cancelled = false;
-    let unlisten: (() => void) | undefined;
     let heard = false;
-    subscribe((next) => {
-      heard = true;
-      setValue(next);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
+    const stop = listening(
+      subscribe((next) => {
+        heard = true;
+        setValue(next);
+      }),
+    );
     ask()
       .then((current) => {
         if (!heard && !cancelled) setValue(current);
@@ -46,7 +45,7 @@ function useFromRust<T>(
       .catch(() => {});
     return () => {
       cancelled = true;
-      unlisten?.();
+      stop();
     };
     // `ask` and `subscribe` are module functions: they never change.
     // eslint-disable-next-line react-hooks/exhaustive-deps

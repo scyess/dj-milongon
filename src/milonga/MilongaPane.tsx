@@ -16,6 +16,7 @@ import "./milonga.css";
 import { useReveal } from "./useReveal";
 import { toggleKey } from "../shared/platform";
 import { isTextField } from "../shared/textField";
+import { listening } from "../shared/listening";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 
@@ -84,10 +85,6 @@ export function MilongaPane({
   }, [removeSelected, select, selectAll]);
 
   useEffect(() => {
-    // Subscribing is async, so the component may unmount before it finishes;
-    // `cancelled` makes sure we still unsubscribe in that case.
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
     const encoded = (point: Point) => {
       const target = dropTargetAt(point);
       return target ? encodeTarget(target) : null;
@@ -96,24 +93,19 @@ export function MilongaPane({
       setDragging(false);
       setHover(null);
     };
-    onFileDrop({
-      onOver: (point) => {
-        setDragging(true);
-        setHover(encoded(point));
-      },
-      onLeave: stopDragging,
-      onDrop: (paths, point) => {
-        stopDragging();
-        void drop(paths, dropTargetAt(point));
-      },
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    return listening(
+      onFileDrop({
+        onOver: (point) => {
+          setDragging(true);
+          setHover(encoded(point));
+        },
+        onLeave: stopDragging,
+        onDrop: (paths, point) => {
+          stopDragging();
+          void drop(paths, dropTargetAt(point));
+        },
+      }),
+    );
   }, [drop]);
 
   const tandas = view?.tandas ?? [];

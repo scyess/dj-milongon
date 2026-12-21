@@ -106,7 +106,7 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
     ...initialPlayerState,
 
     start: async () => {
-      const unlisten = await Promise.all([
+      const started = await Promise.allSettled([
         ipc.onPlayback((playback) => set({ playback })),
         ipc.onPreview((preview) => set({ preview })),
         // An error from pressing ▶ while it was unplugged no longer applies,
@@ -116,6 +116,13 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
           void get().refreshDevices();
         }),
       ]);
+      const unlisten = started.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+      const failed = started.find((s) => s.status === "rejected");
+      if (failed) {
+        // Those that did start are stopped: nothing could stop them later.
+        unlisten.forEach((fn) => fn());
+        throw failed.reason;
+      }
       await get().refresh();
       return () => unlisten.forEach((fn) => fn());
     },

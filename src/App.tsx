@@ -11,6 +11,7 @@ import { useCortinaFolderStore } from "./milonga/cortinaFolderStore";
 import { playStart, selectedFile } from "./milonga/selection";
 import { PlayerBar } from "./player/PlayerBar";
 import { modalOpen } from "./shared/modal";
+import { listening } from "./shared/listening";
 import { MAC } from "./shared/platform";
 import { undoOrRedo } from "./shared/textField";
 import { usePreferencesStore } from "./settings/preferencesStore";
@@ -125,54 +126,31 @@ function App() {
   // The File menu: as the shortcuts (asking first, for New and Open, about
   // unsaved changes or the music playing). Not behind the Settings window.
   useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    onFileMenu((action) => {
-      if (modalOpen()) return;
-      // A field being typed in keeps its text: its edit goes first.
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      void fileMenu(action);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    return listening(
+      onFileMenu((action) => {
+        if (modalOpen()) return;
+        // A field being typed in keeps its text: its edit goes first.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        void fileMenu(action);
+      }),
+    );
   }, []);
 
   // The Edit menu's Undo and Redo: as their shortcuts.
   useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    onEditMenu(history).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    return listening(onEditMenu(history));
   }, []);
 
   // Closing the window (or quitting) with unsaved changes asks first.
   useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    onCloseRequested(() => {
-      // A field being typed in commits on blur, so its edit is queued before
-      // the question (as for ⌘N/⌘O/⌘S).
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      return useMilongaStore.getState().confirmClose();
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    return listening(
+      onCloseRequested(() => {
+        // A field being typed in commits on blur, so its edit is queued before
+        // the question (as for ⌘N/⌘O/⌘S).
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        return useMilongaStore.getState().confirmClose();
+      }),
+    );
   }, []);
 
   return (

@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { DisplaySetup } from "../ipc/bindings/DisplaySetup";
 import { closeDisplay, getDisplaySetup, onDisplayOpen, openDisplay } from "../ipc/display";
 import { message } from "../shared/message";
+import { listening } from "../shared/listening";
 
 /** The "Display on" value for "In a window" (monitors are listed by name). */
 export const IN_A_WINDOW = "";
@@ -83,22 +84,16 @@ let stopListening: (() => void) | undefined;
 function retain(): () => void {
   users += 1;
   if (users === 1) {
-    let cancelled = false;
     void refresh();
-    onDisplayOpen((open) => {
-      const { setup } = get();
-      if (setup) set({ setup: { ...setup, open } });
-      // Closed (from here or its own window): the list was locked while it
-      // was open, so monitors plugged in meanwhile are read now.
-      if (!open) void refresh();
-    }).then((fn) => {
-      if (cancelled) fn();
-      else stopListening = fn;
-    });
-    // Until Rust has the listener: stopping means "drop it when it comes".
-    stopListening = () => {
-      cancelled = true;
-    };
+    stopListening = listening(
+      onDisplayOpen((open) => {
+        const { setup } = get();
+        if (setup) set({ setup: { ...setup, open } });
+        // Closed (from here or its own window): the list was locked while it
+        // was open, so monitors plugged in meanwhile are read now.
+        if (!open) void refresh();
+      }),
+    );
   }
   let released = false;
   return () => {

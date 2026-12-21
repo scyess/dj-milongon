@@ -8,6 +8,7 @@ import type { PlayPos } from "../ipc/bindings/PlayPos";
 import { formatDuration } from "../shared/duration";
 import { describeItem, titleForPath } from "./nowPlaying";
 import { usePlayerStore } from "./playerStore";
+import { listening } from "../shared/listening";
 import "./player.css";
 
 /**
@@ -27,19 +28,7 @@ export function PlayerBar({ view, startAt }: { view: MilongaView | null; startAt
 
   // Playback state comes from Rust: fetch it, then follow its events.
   useEffect(() => {
-    let cancelled = false;
-    let stop: (() => void) | undefined;
-    void usePlayerStore
-      .getState()
-      .start()
-      .then((fn) => {
-        if (cancelled) fn();
-        else stop = fn;
-      });
-    return () => {
-      cancelled = true;
-      stop?.();
-    };
+    return listening(usePlayerStore.getState().start());
   }, []);
 
   return (

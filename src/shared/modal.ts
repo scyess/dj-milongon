@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { listening } from "./listening";
 
 /**
  * True while a modal window (Settings, About) is open over the main window. The
@@ -69,17 +70,7 @@ export function useModalOpener<D = undefined>(
   const modal = useModal<D>();
   const { show } = modal;
   useEffect(() => {
-    // Subscribing is async: unsubscribe even if unmounted before it's done.
-    let cancelled = false;
-    let unlisten: UnlistenFn | undefined;
-    subscribe(show).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    return listening(subscribe(show));
   }, [subscribe, show]);
   return modal;
 }

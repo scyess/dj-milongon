@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { onProblem } from "../ipc/problems";
 import { showProblemLog } from "../ipc/settings";
+import { listening } from "./listening";
 
 /**
  * Across the top of the window when something went wrong inside the app,
@@ -19,17 +20,7 @@ export function ProblemBanner({ behind }: { behind: boolean }) {
   const [hidden, setHidden] = useState({ behind: false, failures: 0 });
 
   useEffect(() => {
-    // Subscribing is async: unsubscribe even if unmounted before it's done.
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-    onProblem(() => setFailures((n) => n + 1)).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+    return listening(onProblem(() => setFailures((n) => n + 1)));
   }, []);
 
   const showBehind = behind && !hidden.behind;

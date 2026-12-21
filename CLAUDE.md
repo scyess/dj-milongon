@@ -94,7 +94,7 @@ src-tauri/src/
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features (useDragResize.ts and resize.ts: what every resize handle shares, the
-                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings, About and the display's dialog (`useModal`: open, close, the focus given back); ProblemBanner.tsx: the warning when something went wrong inside the app; textField.ts: ⌘Z in a text field is its typing's; platform.ts: ⌘ on a Mac, Ctrl elsewhere)
+                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings, About and the display's dialog (`useModal`: open, close, the focus given back); ProblemBanner.tsx: the warning when something went wrong inside the app; textField.ts: ⌘Z in a text field is its typing's; platform.ts: ⌘ on a Mac, Ctrl elsewhere; listening.ts: listening to Rust, stoppable even before it's ready)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
   milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; SideDivider.tsx and sideWidth.ts: the border that resizes it; panel/: one file per tab's view
