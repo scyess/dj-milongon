@@ -97,6 +97,16 @@ pub fn of_edit(edit: &Edit, before: &Milonga, after: &Milonga) -> (Focus, Focus)
             let ids: Vec<ItemId> = changes.iter().map(|change| change.id).collect();
             both(item(first_row(&ids, before)))
         }
+        Edit::RepairPaths { .. } => {
+            // The first row repaired, in play order.
+            let changed: Vec<ItemId> = before
+                .row_paths()
+                .zip(after.row_paths())
+                .filter(|(was, now)| was != now)
+                .map(|((id, _), _)| id)
+                .collect();
+            both(item(first_row(&changed, before)))
+        }
         Edit::MoveItems { ref ids, .. } => {
             // The first of them, in play order, where it was or went.
             both(item(first_row(ids, before)))

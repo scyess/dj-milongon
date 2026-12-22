@@ -2,11 +2,72 @@
 //! More of [`Milonga`]'s methods, in their own file, as `layout.rs` is;
 //! tested with the rest, in `model`'s tests.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use super::{EditError, Item, ItemId, Milonga, Tanda, TrackOverrides, TrackRef};
 
+/// A missing file found elsewhere ("Try to find missing files"): the rows
+/// with the file at `from` now play the one at `to`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PathMove {
+    pub from: String,
+    pub to: String,
+}
+
 impl Milonga {
+    /// Every row's id and file, in play order: the tracks, and the cortina
+    /// slots (an empty one's file is `None`).
+    pub fn row_paths(&self) -> impl Iterator<Item = (ItemId, Option<&str>)> {
+        self.items.iter().flat_map(|item| {
+            // A tanda's rows or a slot's one, as one type: an Option is
+            // iterable (none or one), so no boxing is needed.
+            let (tracks, slot) = match item {
+                Item::Tanda(tanda) => (Some(tanda.tracks.iter()), None),
+                Item::Cortina(slot) => (None, Some((slot.id, slot.path.as_deref()))),
+            };
+            (tracks.into_iter().flatten())
+                .map(|track| (track.id, Some(track.path.as_str())))
+                .chain(slot)
+        })
+    }
+
+    /// Points each row whose file is a move's `from` at its `to`: every
+    /// such row, or only the row `only`. Their edits stay. How many of the
+    /// moves were used (files repaired, however many rows each).
+    pub fn repair_paths(&mut self, moves: &[PathMove], only: Option<ItemId>) -> usize {
+        let to: HashMap<&str, &str> = (moves.iter())
+            .map(|m| (m.from.as_str(), m.to.as_str()))
+            .collect();
+        let mut used: HashSet<&str> = HashSet::new();
+        let mut repair = |id: ItemId, path: &mut String| {
+            if only.is_none_or(|only| only == id)
+                && let Some((&from, &new)) = to.get_key_value(path.as_str())
+            {
+                used.insert(from);
+                new.clone_into(path);
+            }
+        };
+        for item in &mut self.items {
+            match item {
+                Item::Tanda(tanda) => {
+                    for track in &mut tanda.tracks {
+                        repair(track.id, &mut track.path);
+                    }
+                }
+                Item::Cortina(slot) => {
+                    if let Some(path) = &mut slot.path {
+                        repair(slot.id, path);
+                    }
+                }
+            }
+        }
+        used.len()
+    }
+
     /// Removes the tracks with these ids, and empties the cortina slots with
     /// them (several rows selected, then Delete). Tandas stay, even emptied
     /// (the owner's rule, 2026-12-17: "Clear empty tandas" removes them). Ids

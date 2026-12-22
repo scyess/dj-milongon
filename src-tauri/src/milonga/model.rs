@@ -19,7 +19,7 @@ use super::look::DisplayLook;
 mod layout;
 // The tracks' edits: removing and moving them (more of `Milonga`'s methods).
 mod tracks;
-pub use tracks::MoveTo;
+pub use tracks::{MoveTo, PathMove};
 
 /// An edit that refers to something that isn't there. The UI only sends
 /// positions it got from the current view, so this means it's out of date.

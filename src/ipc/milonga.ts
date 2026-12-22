@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
+import type { ItemId } from "./bindings/ItemId";
+import type { Repaired } from "./bindings/Repaired";
 import type { DropResult } from "./bindings/DropResult";
 import type { FileMenu } from "./bindings/FileMenu";
 import type { EditMenu } from "./bindings/EditMenu";
@@ -66,6 +68,30 @@ export function redoMilonga(): Promise<Undone> {
 /** Edit → Undo or Redo, chosen in the menu. */
 export function onEditMenu(handle: (action: EditMenu) => void): Promise<UnlistenFn> {
   return listen<EditMenu>("edit-menu", (event) => handle(event.payload));
+}
+
+/**
+ * "Try to find missing files": looks for the milonga's missing files (or
+ * only the row `only`'s) in `folder` and its subfolders, putting those
+ * found in their place; remembers the folder.
+ */
+export function repairMilonga(folder: string, only: ItemId | null = null): Promise<Repaired> {
+  return invoke<Repaired>("milonga_repair", { folder, only });
+}
+
+/** The folder "Try to find missing files" last searched, if it's still there. */
+export function getRepairFolder(): Promise<string | null> {
+  return invoke<string | null>("repair_folder");
+}
+
+/** Asks which folder to look for missing files in, starting in `start` (if any). */
+export function pickRepairFolder(start: string | null): Promise<string | null> {
+  return open({
+    title: "Choose a place to look for missing files.",
+    directory: true,
+    multiple: false,
+    defaultPath: start ?? undefined,
+  });
 }
 
 /** "Write changes back to original file": saves a track's overrides into its audio file's tags. */

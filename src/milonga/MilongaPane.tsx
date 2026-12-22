@@ -9,6 +9,7 @@ import { MilongaTitle } from "./MilongaTitle";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { ResetColumns } from "./ResetColumns";
 import { ClearEmptyTandas } from "./ClearEmptyTandas";
+import { RepairButton } from "./RepairButton";
 import { SideDivider } from "./SideDivider";
 import { SidePanel } from "./SidePanel";
 import { sideColumns } from "./sideWidth";
@@ -132,8 +133,11 @@ export function MilongaPane({
         <div className="milonga-toolbar-main">
           <MilongaTitle view={view} />
           {byTitle}
-          <ClearEmptyTandas />
-          <ResetColumns />
+          <div className="milonga-toolbar-end">
+            <RepairButton />
+            <ClearEmptyTandas />
+            <ResetColumns />
+          </div>
         </div>
         <span
           className="milonga-status"
@@ -145,7 +149,13 @@ export function MilongaPane({
           {busy ? "Working…" : summary}
         </span>
       </div>
-      {notice && <p className="milonga-notice">{notice}</p>}
+      {notice && (
+        // At the right of the list's column, by the buttons that give most
+        // notices ("Repair milonga", "Clear empty tandas").
+        <div className="milonga-notice-row" style={{ gridTemplateColumns: sideColumns(sideWidth) }}>
+          <p className="milonga-notice">{notice}</p>
+        </div>
+      )}
       {error && (
         <p className="milonga-error" role="alert">
           {error}

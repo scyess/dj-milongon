@@ -16,6 +16,8 @@ pub enum CommandError {
     Tags(#[from] TagError),
     #[error("that file isn't in the open milonga")]
     NotInMilonga,
+    #[error("that folder isn't there any more")]
+    NoFolder,
     #[error("there are no unsaved changes to restore")]
     NoRecovery,
     #[error("display window: {0}")]

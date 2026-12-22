@@ -5,7 +5,9 @@ use super::display::{close_display, follow_display};
 use super::menu::{refresh_menu, show_undo_redo};
 use super::state::Swap;
 use super::*;
-use crate::session::Focus;
+use crate::milonga::model::{ItemId, PathMove};
+use crate::session::{Focus, read_files};
+use crate::tracks::find::{Found, find_missing, written_name};
 
 /// The open milonga.
 #[tauri::command]
@@ -151,6 +153,100 @@ pub struct Undone {
     /// Where the change shows, for the page to take the DJ there.
     #[ts(optional = nullable)]
     pub focus: Option<Focus>,
+}
+
+/// What "Try to find missing files" did, for the page's notice. Counted in
+/// files (one used in several rows counts once); named by file name.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Repaired {
+    pub view: MilongaView,
+    /// The missing files looked for.
+    pub missing: u32,
+    /// Those found, now in the milonga.
+    pub found: u32,
+    /// Those with no file of their name in the folder.
+    pub not_found: Vec<String>,
+    /// Those with several files of their name, none a better match: left alone.
+    pub unclear: Vec<String>,
+}
+
+/// "Try to find missing files": looks for the milonga's missing files (or
+/// only the row `only`'s) in `folder` and its subfolders, and puts those
+/// found in their place, one step to undo. The folder is remembered for
+/// next time. The search and the tags are read with no lock held.
+#[tauri::command]
+pub async fn milonga_repair<R: Runtime>(
+    app: AppHandle<R>,
+    folder: String,
+    only: Option<ItemId>,
+) -> Result<Repaired, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        let root = PathBuf::from(&folder);
+        if !root.is_dir() {
+            return Err(CommandError::NoFolder);
+        }
+        let asked = state.session()?.to_repair(only);
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        if asked.missing.is_empty() {
+            // Nothing to look for: no folder searched, none remembered.
+            return Ok(Repaired {
+                view: state.session()?.view(),
+                missing: 0,
+                found: 0,
+                not_found: Vec::new(),
+                unclear: Vec::new(),
+            });
+        }
+        {
+            let mut settings = state.settings()?;
+            state.remember(&mut settings, "remembering the repair folder", |s| {
+                s.repair_folder = Some(folder);
+            });
+        }
+        let mapping = state.tag_mapping()?;
+        let Found {
+            moves,
+            not_found,
+            unclear,
+        } = find_missing(&asked.missing, &root);
+        let found = |mapping| read_files(moves.iter().map(|(_, to)| to.as_str()), mapping);
+        let mut read = found(&mapping);
+        let mut session = state.session()?;
+        // The DJ changed the tag mapping meanwhile, and its re-read may
+        // already be done: read them again with it (rare, so under the lock).
+        let now = state.tag_mapping()?;
+        if now != mapping {
+            read = found(&now);
+        }
+        let moves = (moves.into_iter())
+            .map(|(from, to)| PathMove { from, to })
+            .collect();
+        let repaired = session.repair(&asked, moves, only, read)?;
+        milonga_changed(&handle, state, &session)?;
+        let names = |paths: Vec<String>| paths.iter().map(|p| written_name(p)).collect();
+        Ok(Repaired {
+            view: session.view(),
+            missing: count(asked.missing.len()),
+            found: count(repaired),
+            not_found: names(not_found),
+            unclear: names(unclear),
+        })
+    })
+    .await
+}
+
+/// Where "Try to find missing files" starts its folder dialog: the folder
+/// it last searched, if it's still there.
+#[tauri::command]
+pub async fn repair_folder<R: Runtime>(app: AppHandle<R>) -> Result<Option<String>, CommandError> {
+    blocking(app, |state| {
+        let folder = state.settings()?.get().repair_folder.clone();
+        Ok(folder.filter(|folder| Path::new(folder).is_dir()))
+    })
+    .await
 }
 
 /// Takes back the milonga's last change (Edit → Undo, ⌘Z).

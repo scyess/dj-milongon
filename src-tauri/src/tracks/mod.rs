@@ -6,6 +6,7 @@
 //!
 //! Also the cortina folder's list ([`read_cortina_folder`]).
 
+pub mod find;
 pub mod scan;
 pub mod tags;
 pub mod write;

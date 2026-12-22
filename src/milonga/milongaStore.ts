@@ -9,7 +9,7 @@ import type { Replaced } from "../ipc/bindings/Replaced";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
 import * as ipc from "../ipc/milonga";
 import { usePlayerStore } from "../player/playerStore";
-import { describeDrop } from "./format";
+import { describeDrop, describeRepair } from "./format";
 import { countOverrides, overriddenFields } from "./overrides";
 import { allRows, clickRow, rowsOf, selectedIds, type ClickMode } from "./rows";
 import { writePlan } from "./panel/bulk";
@@ -123,6 +123,12 @@ export type MilongaState = {
   writeTracksTags: () => Promise<void>;
   /** "Write changes back to original file" for a track, after asking. */
   writeTags: (at: TrackPos) => Promise<void>;
+  /**
+   * "Try to find missing files" in `folder` (chosen by the DJ): the
+   * milonga's missing files, or only the row `only`'s. One step to undo;
+   * a notice says how it went.
+   */
+  repairMissing: (folder: string, only?: ItemId) => Promise<void>;
   /** `target` is null when the drop missed every drop target. */
   drop: (paths: string[], target: DropTarget | null) => Promise<void>;
   /**
@@ -530,6 +536,12 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       }),
 
     writeTags: (at) => enqueue(() => writeTagsAt(at)),
+
+    repairMissing: (folder, only) =>
+      enqueue(async () => {
+        const result = await ipc.repairMilonga(folder, only ?? null);
+        show(result.view, { notice: describeRepair(result) });
+      }),
 
     writeTracksTags: () =>
       enqueue(async () => {

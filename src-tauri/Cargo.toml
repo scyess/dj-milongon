@@ -37,6 +37,10 @@ tauri-plugin-dialog = "2.8.4"
 tauri-plugin-single-instance = "2.5.5"
 serde-saphyr = "2.2.0"
 rodio = { version = "0.23", default-features = false, features = ["playback", "flac", "mp3", "mp4", "symphonia-alac", "vorbis", "wav"] }
+# Comparing file names written on different systems ("Try to find missing
+# files"): a Mac drive may name "Corazón" with a separate accent mark. The
+# Unicode project's own, already built for Tauri's URLs: nothing new.
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 
 
 # The libraries optimized in dev builds too (`npm run tauri dev`), and so in

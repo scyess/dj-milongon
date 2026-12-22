@@ -64,6 +64,10 @@ pub struct Settings {
     /// File menu's Open Recent (`recent`).
     #[serde(default, deserialize_with = "or_default")]
     pub recent_milongas: Vec<String>,
+    /// The folder "Try to find missing files" last searched: where its
+    /// folder dialog starts next time, if it's still there.
+    #[serde(default)]
+    pub repair_folder: Option<String>,
 }
 
 /// A part of the settings that can't be read (hand-edited, or from a later
@@ -286,6 +290,7 @@ mod tests {
                 ..TagMapping::default()
             },
             recent_milongas: vec!["/m/Saturday.milonga".into()],
+            repair_folder: Some("/Volumes/Tango".into()),
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);

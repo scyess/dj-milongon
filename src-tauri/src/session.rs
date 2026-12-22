@@ -30,9 +30,11 @@ use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
 mod edit;
 mod focus;
 mod history;
+mod repair;
 pub use edit::{Edit, MoveTarget, TrackChange};
 pub use focus::{Focus, Section};
 use history::History;
+pub use repair::ToRepair;
 
 /// Where dropped tracks go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -170,6 +172,8 @@ pub enum SessionError {
     MissingFile,
     #[error(transparent)]
     Look(#[from] LookError),
+    #[error("another milonga was opened while looking, so nothing was repaired")]
+    Replaced,
 }
 
 /// A file's tags, and whether it existed when last read.

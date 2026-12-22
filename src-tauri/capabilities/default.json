@@ -24,6 +24,8 @@
     "allow-milonga-undo",
     "allow-milonga-redo",
     "allow-milonga-write-tags",
+    "allow-milonga-repair",
+    "allow-repair-folder",
     "allow-preferences",
     "allow-preferences-set",
     "allow-audio-volumes",

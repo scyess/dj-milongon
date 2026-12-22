@@ -127,6 +127,8 @@ pub fn app<R: Runtime>(
             commands::milonga::milonga_undo,
             commands::milonga::milonga_redo,
             commands::milonga::milonga_write_tags,
+            commands::milonga::milonga_repair,
+            commands::milonga::repair_folder,
             commands::playback::playback_view,
             commands::playback::playback_play_from,
             commands::playback::playback_transport,

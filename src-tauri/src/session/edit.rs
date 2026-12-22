@@ -11,7 +11,8 @@ use ts_rs::TS;
 use super::{Focus, Session, SessionError, TrackPos, focus};
 use crate::milonga::look::{DisplayLook, LookError};
 use crate::milonga::model::{
-    EditError, ItemId, MoveTo, Tanda, TandaOverrides, TrackField, TrackGap, TrackOverrides,
+    EditError, ItemId, MoveTo, PathMove, Tanda, TandaOverrides, TrackField, TrackGap,
+    TrackOverrides,
 };
 
 /// A change the DJ makes in the editor. One command applies any of them, so
@@ -92,6 +93,15 @@ pub enum Edit {
     SetTracksField {
         field: TrackField,
         changes: Vec<TrackChange>,
+    },
+    /// "Try to find missing files": the rows with each move's missing file
+    /// play the file found for it (all of them, or only the row `only`).
+    /// One step to undo, however many rows.
+    RepairPaths {
+        moves: Vec<PathMove>,
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        only: Option<ItemId>,
     },
     SetTandaOverrides {
         index: u32,
@@ -217,6 +227,7 @@ impl Edit {
             Edit::ClearCortina { .. } => "Remove Cortina",
             Edit::SetTrackOverrides { .. } => "Edit Track",
             Edit::SetTracksField { .. } => "Edit Tracks",
+            Edit::RepairPaths { .. } => "Repair Missing Files",
             Edit::SetTandaOverrides { .. } => "Edit Tanda",
             Edit::SetFadeMs { .. } => "Fade Time",
             Edit::SetTrackGap { .. } => "Gap",
@@ -291,6 +302,9 @@ impl Session {
                         field.copy(&overrides, &mut track.overrides);
                     }
                 }
+            }
+            Edit::RepairPaths { moves, only } => {
+                milonga.repair_paths(&moves, only);
             }
             Edit::SetTandaOverrides { index, overrides } => {
                 milonga.set_tanda_overrides(index as usize, overrides)?;

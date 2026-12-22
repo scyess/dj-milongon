@@ -187,6 +187,54 @@ fn a_milonga_is_built_saved_and_opened_again() {
 }
 
 #[test]
+fn missing_files_are_found_in_a_chosen_folder() {
+    let app = TestApp::start();
+    let main = app.main();
+    let track = app.track("tagged.mp3");
+    drop_tracks(&main, &[&track]);
+    let path = app.dir.path().join("Saturday.milonga");
+    invoke(&main, "milonga_save", json!({ "path": path })).unwrap();
+    // The file moves (another computer, a drive renamed) and the milonga is opened again.
+    let folder = app.dir.path().join("Music").join("Pugliese");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::rename(&track, folder.join("tagged.mp3")).unwrap();
+    let opened = invoke(
+        &main,
+        "milonga_open",
+        json!({ "path": path, "stop": false }),
+    )
+    .unwrap();
+    assert_eq!(opened["view"]["tandas"][0]["tracks"][0]["missing"], true);
+    assert_eq!(
+        invoke(&main, "repair_folder", json!({})).unwrap(),
+        Value::Null
+    );
+
+    let music = app.dir.path().join("Music");
+    let repaired = invoke(&main, "milonga_repair", json!({ "folder": music })).unwrap();
+    assert_eq!(
+        (repaired["missing"].clone(), repaired["found"].clone()),
+        (json!(1), json!(1))
+    );
+    let row = &repaired["view"]["tandas"][0]["tracks"][0];
+    assert_eq!(row["missing"], false);
+    assert_eq!(
+        row["track"]["title"], "Recuerdo",
+        "its tags read from the file found"
+    );
+    assert_eq!(repaired["view"]["dirty"], true);
+    // The folder is offered next time.
+    assert_eq!(
+        invoke(&main, "repair_folder", json!({})).unwrap(),
+        json!(music)
+    );
+
+    let gone = app.dir.path().join("Gone");
+    let refused = invoke(&main, "milonga_repair", json!({ "folder": gone })).unwrap_err();
+    assert_eq!(refused, "that folder isn't there any more");
+}
+
+#[test]
 fn a_file_that_isnt_a_milonga_is_refused_with_a_reason() {
     let app = TestApp::start();
     let main = app.main();

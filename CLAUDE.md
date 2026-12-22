@@ -51,7 +51,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
   - Its look (background color, an image fitted inside it and how far it fades into that color, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display, as does the 🖥️ by the milonga's name). A tanda or cortina slot can have its own look, used while it plays (its tab's Display section: "Use Milonga Display" unchecked); between items the display keeps the last item's look, and when stopped shows the milonga's. The fonts are bundled, so they work offline.
 - **Preview:** a second audio output (headphones), independent of the main output.
 - **No library:** tracks are dragged from Finder (files or folders) straight onto the milonga. There is no separate track library or index.
-- **Track references:** absolute file paths. Missing files are flagged and can't be played. Repairing missing paths (searching a chosen folder) is planned for later (see "Later" in `docs/PLAN.md`).
+- **Track references:** absolute file paths. Missing files are flagged and can't be played. "Repair milonga" (tooltip "Try to find missing files") looks for them by name in a folder the DJ chooses and its subfolders, preferring the file whose folders best match the old path (`tracks/find.rs`).
 
 ## Architecture
 
@@ -62,6 +62,7 @@ src-tauri/src/
                         the coverage minimum; integration tests cover the key joins) around state.rs (AppState: the locks and the rules that
                         don't need Tauri) and error.rs (CommandError), which have unit tests and count toward coverage
   tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping),
+                        find.rs (finding missing files in a chosen folder, by name and best-matching folders),
                         write.rs ("Write changes back to original file": the ONLY code that modifies audio files; always through a copy
                         in the file's folder that replaces it in one step, so a crash never leaves it half-written and playback reading it is undisturbed)
   milonga/              model.rs (model/layout.rs: where tandas go, with the cortina slots between them; model/tracks.rs: removing and
@@ -71,7 +72,8 @@ src-tauri/src/
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering
   session.rs            the open milonga + MilongaView (uses milonga, metadata, tracks, recovery); session/: edit.rs (the edits,
                         applying them, undo and redo), history.rs (the copies of the milonga undo keeps, in memory), focus.rs (where
-                        each change shows, for the page to take the DJ there)
+                        each change shows, for the page to take the DJ there), repair.rs ("Try to find missing files": which are
+                        missing, and putting those found in place)
   playback/             deck.rs (the rodio Source each output plays: gapless switching, gaps, fade; audio thread),
                         control.rs (DeckDriver and errors shared by both controllers),
                         player.rs (main output controller: play order, queueing, transport), preview.rs,
