@@ -1,4 +1,5 @@
 import { usePlayerStore } from "./playerStore";
+import "./previewButton.css";
 
 type Props = {
   path: string;
@@ -8,13 +9,15 @@ type Props = {
   /** Shown next to the icon (the side panel's button has text; rows don't). */
   text?: string;
   className?: string;
+  /** -1 in a list that's one Tab stop (the library's), which previews by a key of its own. */
+  tabIndex?: number;
 };
 
 /**
  * 🎧 previews a file on the headphones; while that file is previewing, it
  * turns into 🟥, which stops the preview.
  */
-export function PreviewButton({ path, name, disabled, text, className }: Props) {
+export function PreviewButton({ path, name, disabled, text, className, tabIndex }: Props) {
   const previewing = usePlayerStore((s) => s.preview?.path === path);
   const { previewTrack, previewStop } = usePlayerStore.getState();
   return (
@@ -24,6 +27,7 @@ export function PreviewButton({ path, name, disabled, text, className }: Props) 
       aria-label={previewing ? `Stop preview of ${name}` : `Preview ${name}`}
       title={previewing ? "Stop the preview" : "Preview on the headphones"}
       disabled={disabled}
+      tabIndex={tabIndex}
       // Inside a draggable, selectable row: keep this button's presses to itself.
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}

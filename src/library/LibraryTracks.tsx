@@ -3,7 +3,11 @@ import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import { classNames } from "../shared/classNames";
 import { clickMode } from "../shared/clickMode";
 import { toggleKey } from "../shared/platform";
+import { PreviewButton } from "../player/PreviewButton";
+import { usePlayerStore } from "../player/playerStore";
 import { useLibraryStore } from "./libraryStore";
+import { RowDragLabel } from "./RowDragLabel";
+import { useRowDrag } from "./useRowDrag";
 import { formatDuration } from "../shared/duration";
 import { useSize } from "../shared/useSize";
 import "../shared/trackCells.css";
@@ -33,7 +37,7 @@ export function rowsInView(
   return { first, last };
 }
 
-const COLUMNS = 6;
+const COLUMNS = 7;
 
 /** A row's id, by its place in the whole list (for `aria-activedescendant`). */
 const rowId = (list: string, index: number) => `${list}-row-${index}`;
@@ -65,6 +69,7 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   const selected = useLibraryStore((s) => s.selected);
   const cursor = useLibraryStore((s) => s.cursor);
   const list = useId();
+  const { press, endsDrag } = useRowDrag();
   // Kept between renders: scrolling makes it again at every frame.
   const isSelected = useMemo(() => new Set(selected), [selected]);
   const cursorIndex = useMemo(
@@ -90,6 +95,8 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   }, [moves, cursorIndex]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
+    // Taken already (Escape ending a drag).
+    if (event.defaultPrevented) return;
     const store = useLibraryStore.getState();
     const key = event.key;
     if (key === "ArrowDown" || key === "ArrowUp") {
@@ -103,6 +110,14 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
       );
     } else if (key.toLowerCase() === "a" && toggleKey(event) && !event.shiftKey && !event.altKey) {
       store.selectAll();
+    } else if (key === " " && cursorIndex >= 0) {
+      // Space: 🎧 for the keyboard's row (the buttons aren't Tab stops).
+      const track = tracks[cursorIndex];
+      if (track.missing) return;
+      const player = usePlayerStore.getState();
+      void (player.preview?.path === track.path
+        ? player.previewStop()
+        : player.previewTrack(track.path));
     } else if (key === "Delete" || key === "Backspace") {
       void store.removeSelected();
     } else if (key === "Escape" && selected.length > 0) {
@@ -140,6 +155,9 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
             <th className="col-year">Year</th>
             <th className="col-genre">Genre</th>
             <th className="col-duration">Time</th>
+            <th className="col-actions">
+              <span className="visually-hidden">Preview</span>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -160,7 +178,11 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
                   index === cursorIndex && "cursor",
                 )}
                 title={track.missing ? `File not found: ${track.path}` : track.path}
+                // Pressed and moved: dragged into the milonga, as from Finder.
+                onPointerDown={press(track)}
                 onClick={(event) => {
+                  // The click a drag ends with isn't one.
+                  if (endsDrag()) return;
                   const mode = clickMode(event);
                   if (mode) useLibraryStore.getState().click(track.path, mode);
                 }}
@@ -176,12 +198,23 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
                 <td className="col-year">{track.year}</td>
                 <td className="col-genre">{track.genre}</td>
                 <td className="col-duration">{formatDuration(track.durationMs)}</td>
+                <td className="col-actions">
+                  <PreviewButton
+                    className="preview-button"
+                    path={track.path}
+                    name={track.title}
+                    disabled={track.missing}
+                    // One Tab stop for the list: Space previews its row.
+                    tabIndex={-1}
+                  />
+                </td>
               </tr>
             );
           })}
           {last < tracks.length && <Spacer rows={tracks.length - last} />}
         </tbody>
       </table>
+      <RowDragLabel />
     </div>
   );
 }

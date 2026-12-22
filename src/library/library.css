@@ -306,3 +306,46 @@
 .filter-clear {
   align-self: flex-start;
 }
+
+/* --- 🎧, and dragging tracks into the milonga --- */
+
+.library-tracks .col-actions {
+  width: 36px;
+  padding: 0;
+  overflow: visible;
+  text-align: center;
+}
+
+.library-tracks tbody tr {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* On a selected row's colour, the 🎧's focus ring shows. */
+.library-tracks tr.selected .preview-button:focus-visible {
+  outline: 2px solid var(--pane-bg);
+}
+
+/* What's being dragged, following the pointer. */
+.library-drag-preview {
+  position: fixed;
+  z-index: 20;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--pane-bg);
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+/* Nothing is selected as the drag passes over text. */
+body.dragging-tracks,
+body.dragging-tracks * {
+  cursor: copy !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}

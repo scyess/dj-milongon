@@ -44,10 +44,13 @@ describe("the library panel", () => {
     expect(screen.getByRole("heading", { name: "Tracks 2" })).toBeInTheDocument();
     const rows = within(table()).getAllByRole("row");
     expect(rows.map((row) => row.textContent)).toEqual([
-      "TitleOrchestraSingerYearGenreTime",
-      "RecuerdoOsvaldo PuglieseAlberto Morán1944Tango3:01",
-      "La yumbamissingOsvaldo PuglieseTango3:01",
+      "TitleOrchestraSingerYearGenreTimePreview",
+      "RecuerdoOsvaldo PuglieseAlberto Morán1944Tango3:01🎧",
+      "La yumbamissingOsvaldo PuglieseTango3:01🎧",
     ]);
+    // A missing file can't be previewed.
+    expect(within(rows[2]).getByRole("button", { name: "Preview La yumba" })).toBeDisabled();
+    expect(within(rows[1]).getByRole("button", { name: "Preview Recuerdo" })).toBeEnabled();
     expect(rows[2]).toHaveAttribute("title", "File not found: /music/La yumba.mp3");
     expect(rows[1]).toHaveAttribute("title", "/music/Recuerdo.mp3");
   });

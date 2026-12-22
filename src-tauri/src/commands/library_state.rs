@@ -239,8 +239,10 @@ mod tests {
     use super::*;
     use crate::milonga::model::{Tanda, TrackRef};
 
-    /// A file that exists in `dir`: its path.
-    fn file(dir: &tempfile::TempDir, name: &str) -> String {
+    /// A file that exists in `dir`: its path. A name in a folder is given
+    /// as its parts, so the path is the system's own (`\` on Windows), as
+    /// the library's folder walk gives it.
+    fn file(dir: &tempfile::TempDir, name: impl AsRef<Path>) -> String {
         let path = dir.path().join(name);
         std::fs::write(&path, b"not really audio").unwrap();
         path.to_string_lossy().into_owned()
@@ -312,7 +314,7 @@ mod tests {
     fn files_and_folders_are_added_as_one_step_to_undo_and_redo() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("Pugliese")).unwrap();
-        let a = file(&dir, "Pugliese/a.mp3");
+        let a = file(&dir, Path::new("Pugliese").join("a.mp3"));
         let b = file(&dir, "b.flac");
         let state = AppState::for_tests();
         let folder = dir.path().join("Pugliese").to_string_lossy().into_owned();

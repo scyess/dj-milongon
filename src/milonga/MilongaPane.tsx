@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { onFileDrop, type Point } from "../ipc/fileDrop";
+import { onFileDrop, type FileDropHandlers, type Point } from "../ipc/fileDrop";
 import { DROP_TARGET_ATTRIBUTE, dropTargetAt, encodeTarget } from "./dropTarget";
 import { modalOpen } from "../shared/modal";
 import { describeTime } from "./format";
@@ -19,6 +19,7 @@ import { toggleKey } from "../shared/platform";
 import { isTextField } from "../shared/textField";
 import { listening } from "../shared/listening";
 import { inOwnKeys, overOwnDrop } from "../shared/ownArea";
+import { onPageDrag } from "../shared/pageDrag";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 
@@ -96,21 +97,26 @@ export function MilongaPane({
       setDragging(false);
       setHover(null);
     };
-    return listening(
-      onFileDrop({
-        // Over the library (which takes drops itself): not the milonga's.
-        onOver: (point) => {
-          const ours = !overOwnDrop(point);
-          setDragging(ours);
-          setHover(ours ? encoded(point) : null);
-        },
-        onLeave: stopDragging,
-        onDrop: (paths, point) => {
-          stopDragging();
-          if (!overOwnDrop(point)) void drop(paths, dropTargetAt(point));
-        },
-      }),
-    );
+    const handlers: FileDropHandlers = {
+      // Over the library (which takes drops itself): not the milonga's.
+      onOver: (point) => {
+        const ours = !overOwnDrop(point);
+        setDragging(ours);
+        setHover(ours ? encoded(point) : null);
+      },
+      onLeave: stopDragging,
+      onDrop: (paths, point) => {
+        stopDragging();
+        if (!overOwnDrop(point)) void drop(paths, dropTargetAt(point));
+      },
+    };
+    // Files from Finder, and tracks dragged from the library: the same.
+    const stopFinder = listening(onFileDrop(handlers));
+    const stopPage = onPageDrag(handlers);
+    return () => {
+      stopFinder();
+      stopPage();
+    };
   }, [drop]);
 
   const tandas = view?.tandas ?? [];

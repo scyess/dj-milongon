@@ -14,6 +14,7 @@ import {
   makeView,
 } from "../test/milonga";
 import { OWN_DROP_ATTRIBUTE } from "../shared/ownArea";
+import { pageDrag } from "../shared/pageDrag";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, MISSED_DROP, useMilongaStore } from "./milongaStore";
 
@@ -230,6 +231,25 @@ describe("MilongaPane", () => {
 
       expect(await screen.findByText(MISSED_DROP)).toBeInTheDocument();
       expect(called(calls, "milonga_drop")).toHaveLength(0);
+    });
+
+    it("takes tracks dragged from the library as it takes files from Finder", async () => {
+      const calls = await renderPane(twoTandas, { milonga_drop: () => makeDropResult(twoTandas) });
+      const tanda = screen.getByRole("region", { name: "Tanda 2" });
+      aimAt(tanda);
+      act(() => pageDrag.over({ x: 10, y: 10 }));
+      expect(tanda).toHaveClass("drop-hover");
+      // Cancelled (Escape, out of the window): nothing lit, nothing dropped.
+      act(() => pageDrag.leave());
+      expect(tanda).not.toHaveClass("drop-hover");
+      expect(called(calls, "milonga_drop")).toHaveLength(0);
+      act(() => pageDrag.over({ x: 10, y: 10 }));
+      await act(async () => pageDrag.drop(["/music/Mandria.mp3"], { x: 10, y: 10 }));
+      expect(tanda).not.toHaveClass("drop-hover");
+      expect(called(calls, "milonga_drop")[0].args).toEqual({
+        paths: ["/music/Mandria.mp3"],
+        target: { kind: "tanda", index: 1 },
+      });
     });
 
     it("leaves a drop on the library (which takes its own) alone", async () => {
