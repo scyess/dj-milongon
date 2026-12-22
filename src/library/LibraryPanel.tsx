@@ -5,9 +5,11 @@ import { classNames } from "../shared/classNames";
 import { OWN_DROP_ATTRIBUTE, OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { listening } from "../shared/listening";
+import { FilterBar } from "./FilterBar";
 import { LibraryTracks } from "./LibraryTracks";
 import { libraryHasFocus, LIBRARY_ATTRIBUTE, tellFocus } from "./focus";
 import { toggleKey } from "../shared/platform";
+import { isTextField } from "../shared/textField";
 import { useLibraryStore } from "./libraryStore";
 import "./library.css";
 
@@ -24,6 +26,7 @@ export function LibraryPanel({ id }: { id: string }) {
   const problem = useLibraryStore((s) => s.problem);
   const notice = useLibraryStore((s) => s.notice);
   const busy = useLibraryStore((s) => s.busy);
+  const visible = useLibraryStore((s) => s.visible);
   /** Files from Finder are being dragged over it. */
   const [dropHover, setDropHover] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -93,6 +96,8 @@ export function LibraryPanel({ id }: { id: string }) {
   /** ⌘A anywhere in it (its buttons too) selects its tracks, not the page's text. */
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || !toggleKey(event) || event.shiftKey || event.altKey) return;
+    // In a text field (the filter's), its own text.
+    if (isTextField(event.target instanceof Element ? event.target : null)) return;
     if (event.key.toLowerCase() !== "a") return;
     event.preventDefault();
     useLibraryStore.getState().selectAll();
@@ -150,7 +155,14 @@ export function LibraryPanel({ id }: { id: string }) {
       </div>
       <div className="library-tab-header">
         <h3 className="library-tab-title">
-          Tracks {tracks !== null && <span className="library-count">{tracks.length}</span>}
+          Tracks{" "}
+          {tracks !== null && (
+            <span className="library-count">
+              {visible.length === tracks.length
+                ? tracks.length.toLocaleString()
+                : `${visible.length.toLocaleString()} of ${tracks.length.toLocaleString()}`}
+            </span>
+          )}
         </h3>
         <div className="library-actions">
           <button
@@ -173,13 +185,16 @@ export function LibraryPanel({ id }: { id: string }) {
           {error ?? problem}
         </p>
       )}
+      {tracks !== null && tracks.length > 0 && <FilterBar />}
       {tracks === null ? null : tracks.length === 0 ? (
         <p className="library-empty" ref={emptyNote} tabIndex={-1}>
           No tracks yet. Drop files or folders here, or add a folder. The tracks of a milonga you
           open, or drop tracks into, appear here too.
         </p>
+      ) : visible.length === 0 ? (
+        <p className="library-empty">No tracks match the filter.</p>
       ) : (
-        <LibraryTracks tracks={tracks} />
+        <LibraryTracks tracks={visible} />
       )}
     </aside>
   );

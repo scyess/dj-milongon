@@ -330,6 +330,35 @@ describe("the library's own undo", () => {
     expect(selected()).toHaveLength(4);
   });
 
+  it("selects ranges and moves over the tracks the filter shows only", async () => {
+    const user = userEvent.setup();
+    setup({}, [
+      makeLibraryTrack({ title: "A", year: 1940 }),
+      makeLibraryTrack({ title: "B", year: 1950 }),
+      makeLibraryTrack({ title: "C", year: 1940 }),
+    ]);
+    await user.click(await screen.findByText("A"));
+    act(() => useLibraryStore.getState().setFilter({ years: "1940" }));
+    await user.keyboard("{Shift>}");
+    await user.click(row("C"));
+    await user.keyboard("{/Shift}");
+    expect(useLibraryStore.getState().selected).toEqual(["/music/A.mp3", "/music/C.mp3"]);
+    // The anchor hidden by the filter: a Shift-click starts afresh.
+    act(() => useLibraryStore.getState().setFilter({ years: "1950" }));
+    expect(useLibraryStore.getState().anchor).toBeNull();
+    expect(useLibraryStore.getState().selected).toEqual([]);
+  });
+
+  it("says when the filter may hide tracks just added", async () => {
+    setup({ library_add: () => ({ added: 2, already: 0, skipped: 0 }) });
+    await screen.findByText("Recuerdo");
+    act(() => useLibraryStore.getState().setFilter({ years: "1999" }));
+    await act(() => useLibraryStore.getState().add(["/Music/New"]));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Added 2 tracks to the library. The filter may hide some.",
+    );
+  });
+
   it("forgets selected tracks that are gone when it changes", async () => {
     let tracks = TRACKS;
     setup({ library_view: () => ({ tracks }) });

@@ -26,8 +26,10 @@ export function rowsInView(
   height: number,
 ): { first: number; last: number } {
   const below = Math.max(0, top - ROW_HEIGHT);
-  const first = Math.max(0, Math.floor(below / ROW_HEIGHT) - OVERSCAN);
   const last = Math.min(count, Math.ceil((below + height) / ROW_HEIGHT) + OVERSCAN);
+  // Scrolled past the end (the list just got shorter: a filter): no rows,
+  // never a spacer taller than the list.
+  const first = Math.min(Math.max(0, Math.floor(below / ROW_HEIGHT) - OVERSCAN), last);
   return { first, last };
 }
 
@@ -71,6 +73,13 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   );
   /** Counts the keys that move the cursor: each brings it into view. */
   const [moves, setMoves] = useState(0);
+  // Another filter: back to the top of what it shows (the scroll event
+  // that follows sets `top`).
+  const filter = useLibraryStore((s) => s.filter);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [filter]);
+
   /** The moving keys already brought into view (a change from elsewhere isn't). */
   const revealed = useRef(0);
 

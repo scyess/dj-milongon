@@ -200,3 +200,109 @@
     inset 0 1px 0 var(--accent),
     inset 0 -1px 0 var(--accent);
 }
+
+/* --- the filter --- */
+
+.filter-bar {
+  /* The pickers' lists open under the bar, within the panel's width. */
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.filter-picker {
+  position: static;
+}
+
+.filter-button {
+  max-width: 160px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.filter-button-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Something picked: it stands out, so the DJ sees the list is filtered. */
+.filter-button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.filter-years {
+  width: 9.5em;
+}
+
+.filter-years[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.filter-popup {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(260px, calc(100% - 4px));
+  max-height: 340px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--pane-bg);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+.filter-search {
+  width: 100%;
+}
+
+.filter-choices {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.filter-choices label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.filter-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-count,
+.filter-none,
+.filter-more {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-none,
+.filter-more {
+  margin: 0;
+  font-size: 12px;
+}
+
+.filter-clear {
+  align-self: flex-start;
+}

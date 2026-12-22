@@ -5,6 +5,7 @@ import type { LibraryUndone } from "../ipc/bindings/LibraryUndone";
 import * as ipc from "../ipc/library";
 import type { ClickMode } from "../shared/clickMode";
 import { message } from "../shared/message";
+import { applyFilter, filtering, NO_FILTER, type LibraryFilter } from "./filter";
 
 /** How long a notice ("Added 14 tracks to the library.") stays, in ms. */
 export const NOTICE_MS = 5000;
@@ -64,12 +65,19 @@ export function whenMilongaChanges(then: () => void) {
 export type LibraryState = {
   /** In path order; null until it's arrived. */
   tracks: LibraryTrack[] | null;
+  /** What the filter asks for (the Tracks tab's bar). */
+  filter: LibraryFilter;
+  /** The tracks the filter shows, in path order: what's listed, selected and removed. */
+  visible: LibraryTrack[];
   error: string | null;
   /** What went wrong with the library's file, from Rust (changes not saved, say). */
   problem: string | null;
   /** "Added 14 tracks to the library.", for a few seconds. */
   notice: string | null;
-  /** The selected tracks, by path. */
+  /** Changes some of the filter; the selection keeps only tracks still shown. */
+  setFilter: (change: Partial<LibraryFilter>) => void;
+  clearFilter: () => void;
+  /** The selected tracks, by path (only ones shown). */
   selected: string[];
   /** The track Shift-clicks (and Shift-arrows) count from. */
   anchor: string | null;
@@ -99,6 +107,8 @@ export type LibraryState = {
 
 export const initialLibraryState = {
   tracks: null,
+  filter: NO_FILTER,
+  visible: [],
   error: null,
   problem: null,
   notice: null,
@@ -119,7 +129,26 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     noticeTimer = setTimeout(() => set({ notice: null }), NOTICE_MS);
   };
 
-  const order = () => (get().tracks ?? []).map((track) => track.path);
+  const order = () => get().visible.map((track) => track.path);
+
+  /**
+   * What `filter` shows of `tracks`: the selection keeps only tracks shown
+   * (the same list if none went, so the list isn't made again for nothing).
+   */
+  const show = (tracks: LibraryTrack[], filter: LibraryFilter) => {
+    const visible = applyFilter(tracks, filter);
+    const there = new Set(visible.map((track) => track.path));
+    const kept = (path: string | null) => (path !== null && there.has(path) ? path : null);
+    const { selected, anchor, cursor } = get();
+    const still = selected.filter((path) => there.has(path));
+    return {
+      filter,
+      visible,
+      selected: still.length === selected.length ? selected : still,
+      anchor: kept(anchor),
+      cursor: kept(cursor),
+    };
+  };
 
   /** How many changes are on their way: busy until the last is done. */
   let running = 0;
@@ -154,17 +183,11 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
       try {
         const view = await ipc.getLibrary();
         if (mine !== latest) return;
-        // The selection keeps only tracks still there.
-        const there = new Set(view.tracks.map((track) => track.path));
-        const kept = (path: string | null) => (path !== null && there.has(path) ? path : null);
-        const { selected, anchor, cursor } = get();
         set({
           tracks: view.tracks,
+          ...show(view.tracks, get().filter),
           problem: view.problem ?? null,
           error: null,
-          selected: selected.filter((path) => there.has(path)),
-          anchor: kept(anchor),
-          cursor: kept(cursor),
         });
       } catch (err) {
         if (mine === latest) set({ error: message(err) });
@@ -175,6 +198,10 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
       if (added > 0) notify(describeAdded(added));
       await get().load();
     },
+
+    setFilter: (change) => set(show(get().tracks ?? [], { ...get().filter, ...change })),
+
+    clearFilter: () => set(show(get().tracks ?? [], NO_FILTER)),
 
     click: (path, mode) => {
       const { selected, anchor } = get();
@@ -212,8 +239,11 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     add: (paths) =>
       busy(async () => {
         const added = await ipc.addToLibrary(paths);
-        notify(describeAdd(added));
         await get().load();
+        // Added, but perhaps not shown: the DJ is told why.
+        const hidden =
+          added.added > 0 && filtering(get().filter) ? " The filter may hide some." : "";
+        notify(describeAdd(added) + hidden);
       }),
 
     addFolders: async () => {

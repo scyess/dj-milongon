@@ -144,6 +144,8 @@ describe("the library panel", () => {
     // Below the header row, which scrolls with them.
     expect(rowsInView(1000, 26 * 100, 260)).toEqual({ first: 87, last: 121 });
     expect(rowsInView(1000, 26 * 995, 260)).toEqual({ first: 982, last: 1000 });
+    // Scrolled far past the end of a list a filter just shortened.
+    expect(rowsInView(50, 400_000, 800)).toEqual({ first: 50, last: 50 });
   });
 });
 
