@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
@@ -97,6 +97,123 @@ describe("Try to find missing files", () => {
     await user.click(await screen.findByRole("button", { name: "Repair milonga" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("that folder isn't there any more");
+    expect(button()).toBeEnabled();
+  });
+
+  it("repairs only its own row, from just after the MISSING tag", async () => {
+    const user = userEvent.setup();
+    const first = makeTanda(["Recuerdo"]);
+    first.tracks.push(makeTrackView({ title: "La yumba" }, true));
+    const cortina = makeTrackView({ title: "Fanfare" }, true);
+    const view = makeView({ tandas: [first, makeTanda(["Mandria"])], cortinas: [cortina] });
+    const yumba = first.tracks[1].id;
+    const calls = fakeBackend({
+      milonga_view: () => view,
+      repair_folder: () => null,
+      "plugin:dialog|open": () => "/Music",
+      milonga_repair: () => ({ view, missing: 1, found: 1, notFound: [], unclear: [] }),
+    });
+    render(<MilongaPane />);
+    const row = await screen.findByRole("button", { name: "Repair La yumba" });
+    expect(row).toHaveAttribute("title", "Try to find this file");
+    expect(screen.queryByRole("button", { name: "Repair Recuerdo" })).not.toBeInTheDocument();
+    await user.click(row);
+
+    expect(await screen.findByText("Repaired 1 of 1 missing file.")).toBeInTheDocument();
+    expect(calls.find((c) => c.cmd === "milonga_repair")?.args).toEqual({
+      folder: "/Music",
+      only: yumba,
+    });
+    // Its own click: the row isn't selected.
+    expect(screen.getByText("La yumba").closest("tr")).toHaveAttribute("aria-selected", "false");
+
+    await user.click(screen.getByRole("button", { name: "Repair cortina 1" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "milonga_repair")[1]?.args).toEqual({
+        folder: "/Music",
+        only: cortina.id,
+      }),
+    );
+  });
+
+  it("is in a missing track's and cortina's side panel too", async () => {
+    const user = userEvent.setup();
+    const first = makeTanda(["Recuerdo"]);
+    first.tracks.push(makeTrackView({ title: "La yumba" }, true));
+    const cortina = makeTrackView({ title: "Fanfare" }, true);
+    const view = makeView({ tandas: [first, makeTanda(["Mandria"])], cortinas: [cortina] });
+    const calls = fakeBackend({
+      milonga_view: () => view,
+      repair_folder: () => null,
+      "plugin:dialog|open": () => "/Music",
+      milonga_repair: () => ({ view, missing: 1, found: 0, notFound: [], unclear: [] }),
+    });
+    render(<MilongaPane />);
+    const panel = () => within(screen.getByRole("tabpanel"));
+    await user.click(await screen.findByText("La yumba"));
+    expect(
+      panel().getByText("The file is missing, so it can't be played or written to."),
+    ).toBeInTheDocument();
+    await user.click(panel().getByRole("button", { name: "Repair La yumba" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.cmd === "milonga_repair")?.args).toEqual({
+        folder: "/Music",
+        only: first.tracks[1].id,
+      }),
+    );
+
+    await user.click(screen.getByText(/Fanfare/));
+    await user.click(await panel().findByRole("button", { name: "Repair cortina 1" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "milonga_repair")[1]?.args).toEqual({
+        folder: "/Music",
+        only: cortina.id,
+      }),
+    );
+  });
+
+  it("found, goes, and the keyboard's place goes back to its row", async () => {
+    const user = userEvent.setup();
+    fakeBackend({
+      milonga_view: () => milonga(),
+      repair_folder: () => null,
+      "plugin:dialog|open": () => "/Music",
+      milonga_repair: () => ({
+        view: milonga(true),
+        missing: 1,
+        found: 1,
+        notFound: [],
+        unclear: [],
+      }),
+    });
+    render(<MilongaPane />);
+    const row = await screen.findByRole("button", { name: "Repair La yumba" });
+    row.focus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByText("Repaired 1 of 1 missing file.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Repair La yumba" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByText("La yumba").closest("tr"));
+  });
+
+  it("opens one dialog for a double-click, and every Repair waits for it", async () => {
+    const user = userEvent.setup();
+    let answer: (folder: string | null) => void = () => {};
+    const calls = fakeBackend({
+      milonga_view: () => milonga(),
+      repair_folder: () => null,
+      "plugin:dialog|open": () => new Promise((resolve) => (answer = resolve)),
+    });
+    render(<MilongaPane />);
+    await user.dblClick(await screen.findByRole("button", { name: "Repair La yumba" }));
+    await waitFor(() => expect(button()).toBeDisabled());
+    expect(calls.filter((c) => c.cmd === "plugin:dialog|open")).toHaveLength(1);
+    // A double-click on it neither plays nor selects its row.
+    expect(calls.some((c) => c.cmd === "playback_play_from")).toBe(false);
+    expect(screen.getByText("La yumba").closest("tr")).toHaveAttribute("aria-selected", "false");
+
+    await act(async () => answer(null));
     expect(button()).toBeEnabled();
   });
 

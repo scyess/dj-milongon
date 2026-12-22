@@ -37,6 +37,12 @@ export type MilongaState = {
   busy: boolean;
   /** A note about the last drop, such as skipped files. */
   notice: string | null;
+  /**
+   * A "Repair" running (from its folder dialog until it's done): which
+   * (`all`: "Repair milonga"; else the row's id), and whether it's past the
+   * dialog, searching. Every Repair button is off meanwhile: one at a time.
+   */
+  repairing: { target: ItemId | "all"; searching: boolean } | null;
   error: string | null;
   /** The track or tanda shown in the side panel. */
   selection: Selection;
@@ -161,6 +167,7 @@ export const initialMilongaState = {
   view: null,
   busy: false,
   notice: null,
+  repairing: null,
   error: null,
   selection: null,
   tab: null,

@@ -12,6 +12,7 @@ import { COLUMNS } from "./columns";
 import { parseId } from "./dnd";
 import { useMilongaStore } from "./milongaStore";
 import { REVEAL_ITEM } from "./reveal";
+import { RowRepairButton } from "./RepairButton";
 import { clickMode } from "./clickMode";
 import { isRowSelected } from "./rows";
 
@@ -76,16 +77,23 @@ export function TrackRow({
   const cell = (column: TrackColumn) => {
     switch (column) {
       case "title":
+        // The title is cut short, never what follows it (Repair stays
+        // reachable in a narrow column).
         return (
-          <>
-            {track.title}
+          <div className="title-cell">
+            <span className="title-text">{track.title}</span>
             {edited && (
               <span className="edited-marker" title="Edited in this milonga">
                 ✎
               </span>
             )}
-            {missing && <span className="badge-missing">missing</span>}
-          </>
+            {missing && (
+              <>
+                <span className="badge-missing">missing</span>
+                <RowRepairButton id={item.id} name={track.title} />
+              </>
+            )}
+          </div>
         );
       case "orchestra":
         return track.orchestra;

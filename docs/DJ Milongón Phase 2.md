@@ -97,7 +97,7 @@
 
 We will need a way to manage a general playlist of songs. These aren’t part of a milonga, but are specific to the app. Songs can be added to the milonga from the Playlist Library just as they can from a file store. This will make it easier for a DJ to work from one window without having to drag from the system file selection.
 
-* The list should be on the left side of the milonga and include two tabs: Tracks and Tandas. The list should be collapsible and expandable to make space for the milonga pane as the user wishes.  
+* The list should be on the left side of the milonga and include two tabs: Tracks and Tandas. The list should be collapsible and expandable to make space for the milonga pane as the user wishes.
 * **Tracks Tab**  
   This tab is the list of individual tracks for easy reference by a user when building tandas or adding cortinas.  
   * Users can drag files to the Playlist Library the same way they can to the milonga window.  
@@ -105,6 +105,9 @@ We will need a way to manage a general playlist of songs. These aren’t part of
   * The list will be long, so it will need a filter by metadata. There should be a way to search by year, genre, orchestra, singer. (Filtering by multiple criteria is an AND relationship)  
   * The automatic metadata lookup feature should also work in the playlist.  
   * Tracks should have the 🎧 icon which will start playing them in the preview sound channel.  
+  * Any track that's in the open milonga will appear on the Tracks tab of the open milonga.
+    * Any track dragged directly into the milonga also appears in the library.
+    * If a user attempts to remove a track from the library that's in the open milonga, they get a chicken test warning them "Removing this track will remove it from the milonga. Proceed?"
 * **Tandas Tab**  
   This tab contains sets of tracks previously organized into Tandas by the user.  
   * Tandas are displayed by Tanda name, orchestra, and genre.  

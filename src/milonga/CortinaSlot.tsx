@@ -11,6 +11,7 @@ import { usePlayerStore } from "../player/playerStore";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import type { ItemId } from "../ipc/bindings/ItemId";
 import { REVEAL_ITEM } from "./reveal";
+import { RowRepairButton } from "./RepairButton";
 import { clickMode } from "./clickMode";
 import { isRowSelected } from "./rows";
 
@@ -107,7 +108,12 @@ export function CortinaSlot({ cortina, slot, id, hovered }: Props) {
             {cortina.track.title}
             {cortina.track.orchestra && ` — ${cortina.track.orchestra}`}
           </span>
-          {cortina.missing && <span className="badge-missing">missing</span>}
+          {cortina.missing && (
+            <>
+              <span className="badge-missing">missing</span>
+              <RowRepairButton id={cortina.id} name={`cortina ${slot + 1}`} />
+            </>
+          )}
           <span className="cortina-duration">{formatDuration(cortina.track.durationMs)}</span>
           <PreviewButton
             className="preview-button"

@@ -10,6 +10,7 @@ import { countOverrides, textOverride, titleOverride, yearOverride } from "../ov
 import { OverrideField } from "./fields";
 import { useOverrideEditor } from "./useOverrideEditor";
 import { fileName } from "../../shared/path";
+import { RowRepairButton } from "../RepairButton";
 
 type TextKey = "orchestra" | "singer" | "genre";
 
@@ -63,7 +64,10 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
         {view.tandas[at.tanda]?.label}, track {at.index + 1} · {fileName(track.path)}
       </p>
       {missing && (
-        <p className="panel-warning">The file is missing, so it can't be played or written to.</p>
+        <>
+          <p className="panel-warning">The file is missing, so it can't be played or written to.</p>
+          <RowRepairButton id={item.id} name={track.title} inPanel />
+        </>
       )}
       <div className="panel-actions">
         <button

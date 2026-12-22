@@ -51,7 +51,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
   - Its look (background color, an image fitted inside it and how far it fades into that color, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display, as does the 🖥️ by the milonga's name). A tanda or cortina slot can have its own look, used while it plays (its tab's Display section: "Use Milonga Display" unchecked); between items the display keeps the last item's look, and when stopped shows the milonga's. The fonts are bundled, so they work offline.
 - **Preview:** a second audio output (headphones), independent of the main output.
 - **No library:** tracks are dragged from Finder (files or folders) straight onto the milonga. There is no separate track library or index.
-- **Track references:** absolute file paths. Missing files are flagged and can't be played. "Repair milonga" (tooltip "Try to find missing files") looks for them by name in a folder the DJ chooses and its subfolders, preferring the file whose folders best match the old path (`tracks/find.rs`).
+- **Track references:** absolute file paths. Missing files are flagged and can't be played. "Repair milonga" (tooltip "Try to find missing files"), or a missing row's "Repair" after its MISSING tag (only that row), looks for them by name in a folder the DJ chooses and its subfolders, preferring the file whose folders best match the old path (`tracks/find.rs`).
 
 ## Architecture
 

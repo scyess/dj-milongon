@@ -6,6 +6,7 @@ import { useMilongaStore } from "../milongaStore";
 import { CortinaPicker } from "./CortinaPicker";
 import { OwnDisplay } from "./OwnDisplay";
 import { fileName } from "../../shared/path";
+import { RowRepairButton } from "../RepairButton";
 
 /** A cortina slot: what's in it (read-only), and playing or previewing it. */
 export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }) {
@@ -22,7 +23,10 @@ export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }
       {cortina ? (
         <>
           {cortina.missing && (
-            <p className="panel-warning">The file is missing, so it can't be played.</p>
+            <>
+              <p className="panel-warning">The file is missing, so it can't be played.</p>
+              <RowRepairButton id={cortina.id} name={`cortina ${slot + 1}`} inPanel />
+            </>
           )}
           <div className="panel-actions">
             <button

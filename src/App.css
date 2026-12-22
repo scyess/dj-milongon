@@ -11,6 +11,11 @@
   --warning-bg: #fef3c7;
   --warning-text: #78350f;
   --warning-border: #f59e0b;
+  /* "Repair": yellow to stand out, the same in both themes. */
+  --repair-bg: #facc15;
+  --repair-bg-hover: #eab308;
+  --repair-text: #422006;
+  --repair-border: #a16207;
   --row-alt: #f8f8f9;
   --row-hover: #eef2ff;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
@@ -37,6 +42,10 @@
     --warning-bg: #422006;
     --warning-text: #fde68a;
     --warning-border: #b45309;
+    --repair-bg: #facc15;
+    --repair-bg-hover: #eab308;
+    --repair-text: #422006;
+    --repair-border: #a16207;
     --row-alt: #29292d;
     --row-hover: #2e3448;
     color-scheme: dark;
@@ -56,6 +65,10 @@
   --warning-bg: #422006;
   --warning-text: #fde68a;
   --warning-border: #b45309;
+  --repair-bg: #facc15;
+  --repair-bg-hover: #eab308;
+  --repair-text: #422006;
+  --repair-border: #a16207;
   --row-alt: #29292d;
   --row-hover: #2e3448;
   color-scheme: dark;
