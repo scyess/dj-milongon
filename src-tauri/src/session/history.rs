@@ -6,6 +6,7 @@
 //! so the selection and playback follow what comes back.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use super::edit::MergeKey;
@@ -23,6 +24,11 @@ pub const MERGE_WITHIN: Duration = Duration::from_secs(1);
 /// One change that can be undone or redone.
 #[derive(Debug, Clone)]
 struct Step {
+    /// Its number, the same while it's undone and redone, and never
+    /// another step's in this run: the library's own history names a step
+    /// of this one by it (a library removal that
+    /// took rows out of the milonga).
+    id: u64,
     /// The milonga on the other side of the change: before it (to undo),
     /// or after it (to redo).
     milonga: Milonga,
@@ -46,6 +52,11 @@ pub struct History {
     /// The latest undone last.
     redo: Vec<Step>,
 }
+
+/// Numbers every step of every milonga's history in this run (an atomic
+/// counter, like Java's `AtomicLong`): the library's history outlives a
+/// milonga, so a number it keeps must never name another milonga's step.
+static STEPS: AtomicU64 = AtomicU64::new(0);
 
 impl History {
     /// A change was made: `before` is the milonga as it was. A new change
@@ -73,6 +84,7 @@ impl History {
             self.undo.pop_front();
         }
         self.undo.push_back(Step {
+            id: STEPS.fetch_add(1, Ordering::Relaxed) + 1,
             milonga: before,
             action,
             focus,
@@ -86,6 +98,7 @@ impl History {
     /// and where it shows. None, and nothing changed, if there's nothing.
     pub fn undo(&mut self, current: &mut Milonga) -> Option<(&'static str, Focus)> {
         let Step {
+            id,
             milonga,
             action,
             focus,
@@ -99,6 +112,7 @@ impl History {
         // Swapped, not copied (like swapping two references in Java).
         let after = std::mem::replace(current, milonga);
         self.redo.push(Step {
+            id,
             milonga: after,
             action,
             focus,
@@ -112,6 +126,7 @@ impl History {
     /// and where it shows. None, and nothing changed, if there's nothing.
     pub fn redo(&mut self, current: &mut Milonga) -> Option<(&'static str, Focus)> {
         let Step {
+            id,
             milonga,
             action,
             focus,
@@ -120,6 +135,7 @@ impl History {
         } = self.redo.pop()?;
         let before = std::mem::replace(current, milonga);
         self.undo.push_back(Step {
+            id,
             milonga: before,
             action,
             focus,
@@ -138,12 +154,47 @@ impl History {
     pub fn redo_action(&self) -> Option<&'static str> {
         self.redo.last().map(|step| step.action)
     }
+
+    /// The number of the change Undo would take back, if any.
+    pub fn undo_id(&self) -> Option<u64> {
+        self.undo.back().map(|step| step.id)
+    }
+
+    /// The number of the change Redo would make again, if any.
+    pub fn redo_id(&self) -> Option<u64> {
+        self.redo.last().map(|step| step.id)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::session::Section;
+
+    #[test]
+    fn a_step_keeps_its_number_while_undone_and_redone() {
+        let mut history = History::default();
+        let now = Instant::now();
+        history.record(milonga(1), "One", F, None, now);
+        history.record(milonga(2), "Two", F, None, now);
+        let two = history.undo_id().unwrap();
+        // One that merges keeps the number of the step it joins.
+        history.record(milonga(3), "Look", F, LOOK, now);
+        let look = history.undo_id().unwrap();
+        history.record(milonga(4), "Look", F, LOOK, now);
+        assert_eq!(history.undo_id(), Some(look));
+        assert_ne!(look, two);
+        assert_eq!(history.redo_id(), None);
+        // Another milonga's history never gives a number again.
+        let mut other = History::default();
+        other.record(milonga(1), "One", F, None, now);
+        assert!(other.undo_id() > Some(look));
+        undo(&mut history, 5);
+        assert_eq!(history.redo_id(), Some(look));
+        assert_eq!(history.undo_id(), Some(two));
+        redo(&mut history, 3);
+        assert_eq!(history.undo_id(), Some(look));
+    }
 
     /// Where a test's changes show: not what these tests are about.
     const F: (Focus, Focus) = (Focus::Title, Focus::Title);

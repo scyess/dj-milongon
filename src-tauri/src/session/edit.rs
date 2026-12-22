@@ -2,6 +2,7 @@
 //! undoing and redoing them (`history.rs` keeps the copies, `focus.rs`
 //! where each change shows).
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Instant;
 
@@ -378,6 +379,40 @@ impl Session {
         let done = self.history.redo(&mut self.milonga)?;
         self.dirty = self.differs_from_saved();
         Some(done)
+    }
+
+    /// Takes back the change numbered `id`, if it's the last one (the
+    /// library's undo of a removal that took rows out of the milonga).
+    pub fn undo_if_last(&mut self, id: u64) -> Option<(&'static str, Focus)> {
+        if self.history.undo_id() == Some(id) {
+            self.undo()
+        } else {
+            None
+        }
+    }
+
+    /// Makes the change numbered `id` again, if it's the last one undone.
+    pub fn redo_if_last(&mut self, id: u64) -> Option<(&'static str, Focus)> {
+        if self.history.redo_id() == Some(id) {
+            self.redo()
+        } else {
+            None
+        }
+    }
+
+    /// Removes every row with one of `paths`' files (tracks, cortinas), one
+    /// step to undo ("Remove Tracks"): those tracks left the library. The
+    /// step's number, if any row was removed.
+    pub fn remove_files(&mut self, paths: &HashSet<&str>) -> Result<Option<u64>, SessionError> {
+        let ids: Vec<ItemId> = (self.milonga.row_paths())
+            .filter(|(_, path)| path.is_some_and(|path| paths.contains(path)))
+            .map(|(id, _)| id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(None);
+        }
+        self.apply(Edit::RemoveItems { ids })?;
+        Ok(self.history.undo_id())
     }
 
     /// What Undo and Redo would do now ("Move Track"), for the Edit menu.

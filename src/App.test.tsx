@@ -10,7 +10,7 @@ import { fakeBackend, makeTanda, makeView, sameItems } from "./test/milonga";
 import { displayHandlers } from "./test/display";
 import { playerHandlers } from "./test/player";
 import { settingsHandlers } from "./test/settings";
-import { libraryHandlers } from "./test/library";
+import { libraryHandlers, makeLibraryTrack } from "./test/library";
 
 // Native drag and drop and window events need a real Tauri window.
 vi.mock("./ipc/fileDrop", () => ({
@@ -205,6 +205,28 @@ describe("App", () => {
     );
     await act(() => emit("file-menu", { kind: "new" }));
     await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_new")).toBe(true));
+  });
+
+  it("undoes and redoes the library's changes while the keyboard is in it", async () => {
+    const user = userEvent.setup();
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      ...libraryHandlers([makeLibraryTrack()]),
+      app_version: () => "0.0.0",
+      recovery_offer: () => null,
+      milonga_view: () => saturday,
+      milonga_undo: () => ({ view: saturday, action: null }),
+      library_undo: () => ({ action: "Add to Library", kept: 0, milongaChanged: false }),
+    });
+    render(<App />);
+    (await screen.findByRole("grid", { name: "Tracks" })).focus();
+    await user.keyboard("{Meta>}z{/Meta}");
+    expect(await screen.findByText("Undone: Add to Library.")).toBeInTheDocument();
+    await act(() => emit("edit-menu", "redo"));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "library_redo")).toBe(true));
+    expect(calls.some((c) => c.cmd === "milonga_undo" || c.cmd === "milonga_redo")).toBe(false);
   });
 
   it("undoes and redoes with the keys and the Edit menu, saying what", async () => {

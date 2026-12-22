@@ -6,6 +6,7 @@
 pub mod display;
 pub mod error;
 pub mod library;
+mod library_state;
 pub mod menu;
 pub mod milonga;
 pub mod playback;
@@ -13,7 +14,7 @@ pub mod settings;
 pub mod state;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize, Serializer};

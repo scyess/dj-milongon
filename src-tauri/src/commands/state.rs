@@ -29,6 +29,11 @@ pub struct AppState {
     /// so from then on (`PlaybackView::behind`). Not a lock: it's read
     /// while others are held, and set when a lock itself failed.
     pub(super) behind: AtomicBool,
+    /// The keyboard is in the library (its panel): Edit → Undo and Redo,
+    /// and ⌘Z, are the library's (`library_state.rs`).
+    pub(super) library_focused: AtomicBool,
+    /// The latest of the page's messages about it (`set_library_focused`).
+    pub(super) library_focus_seq: AtomicU64,
     /// Development builds only, for checking the problem log by hand:
     /// `DJ_MILONGON_TEST_PROBLEM=1 npm run tauri dev` makes every event
     /// from the main deck fail after it's handled (the music plays on, the
@@ -95,6 +100,8 @@ impl AppState {
             problems,
             recovery,
             behind: AtomicBool::new(false),
+            library_focused: AtomicBool::new(false),
+            library_focus_seq: AtomicU64::new(0),
             #[cfg(debug_assertions)]
             test_problem: std::env::var_os("DJ_MILONGON_TEST_PROBLEM").is_some(),
         };
@@ -174,64 +181,6 @@ impl AppState {
         &self.library
     }
 
-    /// The open milonga (`session`, locked by the caller) changed: the
-    /// library takes its files (every one that exists must be in it). What
-    /// that changed.
-    pub(super) fn library_learns(&self, session: &Session) -> Result<Learned, CommandError> {
-        // Settings before the library is locked: they come after it.
-        let mapping = self.tag_mapping()?;
-        let learned = (self.library_locked()?).add_known(session.existing_files(), &mapping);
-        if learned.saved {
-            self.library.changed();
-        }
-        Ok(learned)
-    }
-
-    /// The file at `path` had its tags written and read again by the open
-    /// milonga (`session`, locked by the caller): the library takes them.
-    /// Whether it had the file.
-    pub(super) fn library_renews(
-        &self,
-        session: &Session,
-        path: &str,
-    ) -> Result<bool, CommandError> {
-        let Some((track, stamp)) = session.existing_file(path) else {
-            return Ok(false);
-        };
-        let mapping = self.tag_mapping()?;
-        let renewed = self.library_locked()?.renew(path, track, stamp, &mapping);
-        if renewed {
-            self.library.changed();
-        }
-        Ok(renewed)
-    }
-
-    /// Looks at the library's files again: those gone are flagged, those
-    /// changed (or all, for a new tag mapping) read again, with no lock
-    /// held meanwhile. A newer check stops this one. Whether what the page
-    /// shows changed.
-    pub(super) fn check_library(&self) -> Result<bool, CommandError> {
-        let mine = self.library.begin_check();
-        let asked = {
-            let mapping = self.tag_mapping()?;
-            self.library_locked()?.to_check(&mapping)
-        };
-        if asked.is_empty() {
-            return Ok(false);
-        }
-        let stop = || !self.library.is_latest_check(mine);
-        let Some(checked) = crate::library::check::check(asked, stop) else {
-            return Ok(false);
-        };
-        // Read before the library is locked: settings come after it.
-        let mapping = self.tag_mapping()?;
-        let applied = self.library_locked()?.use_checked(checked, &mapping);
-        if applied.saved {
-            self.library.changed();
-        }
-        Ok(applied.shown)
-    }
-
     /// Puts `milonga` in place of the open one (`session`, locked by the
     /// caller), unless its files were read with a tag mapping since changed
     /// (`read_with`), or the music plays and the DJ hasn't agreed to stop
@@ -289,6 +238,21 @@ pub(super) fn window_theme(appearance: Appearance) -> Option<tauri::Theme> {
         Appearance::System => None,
         Appearance::Light => Some(tauri::Theme::Light),
         Appearance::Dark => Some(tauri::Theme::Dark),
+    }
+}
+
+#[cfg(test)]
+impl AppState {
+    /// With fake devices and files, for the unit tests.
+    pub(super) fn for_tests() -> Self {
+        use crate::playback::testing::{FakeDevices, FakeLoader, FakeSilence};
+        AppState::with_parts(Parts {
+            outputs: Box::new(FakeDevices::default()),
+            player_files: Box::new(FakeLoader),
+            preview_files: Box::new(FakeLoader),
+            silence: Box::new(FakeSilence),
+        })
+        .0
     }
 }
 
@@ -393,65 +357,6 @@ mod tests {
             state.player().unwrap().state(),
             PlayState::Playing,
             "not stopped for a milonga that's read again"
-        );
-    }
-
-    #[test]
-    fn the_milongas_files_that_exist_join_the_library_and_gone_ones_are_flagged() {
-        let dir = tempfile::tempdir().unwrap();
-        let there = dir.path().join("there.mp3").to_string_lossy().into_owned();
-        std::fs::write(&there, b"").unwrap();
-        let state = state();
-        state.library().use_file(dir.path().join("library.json"));
-        let mut milonga = Milonga::default();
-        milonga.push_tanda(Tanda::new(vec![
-            TrackRef::new(there.clone()),
-            TrackRef::new("/gone/Vals.mp3"),
-        ]));
-        let session = Session::recovered(milonga, None, &TagMapping::default());
-        assert_eq!(state.library_learns(&session).unwrap().added, 1);
-        assert_eq!(
-            state.library_learns(&session).unwrap(),
-            Learned::default(),
-            "already in it"
-        );
-        state.library().flush();
-        assert!(dir.path().join("library.json").exists());
-
-        // Looked at again: nothing changed, then the file is gone.
-        assert!(!state.check_library().unwrap());
-        std::fs::remove_file(&there).unwrap();
-        assert!(state.check_library().unwrap());
-        assert!(state.library_locked().unwrap().view().tracks[0].missing);
-        // Back (a drive plugged in again) and opened in a milonga: there again.
-        std::fs::write(&there, b"").unwrap();
-        let mut milonga = Milonga::default();
-        milonga.push_tanda(Tanda::new(vec![TrackRef::new(there.clone())]));
-        let session = Session::recovered(milonga, None, &TagMapping::default());
-        assert!(state.library_learns(&session).unwrap().shown);
-        assert!(!state.library_locked().unwrap().view().tracks[0].missing);
-        // An empty library has nothing to look at.
-        let empty = self::state();
-        assert!(!empty.check_library().unwrap());
-    }
-
-    #[test]
-    fn tags_written_back_reach_the_library() {
-        let dir = tempfile::tempdir().unwrap();
-        let there = dir.path().join("there.mp3").to_string_lossy().into_owned();
-        std::fs::write(&there, b"").unwrap();
-        let state = state();
-        let mut milonga = Milonga::default();
-        milonga.push_tanda(Tanda::new(vec![TrackRef::new(there.clone())]));
-        let session = Session::recovered(milonga, None, &TagMapping::default());
-        // Not in the library yet: nothing to renew.
-        assert!(!state.library_renews(&session, &there).unwrap());
-        state.library_learns(&session).unwrap();
-        assert!(state.library_renews(&session, &there).unwrap());
-        assert!(
-            !state
-                .library_renews(&session, "/not/in/the/milonga.mp3")
-                .unwrap()
         );
     }
 

@@ -1,0 +1,368 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
+import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
+import { libraryHandlers, makeLibraryTrack } from "../test/library";
+import { aimAt, createFakeDrop, fakeBackend } from "../test/milonga";
+import { settingsHandlers } from "../test/settings";
+import { forgetFocusTold, libraryHasFocus } from "./focus";
+import { LibraryPanel } from "./LibraryPanel";
+import {
+  describeAdd,
+  describeRemoval,
+  describeStep,
+  initialLibraryState,
+  useLibraryStore,
+  whenMilongaChanges,
+} from "./libraryStore";
+import { removalQuestion } from "../ipc/library";
+
+const drops = vi.hoisted(() => ({ current: null as null | ReturnType<typeof createFakeDrop> }));
+
+vi.mock("../ipc/fileDrop", () => ({
+  onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
+    drops.current!.onFileDrop(...args),
+}));
+
+type Handlers = Parameters<typeof fakeBackend>[0];
+
+const TRACKS = ["Recuerdo", "La yumba", "Mandria", "Gallo ciego"].map((title) =>
+  makeLibraryTrack({ title }),
+);
+
+function setup(handlers: Handlers = {}, tracks: LibraryTrack[] = TRACKS) {
+  const calls = fakeBackend({
+    ...settingsHandlers(),
+    ...libraryHandlers(tracks),
+    ...handlers,
+  });
+  render(<LibraryPanel id="library" />);
+  return calls;
+}
+
+const grid = () => screen.getByRole("grid", { name: "Tracks" });
+const row = (title: string) => within(grid()).getByText(title).closest("tr")!;
+const selected = () =>
+  within(grid())
+    .getAllByRole("row")
+    .filter((r) => r.getAttribute("aria-selected") === "true")
+    .map((r) => r.querySelector(".title-text")?.textContent);
+
+describe("adding to the library", () => {
+  beforeEach(() => {
+    useLibraryStore.setState(initialLibraryState);
+    usePreferencesStore.setState(initialPreferencesState);
+    drops.current = createFakeDrop();
+    forgetFocusTold();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("adds files and folders dropped on it, saying how it went", async () => {
+    const calls = setup({
+      library_add: () => ({ added: 12, already: 2, skipped: 1 }),
+    });
+    await screen.findByText("Recuerdo");
+    aimAt(screen.getByRole("complementary", { name: "Library" }));
+    await act(async () => drops.current!.drop(["/Music/Pugliese", "/Music/notes.pdf"]));
+    expect(calls.find((c) => c.cmd === "library_add")?.args).toEqual({
+      paths: ["/Music/Pugliese", "/Music/notes.pdf"],
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Added 12 tracks to the library. 2 were in it already. 1 item wasn't audio.",
+    );
+  });
+
+  it("leaves drops elsewhere to the milonga, lit while they're over it", async () => {
+    const calls = setup();
+    await screen.findByText("Recuerdo");
+    const panel = screen.getByRole("complementary", { name: "Library" });
+    expect(panel).toHaveAttribute("data-own-drop");
+    aimAt(panel);
+    act(() => drops.current!.over());
+    expect(panel).toHaveClass("drop-hover");
+    aimAt(document.body);
+    act(() => drops.current!.over());
+    expect(panel).not.toHaveClass("drop-hover");
+    await act(async () => drops.current!.drop(["/Music/a.mp3"]));
+    expect(calls.some((c) => c.cmd === "library_add")).toBe(false);
+  });
+
+  it("adds the folders chosen with Add Folder…", async () => {
+    const user = userEvent.setup();
+    const calls = setup({
+      "plugin:dialog|open": () => ["/Music/Pugliese", "/Music/Di Sarli"],
+      library_add: () => ({ added: 30, already: 0, skipped: 0 }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Add Folder…" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.cmd === "library_add")?.args).toEqual({
+        paths: ["/Music/Pugliese", "/Music/Di Sarli"],
+      }),
+    );
+    const dialog = calls.find((c) => c.cmd === "plugin:dialog|open");
+    expect(dialog?.args.options).toMatchObject({ directory: true, multiple: true });
+    expect(await screen.findByText("Added 30 tracks to the library.")).toBeInTheDocument();
+  });
+
+  it("does nothing when no folder is chosen", async () => {
+    const user = userEvent.setup();
+    const calls = setup({ "plugin:dialog|open": () => null });
+    await user.click(await screen.findByRole("button", { name: "Add Folder…" }));
+    expect(calls.some((c) => c.cmd === "library_add")).toBe(false);
+  });
+
+  it("says what adding did, whatever it found", () => {
+    expect(describeAdd({ added: 1, already: 0, skipped: 0 })).toBe("Added 1 track to the library.");
+    expect(describeAdd({ added: 0, already: 1, skipped: 0 })).toBe(
+      "That track is in the library already.",
+    );
+    expect(describeAdd({ added: 0, already: 3, skipped: 2 })).toBe(
+      "Those tracks are in the library already. 2 items weren't audio.",
+    );
+    expect(describeAdd({ added: 0, already: 0, skipped: 0 })).toBe("No audio files to add.");
+    expect(describeAdd({ added: 2, already: 1, skipped: 0 })).toBe(
+      "Added 2 tracks to the library. 1 was in it already.",
+    );
+  });
+});
+
+describe("selecting and removing", () => {
+  beforeEach(() => {
+    useLibraryStore.setState(initialLibraryState);
+    usePreferencesStore.setState(initialPreferencesState);
+    drops.current = createFakeDrop();
+    forgetFocusTold();
+  });
+
+  it("selects by click, Ctrl-click and Shift-click, as a tanda's rows", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByText("Recuerdo");
+    await user.click(row("La yumba"));
+    expect(selected()).toEqual(["La yumba"]);
+    await user.keyboard("{Shift>}");
+    await user.click(row("Gallo ciego"));
+    await user.keyboard("{/Shift}");
+    expect(selected()).toEqual(["La yumba", "Mandria", "Gallo ciego"]);
+    await user.keyboard("{Control>}");
+    await user.click(row("Mandria"));
+    await user.click(row("Recuerdo"));
+    await user.keyboard("{/Control}");
+    expect(selected()).toEqual(["Recuerdo", "La yumba", "Gallo ciego"]);
+  });
+
+  it("moves with the arrow keys, Shift extending, and selects all with Ctrl+A", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByText("Recuerdo");
+    grid().focus();
+    await user.keyboard("{ArrowDown}");
+    expect(selected()).toEqual(["Recuerdo"]);
+    expect(grid()).toHaveAttribute("aria-activedescendant", row("Recuerdo").id);
+    await user.keyboard("{ArrowDown}{Shift>}{ArrowDown}{/Shift}");
+    expect(selected()).toEqual(["La yumba", "Mandria"]);
+    await user.keyboard("{End}");
+    expect(selected()).toEqual(["Gallo ciego"]);
+    await user.keyboard("{ArrowDown}");
+    // Held at the end.
+    expect(selected()).toEqual(["Gallo ciego"]);
+    await user.keyboard("{Home}{ArrowUp}");
+    expect(selected()).toEqual(["Recuerdo"]);
+    await user.keyboard("{Control>}a{/Control}");
+    expect(selected()).toHaveLength(4);
+    await user.keyboard("{Escape}");
+    expect(selected()).toEqual([]);
+  });
+
+  it("removes the selection with Delete (there's no button), not asking if the milonga hasn't them", async () => {
+    const user = userEvent.setup();
+    let tracks = TRACKS;
+    const calls = setup({
+      library_view: () => ({ tracks }),
+      library_remove: () => {
+        tracks = TRACKS.slice(2);
+        return { kind: "done", removed: 2, fromMilonga: 0 };
+      },
+    });
+    await screen.findByText("Recuerdo");
+    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    await user.click(row("Recuerdo"));
+    await user.keyboard("{Shift>}");
+    await user.click(row("La yumba"));
+    await user.keyboard("{/Shift}");
+    expect(grid()).toHaveFocus();
+    await user.keyboard("{Delete}");
+
+    expect(await screen.findByText("Removed 2 tracks from the library.")).toBeInTheDocument();
+    expect(calls.find((c) => c.cmd === "library_remove")?.args).toEqual({
+      paths: ["/music/Recuerdo.mp3", "/music/La yumba.mp3"],
+      proceed: false,
+    });
+    expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(false);
+    await waitFor(() => expect(screen.queryByText("Recuerdo")).not.toBeInTheDocument());
+    // Nothing selected now: Backspace removes nothing.
+    await user.keyboard("{Backspace}");
+    expect(calls.filter((c) => c.cmd === "library_remove")).toHaveLength(1);
+  });
+
+  it("asks first when the milonga has them, and tells the milonga after", async () => {
+    const user = userEvent.setup();
+    const milonga = vi.fn();
+    whenMilongaChanges(milonga);
+    let answer = "Cancel";
+    const calls = setup({
+      library_remove: (args) =>
+        args.proceed ? { kind: "done", removed: 1, fromMilonga: 1 } : { kind: "ask", inMilonga: 1 },
+      "plugin:dialog|message": () => answer,
+    });
+    await user.click(await screen.findByText("Mandria"));
+    await user.keyboard("{Backspace}");
+    await waitFor(() => expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(true));
+    const question = calls.find((c) => c.cmd === "plugin:dialog|message");
+    expect(question?.args.message).toBe(
+      "Removing this track will remove it from the milonga. Proceed?",
+    );
+    expect(calls.filter((c) => c.cmd === "library_remove")).toHaveLength(1);
+    expect(milonga).not.toHaveBeenCalled();
+
+    answer = "Remove";
+    grid().focus();
+    await user.keyboard("{Delete}");
+    expect(
+      await screen.findByText("Removed 1 track from the library and the milonga."),
+    ).toBeInTheDocument();
+    expect(calls.filter((c) => c.cmd === "library_remove").reverse()[0]?.args.proceed).toBe(true);
+    expect(milonga).toHaveBeenCalledOnce();
+  });
+
+  it("asks in words that fit how many", () => {
+    expect(removalQuestion(3, 3)).toBe(
+      "Removing these tracks will remove them from the milonga. Proceed?",
+    );
+    expect(removalQuestion(3, 1)).toBe(
+      "Removing these tracks will remove 1 of them from the milonga. Proceed?",
+    );
+    expect(describeRemoval(3, 1)).toBe(
+      "Removed 3 tracks from the library (1 from the milonga too).",
+    );
+  });
+});
+
+describe("the library's own undo", () => {
+  beforeEach(() => {
+    useLibraryStore.setState(initialLibraryState);
+    usePreferencesStore.setState(initialPreferencesState);
+    drops.current = createFakeDrop();
+    forgetFocusTold();
+  });
+
+  /** What Rust has been told of where the keyboard is, in order, each numbered higher than the last. */
+  const told = (calls: ReturnType<typeof fakeBackend>) => {
+    const sent = calls.filter((c) => c.cmd === "library_focus").map((c) => c.args);
+    const seqs = sent.map((args) => args.seq as number);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    return sent.map((args) => args.focused);
+  };
+
+  it("is the library's while the keyboard is in it, and Rust's Edit menu is told", async () => {
+    const user = userEvent.setup();
+    const calls = setup();
+    render(<button type="button">Elsewhere</button>);
+    await screen.findByText("Recuerdo");
+    await waitFor(() => expect(told(calls)).toEqual([false]));
+    grid().focus();
+    expect(libraryHasFocus()).toBe(true);
+    await waitFor(() => expect(told(calls)).toEqual([false, true]));
+    // Moving within it tells nothing more.
+    screen.getByRole("button", { name: "Add Folder…" }).focus();
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(libraryHasFocus()).toBe(false);
+    await waitFor(() => expect(told(calls)).toEqual([false, true, false]));
+  });
+
+  it("keeps the keyboard in it when its last tracks go, and leaves it when it folds", async () => {
+    const user = userEvent.setup();
+    let tracks = TRACKS.slice(0, 1);
+    const calls = setup({
+      library_view: () => ({ tracks }),
+      library_remove: () => {
+        tracks = [];
+        return { kind: "done", removed: 1, fromMilonga: 0 };
+      },
+    });
+    await user.click(await screen.findByText("Recuerdo"));
+    await user.keyboard("{Delete}");
+    const note = await screen.findByText(/No tracks yet/);
+    await waitFor(() => expect(note).toHaveFocus());
+    expect(told(calls)).toEqual([false, true]);
+
+    await user.click(screen.getByRole("button", { name: "Hide the library" }));
+    // The strip isn't the library: ⌘Z is the milonga's again.
+    expect(screen.getByRole("button", { name: "Show the library" })).toHaveFocus();
+    expect(libraryHasFocus()).toBe(false);
+    await waitFor(() => expect(told(calls)).toEqual([false, true, false]));
+  });
+
+  it("brings the track an arrow key moves to into view, but not one moved by a change", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 200 }, (_, i) =>
+      makeLibraryTrack({ title: `Track ${String(i).padStart(3, "0")}` }),
+    );
+    setup({}, many);
+    await screen.findByText("Track 000");
+    const scroller = grid().parentElement!;
+    Object.defineProperty(scroller, "clientHeight", { value: 260 });
+    grid().focus();
+    await user.keyboard("{End}");
+    // Row 199 is 200 rows below the header: its bottom at the view's.
+    expect(scroller.scrollTop).toBe(201 * 26 - 260);
+    await user.keyboard("{Home}");
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  it("selects every track with Ctrl+A from its buttons too, not the page's text", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByText("Recuerdo");
+    screen.getByRole("button", { name: "Add Folder…" }).focus();
+    await user.keyboard("{Control>}a{/Control}");
+    expect(selected()).toHaveLength(4);
+  });
+
+  it("forgets selected tracks that are gone when it changes", async () => {
+    let tracks = TRACKS;
+    setup({ library_view: () => ({ tracks }) });
+    await screen.findByText("Recuerdo");
+    act(() => useLibraryStore.getState().selectAll());
+    tracks = TRACKS.slice(1);
+    await act(() => useLibraryStore.getState().changed(0));
+    expect(useLibraryStore.getState().selected).toEqual(TRACKS.slice(1).map((t) => t.path));
+  });
+
+  it("says what it undid and redid, and what stayed, telling the milonga", async () => {
+    const milonga = vi.fn();
+    whenMilongaChanges(milonga);
+    setup({
+      library_undo: () => ({ action: "Remove from Library", kept: 0, milongaChanged: true }),
+      library_redo: () => ({ action: "Add to Library", kept: 0, milongaChanged: false }),
+    });
+    await screen.findByText("Recuerdo");
+    await act(() => useLibraryStore.getState().undo());
+    expect(screen.getByRole("status")).toHaveTextContent("Undone: Remove from Library.");
+    expect(milonga).toHaveBeenCalledOnce();
+    await act(() => useLibraryStore.getState().redo());
+    expect(screen.getByRole("status")).toHaveTextContent("Redone: Add to Library.");
+    expect(milonga).toHaveBeenCalledOnce();
+    expect(
+      describeStep("Undone", { action: "Add to Library", kept: 2, milongaChanged: false }),
+    ).toBe("Undone: Add to Library. 2 tracks stayed: the milonga has them.");
+  });
+
+  it("says nothing when there's nothing to undo", async () => {
+    setup();
+    await screen.findByText("Recuerdo");
+    await act(() => useLibraryStore.getState().undo());
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+});

@@ -374,6 +374,53 @@ fn a_track_dropped_into_the_milonga_joins_the_library_kept_for_the_next_start() 
 }
 
 #[test]
+fn tracks_are_added_to_the_library_removed_from_it_and_with_the_milonga_put_back() {
+    let app = TestApp::start();
+    let main = app.main();
+    let (one, two) = (app.track("tagged.flac"), app.track("tagged.mp3"));
+    let added = invoke(&main, "library_add", json!({ "paths": [&one, &two] })).unwrap();
+    assert_eq!(added, json!({ "added": 2, "already": 0, "skipped": 0 }));
+    drop_tracks(&main, &[&one]);
+
+    // One is in the milonga: Rust asks first, then takes it from both.
+    let paths = json!([&one, &two]);
+    let asked = invoke(
+        &main,
+        "library_remove",
+        json!({ "paths": paths, "proceed": false }),
+    );
+    assert_eq!(asked.unwrap(), json!({ "kind": "ask", "inMilonga": 1 }));
+    let removed = invoke(
+        &main,
+        "library_remove",
+        json!({ "paths": paths, "proceed": true }),
+    );
+    assert_eq!(
+        removed.unwrap(),
+        json!({ "kind": "done", "removed": 2, "fromMilonga": 1 })
+    );
+    let library = invoke(&main, "library_view", json!({})).unwrap();
+    assert_eq!(library["tracks"], json!([]));
+    let milonga = invoke(&main, "milonga_view", json!({})).unwrap();
+    assert_eq!(milonga["tandas"][0]["tracks"], json!([]));
+
+    // The library's undo puts both back, and the milonga's row.
+    invoke(&main, "library_focus", json!({ "focused": true, "seq": 1 })).unwrap();
+    let undone = invoke(&main, "library_undo", json!({})).unwrap();
+    assert_eq!(
+        undone,
+        json!({ "action": "Remove from Library", "kept": 0, "milongaChanged": true })
+    );
+    let library = invoke(&main, "library_view", json!({})).unwrap();
+    assert_eq!(library["tracks"].as_array().unwrap().len(), 2);
+    let milonga = invoke(&main, "milonga_view", json!({})).unwrap();
+    assert_eq!(
+        milonga["tandas"][0]["tracks"][0]["track"]["path"],
+        json!(one)
+    );
+}
+
+#[test]
 fn a_preference_is_saved_for_the_next_start() {
     let app = TestApp::start();
     let main = app.main();

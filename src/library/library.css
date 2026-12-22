@@ -160,3 +160,43 @@
   width: 52px;
   text-align: right;
 }
+
+/* Files from Finder dragged over it. */
+.library-panel.drop-hover {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.library-tab-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.library-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* As a tanda's selected rows. */
+.library-tracks tbody tr {
+  cursor: default;
+}
+
+.library-tracks tbody tr.selected td {
+  background: var(--accent);
+  color: var(--pane-bg);
+}
+
+.library-tracks:focus {
+  outline: none;
+}
+
+/* The keyboard's place, while it's in the list. */
+.library-tracks:focus-visible tbody tr.cursor td {
+  box-shadow:
+    inset 0 1px 0 var(--accent),
+    inset 0 -1px 0 var(--accent);
+}

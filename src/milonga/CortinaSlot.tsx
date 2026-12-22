@@ -12,7 +12,7 @@ import { usePreferencesStore } from "../settings/preferencesStore";
 import type { ItemId } from "../ipc/bindings/ItemId";
 import { REVEAL_ITEM } from "./reveal";
 import { RowRepairButton } from "./RepairButton";
-import { clickMode } from "./clickMode";
+import { clickMode } from "../shared/clickMode";
 import { isRowSelected } from "./rows";
 import "../shared/trackCells.css";
 

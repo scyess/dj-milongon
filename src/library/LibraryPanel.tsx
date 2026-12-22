@@ -1,8 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { onFileDrop } from "../ipc/fileDrop";
 import { onLibraryChanged } from "../ipc/library";
+import { classNames } from "../shared/classNames";
+import { OWN_DROP_ATTRIBUTE, OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { listening } from "../shared/listening";
 import { LibraryTracks } from "./LibraryTracks";
+import { libraryHasFocus, LIBRARY_ATTRIBUTE, tellFocus } from "./focus";
+import { toggleKey } from "../shared/platform";
 import { useLibraryStore } from "./libraryStore";
 import "./library.css";
 
@@ -18,6 +23,10 @@ export function LibraryPanel({ id }: { id: string }) {
   const error = useLibraryStore((s) => s.error);
   const problem = useLibraryStore((s) => s.problem);
   const notice = useLibraryStore((s) => s.notice);
+  const busy = useLibraryStore((s) => s.busy);
+  /** Files from Finder are being dragged over it. */
+  const [dropHover, setDropHover] = useState(false);
+  const panel = useRef<HTMLElement>(null);
   /** The button just pressed folds or opens it: the keyboard's place goes to the other one. */
   const toggled = useRef(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -31,11 +40,63 @@ export function LibraryPanel({ id }: { id: string }) {
     return listening(started);
   }, []);
 
+  // Files and folders dropped from Finder onto it are added (the milonga
+  // leaves drops here alone: `OWN_DROP_ATTRIBUTE`).
+  useEffect(() => {
+    const over = (point: { x: number; y: number }) =>
+      panel.current?.contains(document.elementFromPoint(point.x, point.y)) ?? false;
+    return listening(
+      onFileDrop({
+        onOver: (point) => setDropHover(over(point)),
+        onLeave: () => setDropHover(false),
+        onDrop: (paths, point) => {
+          setDropHover(false);
+          if (over(point)) void useLibraryStore.getState().add(paths);
+        },
+      }),
+    );
+  }, []);
+
   useEffect(() => {
     if (!toggled.current) return;
     toggled.current = false;
     toggle.current?.focus();
   }, [collapsed]);
+
+  /** The keyboard is in the open panel (as far as its own events say). */
+  const inside = useRef(false);
+  const empty = tracks !== null && tracks.length === 0;
+  const emptyNote = useRef<HTMLParagraphElement>(null);
+
+  // The list emptied (its last tracks removed) while the keyboard was in
+  // it: the keyboard's place stays in the library, on what says so.
+  useEffect(() => {
+    if (empty && inside.current && !libraryHasFocus()) emptyNote.current?.focus();
+  }, [empty]);
+
+  // After every change on screen too: a focused part that's gone (the
+  // list emptied, the panel folded) gives no blur.
+  useEffect(() => tellFocus(libraryHasFocus()));
+
+  const onFocus = () => {
+    inside.current = true;
+    tellFocus(true);
+  };
+
+  /** The keyboard moved: Rust's Edit menu follows (told only of a change). */
+  const onBlur = (event: FocusEvent<HTMLElement>) => {
+    const to = event.relatedTarget;
+    inside.current = to instanceof Node && event.currentTarget.contains(to);
+    tellFocus(inside.current);
+  };
+
+  /** ⌘A anywhere in it (its buttons too) selects its tracks, not the page's text. */
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || !toggleKey(event) || event.shiftKey || event.altKey) return;
+    if (event.key.toLowerCase() !== "a") return;
+    event.preventDefault();
+    useLibraryStore.getState().selectAll();
+  };
 
   const fold = (libraryCollapsed: boolean) => {
     toggled.current = true;
@@ -62,7 +123,16 @@ export function LibraryPanel({ id }: { id: string }) {
   }
 
   return (
-    <aside className="library-panel" id={id} aria-label="Library">
+    <aside
+      ref={panel}
+      className={classNames("library-panel", dropHover && "drop-hover")}
+      id={id}
+      aria-label="Library"
+      {...{ [OWN_DROP_ATTRIBUTE]: "", [OWN_KEYS_ATTRIBUTE]: "", [LIBRARY_ATTRIBUTE]: "" }}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      onKeyDown={onKeyDown}
+    >
       <div className="library-header">
         <h2>Library</h2>
         <button
@@ -78,9 +148,23 @@ export function LibraryPanel({ id }: { id: string }) {
           «
         </button>
       </div>
-      <h3 className="library-tab-title">
-        Tracks {tracks !== null && <span className="library-count">{tracks.length}</span>}
-      </h3>
+      <div className="library-tab-header">
+        <h3 className="library-tab-title">
+          Tracks {tracks !== null && <span className="library-count">{tracks.length}</span>}
+        </h3>
+        <div className="library-actions">
+          <button
+            type="button"
+            className="library-add"
+            disabled={busy}
+            aria-busy={busy}
+            title="Add folders of tracks, with their subfolders (or drop files and folders here)"
+            onClick={() => void useLibraryStore.getState().addFolders()}
+          >
+            Add Folder…
+          </button>
+        </div>
+      </div>
       <p className="library-notice" role="status">
         {notice}
       </p>
@@ -90,8 +174,9 @@ export function LibraryPanel({ id }: { id: string }) {
         </p>
       )}
       {tracks === null ? null : tracks.length === 0 ? (
-        <p className="library-empty">
-          No tracks yet. The tracks of a milonga you open, or drop tracks into, appear here.
+        <p className="library-empty" ref={emptyNote} tabIndex={-1}>
+          No tracks yet. Drop files or folders here, or add a folder. The tracks of a milonga you
+          open, or drop tracks into, appear here too.
         </p>
       ) : (
         <LibraryTracks tracks={tracks} />

@@ -5,6 +5,8 @@ import { getAppVersion } from "./ipc/commands";
 import type { FileMenu } from "./ipc/bindings/FileMenu";
 import { onEditMenu, onFileMenu } from "./ipc/milonga";
 import { onCloseRequested } from "./ipc/window";
+import { libraryHasFocus } from "./library/focus";
+import { useLibraryStore, whenMilongaChanges } from "./library/libraryStore";
 import { WithLibrary } from "./library/WithLibrary";
 import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
@@ -26,11 +28,15 @@ import "./App.css";
 
 /**
  * Undo or redo, from a key or the Edit menu: a text field's typing, or the
- * milonga's change (not behind the Settings window).
+ * library's change while the keyboard is in it, else the milonga's (not
+ * behind the Settings window).
  */
 function history(kind: "undo" | "redo") {
   undoOrRedo(kind, () => {
-    if (!modalOpen()) void useMilongaStore.getState()[kind]();
+    if (modalOpen()) return;
+    // The library's own, while the keyboard is in it (the owner's rule).
+    if (libraryHasFocus()) void useLibraryStore.getState()[kind]();
+    else void useMilongaStore.getState()[kind]();
   });
 }
 
@@ -111,6 +117,12 @@ function App() {
 
   useEffect(() => {
     void usePreferencesStore.getState().load();
+  }, []);
+
+  // A change to the library that changed the milonga too (tracks removed
+  // from both, or put back): the milonga is shown as it is now.
+  useEffect(() => {
+    whenMilongaChanges(() => void useMilongaStore.getState().reread());
   }, []);
 
   // Unsaved changes an earlier run left (a crash, a forced quit): offered

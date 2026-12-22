@@ -13,7 +13,9 @@ export { rowOrder };
  */
 
 /** How a row was clicked. */
-export type ClickMode = "only" | "toggle" | "range";
+import type { ClickMode } from "../shared/clickMode";
+
+export type { ClickMode };
 
 /** The selected rows (none for a tanda or nothing). */
 export function rowsOf(selection: Selection): Row[] {

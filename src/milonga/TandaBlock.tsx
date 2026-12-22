@@ -14,7 +14,7 @@ import { draggableDivider, partnerOf } from "./columnWidths";
 import { columnId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { REVEAL_ITEM } from "./reveal";
-import { withSelectionKey } from "./clickMode";
+import { withSelectionKey } from "../shared/clickMode";
 import { describeTime } from "./format";
 import { useMilongaStore } from "./milongaStore";
 import { TandaName } from "./TandaName";

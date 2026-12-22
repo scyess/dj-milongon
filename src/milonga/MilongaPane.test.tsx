@@ -13,6 +13,7 @@ import {
   makeTrackView,
   makeView,
 } from "../test/milonga";
+import { OWN_DROP_ATTRIBUTE } from "../shared/ownArea";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, MISSED_DROP, useMilongaStore } from "./milongaStore";
 
@@ -229,6 +230,20 @@ describe("MilongaPane", () => {
 
       expect(await screen.findByText(MISSED_DROP)).toBeInTheDocument();
       expect(called(calls, "milonga_drop")).toHaveLength(0);
+    });
+
+    it("leaves a drop on the library (which takes its own) alone", async () => {
+      const calls = await renderPane(twoTandas);
+      const library = document.createElement("aside");
+      library.setAttribute(OWN_DROP_ATTRIBUTE, "");
+      document.body.append(library);
+      aimAt(library);
+      act(() => fakeDrop.current!.over());
+      expect(screen.getByRole("region", { name: "Tanda 1" })).not.toHaveClass("drop-hover");
+      await act(async () => fakeDrop.current!.drop(["/music/a.mp3"]));
+      expect(screen.queryByText(MISSED_DROP)).not.toBeInTheDocument();
+      expect(called(calls, "milonga_drop")).toHaveLength(0);
+      library.remove();
     });
 
     it("highlights nothing over the toolbar, but still outlines the drop zones", async () => {

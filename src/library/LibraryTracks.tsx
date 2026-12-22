@@ -1,6 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import { classNames } from "../shared/classNames";
+import { clickMode } from "../shared/clickMode";
+import { toggleKey } from "../shared/platform";
+import { useLibraryStore } from "./libraryStore";
 import { formatDuration } from "../shared/duration";
 import { useSize } from "../shared/useSize";
 import "../shared/trackCells.css";
@@ -30,28 +33,96 @@ export function rowsInView(
 
 const COLUMNS = 6;
 
+/** A row's id, by its place in the whole list (for `aria-activedescendant`). */
+const rowId = (list: string, index: number) => `${list}-row-${index}`;
+
+/**
+ * Scrolls `scroller` just enough to show row `index` (below the header,
+ * which stays on top).
+ */
+function reveal(scroller: HTMLElement, index: number) {
+  const top = (index + 1) * ROW_HEIGHT;
+  if (top - ROW_HEIGHT < scroller.scrollTop) scroller.scrollTop = top - ROW_HEIGHT;
+  else if (top + ROW_HEIGHT > scroller.scrollTop + scroller.clientHeight) {
+    scroller.scrollTop = top + ROW_HEIGHT - scroller.clientHeight;
+  }
+}
+
 /**
  * The Tracks tab's list: a table that makes only the rows in view (20,000
  * rows would be slow to make all at once), with spacers standing for the
- * rest so the scroll bar is true.
+ * rest so the scroll bar is true. Rows are selected as a tanda's are
+ * (click, ⌘-click, Shift-click; the arrow keys, Shift to extend; ⌘A), and
+ * Delete removes them.
  */
 export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   const scroller = useRef<HTMLDivElement>(null);
   const height = useSize(scroller).height || UNKNOWN_HEIGHT;
   const [top, setTop] = useState(0);
   const { first, last } = rowsInView(tracks.length, top, height);
+  const selected = useLibraryStore((s) => s.selected);
+  const cursor = useLibraryStore((s) => s.cursor);
+  const list = useId();
+  // Kept between renders: scrolling makes it again at every frame.
+  const isSelected = useMemo(() => new Set(selected), [selected]);
+  const cursorIndex = useMemo(
+    () => (cursor === null ? -1 : tracks.findIndex((track) => track.path === cursor)),
+    [tracks, cursor],
+  );
+  /** Counts the keys that move the cursor: each brings it into view. */
+  const [moves, setMoves] = useState(0);
+  /** The moving keys already brought into view (a change from elsewhere isn't). */
+  const revealed = useRef(0);
+
+  useEffect(() => {
+    if (moves === revealed.current) return;
+    revealed.current = moves;
+    if (cursorIndex >= 0 && scroller.current) reveal(scroller.current, cursorIndex);
+  }, [moves, cursorIndex]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
+    const store = useLibraryStore.getState();
+    const key = event.key;
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      setMoves((n) => n + 1);
+      store.move(key === "ArrowDown" ? 1 : -1, event.shiftKey);
+    } else if ((key === "Home" || key === "End") && tracks.length > 0) {
+      setMoves((n) => n + 1);
+      store.click(
+        tracks[key === "Home" ? 0 : tracks.length - 1].path,
+        event.shiftKey ? "range" : "only",
+      );
+    } else if (key.toLowerCase() === "a" && toggleKey(event) && !event.shiftKey && !event.altKey) {
+      store.selectAll();
+    } else if (key === "Delete" || key === "Backspace") {
+      void store.removeSelected();
+    } else if (key === "Escape" && selected.length > 0) {
+      store.clearSelection();
+    } else {
+      return;
+    }
+    event.preventDefault();
+  };
 
   return (
     <div
       className="library-scroll"
       ref={scroller}
-      // Reachable by the keyboard, to scroll with the arrow keys.
-      tabIndex={0}
-      role="region"
-      aria-label="Library tracks"
       onScroll={(event) => setTop(event.currentTarget.scrollTop)}
     >
-      <table className="library-tracks" aria-label="Tracks" aria-rowcount={tracks.length + 1}>
+      <table
+        className="library-tracks"
+        role="grid"
+        aria-label="Tracks"
+        aria-multiselectable="true"
+        aria-rowcount={tracks.length + 1}
+        aria-activedescendant={
+          cursorIndex >= first && cursorIndex < last ? rowId(list, cursorIndex) : undefined
+        }
+        // The keyboard's place: the arrow keys, ⌘A, Delete.
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+      >
         <thead>
           <tr aria-rowindex={1}>
             <th className="col-title">Title</th>
@@ -64,29 +135,41 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
         </thead>
         <tbody>
           {first > 0 && <Spacer rows={first} />}
-          {tracks.slice(first, last).map((track, i) => (
-            <tr
-              key={track.path}
-              aria-rowindex={first + i + 2}
-              className={classNames(
-                (first + i) % 2 === 1 && "row-alt",
-                track.missing && "track-missing",
-              )}
-              title={track.missing ? `File not found: ${track.path}` : track.path}
-            >
-              <td className="col-title">
-                <span className="title-cell">
-                  <span className="title-text">{track.title}</span>
-                  {track.missing && <span className="badge-missing">missing</span>}
-                </span>
-              </td>
-              <td className="col-orchestra">{track.orchestra}</td>
-              <td className="col-singer">{track.singer}</td>
-              <td className="col-year">{track.year}</td>
-              <td className="col-genre">{track.genre}</td>
-              <td className="col-duration">{formatDuration(track.durationMs)}</td>
-            </tr>
-          ))}
+          {tracks.slice(first, last).map((track, i) => {
+            const index = first + i;
+            const chosen = isSelected.has(track.path);
+            return (
+              <tr
+                key={track.path}
+                id={rowId(list, index)}
+                aria-rowindex={index + 2}
+                aria-selected={chosen}
+                className={classNames(
+                  index % 2 === 1 && "row-alt",
+                  track.missing && "track-missing",
+                  chosen && "selected",
+                  index === cursorIndex && "cursor",
+                )}
+                title={track.missing ? `File not found: ${track.path}` : track.path}
+                onClick={(event) => {
+                  const mode = clickMode(event);
+                  if (mode) useLibraryStore.getState().click(track.path, mode);
+                }}
+              >
+                <td className="col-title">
+                  <span className="title-cell">
+                    <span className="title-text">{track.title}</span>
+                    {track.missing && <span className="badge-missing">missing</span>}
+                  </span>
+                </td>
+                <td className="col-orchestra">{track.orchestra}</td>
+                <td className="col-singer">{track.singer}</td>
+                <td className="col-year">{track.year}</td>
+                <td className="col-genre">{track.genre}</td>
+                <td className="col-duration">{formatDuration(track.durationMs)}</td>
+              </tr>
+            );
+          })}
           {last < tracks.length && <Spacer rows={tracks.length - last} />}
         </tbody>
       </table>

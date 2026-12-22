@@ -346,7 +346,7 @@ pub(super) fn milonga_changed<R: Runtime>(
     // Unsaved changes are kept for after a crash (written later, off the lock).
     state.recovery().changed(session.unsaved());
     milonga_into_library(app, state, session);
-    show_undo_redo(app, session.undo_redo());
+    show_undo_redo(app, state.undo_labels(session));
     let mut player = state.player()?;
     player.refresh(session.milonga());
     let view = state.playback_view(&player, session.milonga());

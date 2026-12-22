@@ -17,9 +17,15 @@ export function makeLibraryTrack(overrides: Partial<LibraryTrack> = {}): Library
   };
 }
 
-/** Answers the library's commands, for a library of `tracks` (none by default). */
+/** Answers the library's commands, for a library of `tracks` (none by default): nothing changes. */
 export function libraryHandlers(tracks: LibraryTrack[] = []) {
+  const nothing = { action: null, kept: 0, milongaChanged: false };
   return {
     library_view: () => ({ tracks }),
+    library_add: () => ({ added: 0, already: 0, skipped: 0 }),
+    library_remove: () => ({ kind: "done", removed: 0, fromMilonga: 0 }),
+    library_undo: () => nothing,
+    library_redo: () => nothing,
+    library_focus: () => null,
   };
 }

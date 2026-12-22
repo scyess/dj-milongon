@@ -1,5 +1,7 @@
-import { MAC } from "../shared/platform";
-import type { ClickMode } from "./rows";
+import { MAC } from "./platform";
+
+/** How a row was clicked: alone, added or taken out (⌘), or a range (Shift). */
+export type ClickMode = "only" | "toggle" | "range";
 
 type Keys = { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean };
 

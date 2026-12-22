@@ -2019,6 +2019,34 @@ mod tests {
     }
 
     #[test]
+    fn files_leaving_the_library_leave_every_row_as_one_step_undone_only_while_last() {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![
+            TrackRef::new("/m/a.mp3"),
+            TrackRef::new("/m/b.mp3"),
+            TrackRef::new("/m/a.mp3"),
+        ]));
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new("/m/c.mp3")]));
+        milonga.set_cortina(0, Some("/m/a.mp3".into()));
+        let mut session = Session::recovered(milonga, None, &TagMapping::default());
+        let gone = std::collections::HashSet::from(["/m/a.mp3", "/m/x.mp3"]);
+        let step = session.remove_files(&gone).unwrap().unwrap();
+        let left: Vec<&str> = session.milonga().paths().collect();
+        assert_eq!(left, ["/m/b.mp3", "/m/c.mp3"], "both rows and the cortina");
+        assert!(session.remove_files(&gone).unwrap().is_none(), "none left");
+
+        // Not the last change: neither undone nor redone by its number.
+        session.apply(Edit::SetFadeMs { ms: 5000 }).unwrap();
+        assert!(session.undo_if_last(step).is_none());
+        session.undo().unwrap();
+        assert!(session.redo_if_last(step).is_none());
+        assert_eq!(session.undo_if_last(step).unwrap().0, "Remove Tracks");
+        assert_eq!(session.milonga().paths().count(), 5);
+        assert!(session.redo_if_last(step).is_some());
+        assert_eq!(session.milonga().paths().count(), 2);
+    }
+
+    #[test]
     fn saving_an_unsaved_milonga_needs_a_path() {
         let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         assert!(matches!(session.save(None), Err(SessionError::NoPath)));

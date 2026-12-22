@@ -6,20 +6,26 @@
 //! - Every file of the open milonga that exists is in it: after each change
 //!   to the milonga, those it lacks are added ([`Library::add_known`]),
 //!   with the tags the milonga already holds.
+//! - Files and folders dropped on it, or chosen, are added ([`read_paths`],
+//!   then [`Library::add`]), and tracks removed, each a step the library's
+//!   own [`history`] can undo.
 //! - [`store`] keeps it for the app, saving it a moment after each change.
 
 pub mod check;
 pub mod file;
+pub mod history;
 pub mod store;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub use crate::tracks::Stamp;
 use crate::tracks::Track;
-use crate::tracks::tags::TagMapping;
+use crate::tracks::scan::{find_audio_files, is_audio_file};
+use crate::tracks::tags::{TagMapping, read_track};
 
 /// One track in the library: its tags, and its file's stamp when they were
 /// read.
@@ -41,6 +47,8 @@ pub struct Entry {
 pub struct Library {
     entries: BTreeMap<String, Entry>,
     mapping: TagMapping,
+    /// Its undo and redo: not saved.
+    history: history::History,
 }
 
 /// A track as the Tracks tab lists it.
@@ -94,6 +102,7 @@ impl Library {
                 .map(|entry| (entry.track.path.clone(), entry))
                 .collect(),
             mapping,
+            history: history::History::default(),
         }
     }
 
@@ -210,6 +219,58 @@ impl Library {
                 .collect(),
             problem: None,
         }
+    }
+}
+
+/// Files and folders read to be added to the library.
+#[derive(Debug, Default)]
+pub struct ReadPaths {
+    /// Each audio file's tags, with its stamp from just before, in the
+    /// order given (a folder's files in path order).
+    pub entries: Vec<Entry>,
+    /// Items given that weren't audio files or folders (a PDF, say).
+    pub skipped: u32,
+}
+
+/// Reads the audio files at `paths`, and in the folders there and their
+/// subfolders (as a drop on the milonga does), with `mapping`: the slow
+/// part, with no lock held. Each file's stamp is taken before its tags are
+/// read.
+pub fn read_paths(paths: &[impl AsRef<Path>], mapping: &TagMapping) -> ReadPaths {
+    let mut read = ReadPaths::default();
+    // A file given twice (a folder and a file in it) is read once.
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    for path in paths.iter().map(AsRef::as_ref) {
+        if path.is_dir() {
+            for file in find_audio_files(path) {
+                if seen.insert(file.clone()) {
+                    read.add(&file, mapping);
+                }
+            }
+        } else if is_audio_file(path) {
+            if seen.insert(path.to_owned()) {
+                read.add(path, mapping);
+            }
+        } else {
+            read.skipped += 1;
+        }
+    }
+    read
+}
+
+impl ReadPaths {
+    /// Reads one audio file, its stamp first; skipped if it isn't there.
+    fn add(&mut self, file: &Path, mapping: &TagMapping) {
+        // Paths travel to the page as JSON strings, which must be UTF-8.
+        let Some(stamp) = Stamp::of(file).filter(|_| file.to_str().is_some()) else {
+            self.skipped += 1;
+            return;
+        };
+        self.entries.push(Entry {
+            track: read_track(file, mapping),
+            stamp: Some(stamp),
+            missing: false,
+        });
     }
 }
 
@@ -339,6 +400,43 @@ pub(crate) mod tests {
                 ("B".into(), Some(changed), false)
             ]
         );
+    }
+
+    #[test]
+    fn files_and_folders_are_read_with_their_stamps_and_the_rest_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Pugliese");
+        std::fs::create_dir_all(folder.join("1944")).unwrap();
+        for name in [
+            "Pugliese/1944/b.mp3",
+            "Pugliese/a.flac",
+            "Pugliese/cover.jpg",
+            "c.ogg",
+        ] {
+            std::fs::write(dir.path().join(name), b"not really audio").unwrap();
+        }
+        let given = [
+            dir.path().join("c.ogg"),
+            folder.clone(),
+            // Also in the folder: read once.
+            folder.join("a.flac"),
+            dir.path().join("notes.pdf"),
+            dir.path().join("gone.mp3"),
+        ];
+        let read = read_paths(&given, &TagMapping::default());
+        let titles: Vec<&str> = read
+            .entries
+            .iter()
+            .map(|e| e.track.title.as_str())
+            .collect();
+        assert_eq!(
+            titles,
+            ["c", "b", "a"],
+            "as given, each folder in path order"
+        );
+        assert!(read.entries.iter().all(|e| e.stamp.is_some()));
+        // The PDF, and the file that isn't there.
+        assert_eq!(read.skipped, 2);
     }
 
     #[test]

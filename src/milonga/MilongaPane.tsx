@@ -18,6 +18,7 @@ import { useReveal } from "./useReveal";
 import { toggleKey } from "../shared/platform";
 import { isTextField } from "../shared/textField";
 import { listening } from "../shared/listening";
+import { inOwnKeys, overOwnDrop } from "../shared/ownArea";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 
@@ -64,7 +65,8 @@ export function MilongaPane({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (modalOpen()) return;
+      // Not behind the Settings window, nor in the library (its own keys).
+      if (modalOpen() || inOwnKeys(target)) return;
       // ⌘A: in a text field, its text; anywhere else (a checkbox, a
       // slider), every row.
       if (event.key.toLowerCase() === "a" && toggleKey(event) && !event.shiftKey) {
@@ -96,14 +98,16 @@ export function MilongaPane({
     };
     return listening(
       onFileDrop({
+        // Over the library (which takes drops itself): not the milonga's.
         onOver: (point) => {
-          setDragging(true);
-          setHover(encoded(point));
+          const ours = !overOwnDrop(point);
+          setDragging(ours);
+          setHover(ours ? encoded(point) : null);
         },
         onLeave: stopDragging,
         onDrop: (paths, point) => {
           stopDragging();
-          void drop(paths, dropTargetAt(point));
+          if (!overOwnDrop(point)) void drop(paths, dropTargetAt(point));
         },
       }),
     );

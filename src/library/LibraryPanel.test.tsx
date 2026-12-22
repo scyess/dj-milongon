@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { libraryHandlers, makeLibraryTrack } from "../test/library";
-import { fakeBackend } from "../test/milonga";
+import { createFakeDrop, fakeBackend } from "../test/milonga";
 import { settingsHandlers } from "../test/settings";
 import { LibraryDivider } from "./LibraryDivider";
 import { LibraryPanel } from "./LibraryPanel";
@@ -14,13 +14,18 @@ import { ROW_HEIGHT, rowsInView } from "./LibraryTracks";
 import { describeAdded, initialLibraryState, NOTICE_MS, useLibraryStore } from "./libraryStore";
 import { libraryColumns } from "./libraryWidth";
 
+vi.mock("../ipc/fileDrop", () => ({
+  onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
+    createFakeDrop().onFileDrop(...args),
+}));
+
 function setup(tracks: LibraryTrack[] = [], view: () => unknown = () => ({ tracks })) {
   const calls = fakeBackend({ ...settingsHandlers(), ...libraryHandlers(), library_view: view });
   render(<LibraryPanel id="library" />);
   return calls;
 }
 
-const table = () => screen.getByRole("table", { name: "Tracks" });
+const table = () => screen.getByRole("grid", { name: "Tracks" });
 const last = <T,>(items: T[]) => items[items.length - 1];
 
 describe("the library panel", () => {
@@ -98,13 +103,13 @@ describe("the library panel", () => {
     const open = screen.getByRole("button", { name: "Show the library" });
     expect(open).toHaveAttribute("aria-expanded", "false");
     expect(open).toHaveFocus();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("grid")).not.toBeInTheDocument();
     const saved = calls.filter((c) => c.cmd === "preferences_set");
     expect(saved[saved.length - 1]?.args.preferences).toMatchObject({ libraryCollapsed: true });
 
     await user.click(open);
     expect(screen.getByRole("button", { name: "Hide the library" })).toHaveFocus();
-    expect(screen.getByRole("table", { name: "Tracks" })).toBeInTheDocument();
+    expect(screen.getByRole("grid", { name: "Tracks" })).toBeInTheDocument();
   });
 
   it("makes only the rows in view, with spacers for the rest", async () => {

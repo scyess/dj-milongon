@@ -16,6 +16,7 @@ import { settingsHandlers } from "../test/settings";
 import { initialCortinaFolderState, useCortinaFolderStore } from "./cortinaFolderStore";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
+import { OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
 
 vi.mock("../ipc/fileDrop", () => ({
   onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
@@ -506,6 +507,24 @@ describe("removing", () => {
 
     await waitFor(() => expect(edits(calls)).toHaveLength(1));
     expect(edits(calls)[0]).toEqual({ kind: "removeTrack", at: { tanda: 0, index: 0 } });
+  });
+
+  it("leaves Delete and Ctrl+A to an area with keys of its own (the library)", async () => {
+    const { user, calls } = await setup(milonga());
+    await selectTrack(user, "Recuerdo");
+    const library = document.createElement("button");
+    library.setAttribute(OWN_KEYS_ATTRIBUTE, "");
+    document.body.append(library);
+    library.focus();
+    await user.keyboard("{Delete}{Control>}a{/Control}");
+    expect(edits(calls)).toHaveLength(0);
+    // Still only the one row selected.
+    const selected = screen
+      .getAllByRole("row")
+      .filter((row) => row.getAttribute("aria-selected") === "true");
+    expect(selected).toHaveLength(1);
+    expect(selected[0]).toHaveTextContent("Recuerdo");
+    library.remove();
   });
 
   it("selects several rows with Ctrl and Shift, all with Ctrl+A, and removes them with Delete", async () => {
