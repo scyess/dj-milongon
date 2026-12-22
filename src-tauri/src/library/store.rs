@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use super::Library;
 use super::file::{self, LibraryFileError};
 use super::notes::Notes;
+use super::saved::SavedTandas;
 use crate::problems::ProblemLog;
 
 /// How the page and the problem log name one of its files.
@@ -31,6 +32,13 @@ const TRACKS: Words = Words {
     title: "The library's tracks",
     them: "the library",
     begun: "a new library begun",
+};
+
+const TANDAS: Words = Words {
+    what: "the saved tandas",
+    title: "The saved tandas",
+    them: "them",
+    begun: "new ones begun",
 };
 
 const NOTES: Words = Words {
@@ -54,6 +62,8 @@ struct Pending {
     tracks: bool,
     /// `notes.json`: the comments and ratings.
     notes: bool,
+    /// `saved.tandas`: the saved tandas.
+    tandas: bool,
 }
 
 enum Message {
@@ -72,6 +82,8 @@ struct Writer {
     path: Arc<OnceLock<PathBuf>>,
     /// The notes' file (`notes.json` beside it), set as the library's is.
     notes_path: Arc<OnceLock<PathBuf>>,
+    /// The saved tandas' file (`saved.tandas` beside it), likewise.
+    tandas_path: Arc<OnceLock<PathBuf>>,
     log: ProblemLog,
 }
 
@@ -100,6 +112,7 @@ impl LibraryStore {
             library: Arc::new(Mutex::new(Library::default())),
             path: Arc::new(OnceLock::new()),
             notes_path: Arc::new(OnceLock::new()),
+            tandas_path: Arc::new(OnceLock::new()),
             log: log.clone(),
         };
         // The thread gets no sender: once every store is gone, its channel
@@ -161,6 +174,18 @@ impl LibraryStore {
             library.use_notes(read);
         }) {
             let _ = self.writer.notes_path.set(notes);
+        }
+        let tandas = path.with_file_name("saved.tandas");
+        if let Some(true) = self.adopt(
+            &tandas,
+            locked,
+            &TANDAS,
+            SavedTandas::load,
+            |library, read| {
+                *library.saved_mut() = read;
+            },
+        ) {
+            let _ = self.writer.tandas_path.set(tandas);
         }
     }
 
@@ -256,15 +281,30 @@ impl LibraryStore {
     pub fn changed(&self) {
         let _ = self.sender.send(Message::Changed(Pending {
             tracks: true,
-            notes: false,
+            ..Pending::default()
         }));
     }
 
     /// Its comments or ratings changed: their file is written a moment later.
     pub fn notes_changed(&self) {
         let _ = self.sender.send(Message::Changed(Pending {
-            tracks: false,
             notes: true,
+            ..Pending::default()
+        }));
+    }
+
+    /// Whether the saved tandas' file is being saved (not when it's from a
+    /// newer app, or couldn't be read, or another copy of the app has the
+    /// folder: the panel says why).
+    pub fn saves_tandas(&self) -> bool {
+        self.writer.tandas_path.get().is_some()
+    }
+
+    /// Its saved tandas changed: their file is written a moment later.
+    pub fn tandas_changed(&self) {
+        let _ = self.sender.send(Message::Changed(Pending {
+            tandas: true,
+            ..Pending::default()
         }));
     }
 
@@ -300,6 +340,11 @@ impl Writer {
                 "saving the comments and ratings",
                 |library| library.notes().to_text(),
             );
+        }
+        if pending.tandas {
+            self.write_one(&self.tandas_path, "saving the saved tandas", |library| {
+                library.saved().to_text()
+            });
         }
     }
 
@@ -359,6 +404,7 @@ impl Writer {
                         waiting.get_or_insert_with(|| (Instant::now(), Pending::default()));
                     pending.tracks |= more.tracks;
                     pending.notes |= more.notes;
+                    pending.tandas |= more.tandas;
                 }
                 Message::Flush(done) => {
                     if let Some((_, pending)) = waiting.take() {
@@ -435,6 +481,48 @@ mod tests {
         assert_eq!(next.lock().unwrap().len(), 2);
         assert_eq!(next.problem(), None);
         assert_eq!(log(&dir, &next), "");
+    }
+
+    #[test]
+    fn saved_tandas_are_saved_in_their_own_file_and_read_back() {
+        use crate::milonga::model::{Tanda, TrackRef};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let store = store(&dir);
+        store.use_file(path.clone());
+        let mut tanda = Tanda::new(vec![TrackRef::new("/m/a.mp3")]);
+        tanda.set_name(Some("Pugliese 44"));
+        store.lock().unwrap().saved_mut().put("s1", tanda.clone());
+        assert!(store.saves_tandas());
+        store.tandas_changed();
+        store.flush();
+        // Only they changed: only their file written.
+        assert!(dir.path().join("saved.tandas").exists());
+        assert!(!path.exists());
+        drop(store);
+
+        let next = self::store(&dir);
+        next.use_file(path);
+        let library = next.lock().unwrap();
+        let read = library.saved().get("s1").map(|saved| saved.tanda.clone());
+        assert!(read.is_some_and(|read| read.same_content(&tanda)));
+        drop(library);
+
+        // A damaged file: set aside, new ones begun, the page told.
+        drop(next);
+        std::fs::write(
+            dir.path().join("saved.tandas"),
+            "schemaVersion: 11\ntandas: 7\n",
+        )
+        .unwrap();
+        let again = self::store(&dir);
+        again.use_file(dir.path().join("library.json"));
+        assert!(again.lock().unwrap().saved().all().is_empty());
+        assert!(
+            again.problem().is_some_and(|p| p.contains("saved tandas")),
+            "{:?}",
+            again.problem()
+        );
     }
 
     #[test]

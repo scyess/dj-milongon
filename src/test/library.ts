@@ -31,5 +31,6 @@ export function libraryHandlers(tracks: LibraryTrack[] = []) {
     library_notes: () => ({}),
     library_set_comment: () => null,
     library_set_rating: () => null,
+    saved_tandas: () => [],
   };
 }

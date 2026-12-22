@@ -15,9 +15,10 @@ import { columnId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { REVEAL_ITEM } from "./reveal";
 import { withSelectionKey } from "../shared/clickMode";
-import { describeTime } from "./format";
+import { describeTime } from "../shared/duration";
 import { useMilongaStore } from "./milongaStore";
 import { TandaName } from "./TandaName";
+import { SaveToLibrary } from "./panel/SaveToLibrary";
 import { TrackRow } from "./TrackRow";
 import { useShallow } from "zustand/react/shallow";
 import { usePreferencesStore } from "../settings/preferencesStore";
@@ -106,6 +107,11 @@ export function TandaBlock({
           <TandaName tanda={tanda} />
         </h3>
         <span className="tanda-info">{header.join(" · ")}</span>
+        {/* Its clicks, and its dialog's (a portal, still inside in React's
+            tree), aren't the header's: they'd select the tanda. */}
+        <span className="tanda-save" onClick={(e) => e.stopPropagation()}>
+          <SaveToLibrary tanda={tanda} />
+        </span>
         {tanda.tracks.length > 0 && (
           <span className="tanda-time" title={time.note ?? undefined}>
             {time.text}

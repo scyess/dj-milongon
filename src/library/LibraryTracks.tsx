@@ -32,7 +32,7 @@ import { PreviewButton } from "../player/PreviewButton";
 import { usePlayerStore } from "../player/playerStore";
 import { useLibraryStore } from "./libraryStore";
 import { RowDragLabel } from "./RowDragLabel";
-import { useRowDrag } from "./useRowDrag";
+import { tracksDrag, useRowDrag } from "./useRowDrag";
 import { ExtraCell } from "../notes/ExtraCell";
 import { formatDuration } from "../shared/duration";
 import { useSize } from "../shared/useSize";
@@ -292,7 +292,7 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
                   )}
                   title={track.missing ? `File not found: ${track.path}` : track.path}
                   // Pressed and moved: dragged into the milonga, as from Finder.
-                  onPointerDown={press(track)}
+                  onPointerDown={press(tracksDrag(track))}
                   onClick={(event) => {
                     // The click a drag ends with isn't one.
                     if (endsDrag()) return;

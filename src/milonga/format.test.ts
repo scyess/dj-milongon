@@ -1,22 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeDropResult, makeView } from "../test/milonga";
-import { describeDrop, describeRepair, describeTime } from "./format";
-
-describe("describeTime", () => {
-  it("shows the time", () => {
-    expect(describeTime({ ms: 723_000, unknown: 0 })).toEqual({ text: "12:03", note: null });
-  });
-
-  it("marks a time that leaves out tracks of unknown length", () => {
-    expect(describeTime({ ms: 723_000, unknown: 1 })).toEqual({
-      text: "12:03",
-      note: "Not counting 1 track of unknown length",
-    });
-    expect(describeTime({ ms: 0, unknown: 2 }).note).toBe(
-      "Not counting 2 tracks of unknown length",
-    );
-  });
-});
+import { describeDrop, describeRepair } from "./format";
 
 describe("describeDrop", () => {
   const view = makeView();

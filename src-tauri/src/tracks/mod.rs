@@ -78,6 +78,29 @@ impl Stamp {
     }
 }
 
+impl Track {
+    /// What's known of a file whose tags can't be read (it's missing, say):
+    /// its path, and its name for a title.
+    pub fn placeholder(path: &Path) -> Track {
+        Track {
+            path: path.to_string_lossy().into_owned(),
+            title: path.file_stem().map_or_else(
+                || path.to_string_lossy().into_owned(),
+                |s| s.to_string_lossy().into_owned(),
+            ),
+            orchestra: None,
+            singer: None,
+            album: None,
+            year: None,
+            genre: None,
+            duration_ms: None,
+            bitrate_kbps: None,
+            tag_error: None,
+            sources: TagSources::default(),
+        }
+    }
+}
+
 /// The result of reading dropped files and folders.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DroppedTracks {

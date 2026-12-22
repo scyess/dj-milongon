@@ -15,6 +15,7 @@ pub mod check;
 pub mod file;
 pub mod history;
 pub mod notes;
+pub mod saved;
 pub mod store;
 
 use std::collections::{BTreeMap, HashSet};
@@ -53,6 +54,8 @@ pub struct Library {
     /// The DJ's comments and ratings, by path (saved in a file of their
     /// own: `notes`).
     notes: notes::Notes,
+    /// Its saved tandas (the Tandas tab; saved in a file of their own).
+    saved: saved::SavedTandas,
 }
 
 /// A track as the Tracks tab lists it.
@@ -109,7 +112,18 @@ impl Library {
             mapping,
             history: history::History::default(),
             notes: notes::Notes::default(),
+            saved: saved::SavedTandas::default(),
         }
+    }
+
+    /// Its saved tandas.
+    pub fn saved(&self) -> &saved::SavedTandas {
+        &self.saved
+    }
+
+    /// Its saved tandas, to change (the caller has the store save them).
+    pub fn saved_mut(&mut self) -> &mut saved::SavedTandas {
+        &mut self.saved
     }
 
     /// The DJ's comments and ratings.
@@ -204,6 +218,11 @@ impl Library {
 
     pub fn contains(&self, path: &str) -> bool {
         self.entries.contains_key(path)
+    }
+
+    /// What it has for the file at `path`: its tags, whether it's missing.
+    pub fn entry(&self, path: &str) -> Option<&Entry> {
+        self.entries.get(path)
     }
 
     /// Its tracks, in path order.

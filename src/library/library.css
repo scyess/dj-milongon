@@ -32,15 +32,6 @@
   background: var(--pane-bg);
 }
 
-.library-tab-title {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-
 .library-count {
   font-weight: normal;
   color: var(--muted);
@@ -292,4 +283,101 @@ body.dragging-tracks * {
 .library-tracks th.dragging-item {
   z-index: 2;
   opacity: 0.8;
+}
+
+/* The panel's tabs: Tracks | Tandas. */
+.library-tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  margin-right: 4px;
+}
+
+.library-tabs [role="tab"] {
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 4px 10px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.library-tabs [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: inherit;
+}
+
+/* The Tandas tab's saved tandas. */
+.saved-tandas,
+.saved-tanda-tracks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.saved-tanda-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+}
+
+.saved-tanda-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  border: none;
+  background: none;
+  padding: 4px 2px;
+  text-align: left;
+  cursor: inherit;
+}
+
+.saved-tanda-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saved-tanda-details {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saved-tanda-remove {
+  border: none;
+  background: none;
+  padding: 0 6px;
+  color: var(--muted);
+}
+
+.saved-tanda-remove:hover {
+  color: var(--error);
+}
+
+.saved-tanda-tracks {
+  padding: 2px 0 6px 22px;
+  list-style: decimal;
+  color: var(--muted);
+}
+
+/* A tab's content takes the rest of the panel, laid out as the panel is. */
+.library-tab {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* The Tracks tab's buttons, on the right. */
+.library-tab-actions {
+  justify-content: flex-end;
 }

@@ -61,6 +61,11 @@ export function whenMilongaChanges(then: () => void) {
   milongaChanged = then;
 }
 
+/** A change to the library (its saved tandas' too) changed the open milonga: it's shown anew. */
+export function tellMilongaChanged() {
+  milongaChanged();
+}
+
 /**
  * The Playlist Library, as Rust keeps it (one for the app, not any
  * milonga's): asked for at startup and again whenever it changes. The

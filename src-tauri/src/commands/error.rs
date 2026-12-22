@@ -16,6 +16,10 @@ pub enum CommandError {
     Tags(#[from] TagError),
     #[error("that file isn't in the open milonga")]
     NotInMilonga,
+    #[error("that saved tanda isn't in the library any more")]
+    NoSavedTanda,
+    #[error("the library's saved tandas can't be saved now (the library says why)")]
+    TandasNotSaved,
     #[error("that folder isn't there any more")]
     NoFolder,
     #[error("there are no unsaved changes to restore")]

@@ -23,7 +23,7 @@ use crate::milonga::model::{
     EditError, ItemId, Milonga, OwnLook, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
 };
 use crate::recovery::Snapshot;
-use crate::tracks::tags::{TagMapping, TagSources, read_track};
+use crate::tracks::tags::{TagMapping, read_track};
 use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
 use crate::tracks::{Stamp, Track};
 
@@ -31,10 +31,12 @@ mod edit;
 mod focus;
 mod history;
 mod repair;
+mod saved;
 pub use edit::{Edit, MoveTarget, TrackChange};
 pub use focus::{Focus, Section};
 use history::History;
 pub use repair::ToRepair;
+pub use saved::{AsSaved, LibraryLink, UNNAMED_SAVED};
 
 /// Where dropped tracks go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -122,6 +124,10 @@ pub struct TandaView {
     /// Removing it would lose a cortina (the question before removing says
     /// so only then).
     pub removal_loses_cortina: bool,
+    /// Linked to a saved tanda still in the library (the Tandas tab):
+    /// whether it's changed since. None: never saved, or its saved one gone.
+    #[ts(optional = nullable)]
+    pub library_link: Option<LibraryLink>,
     pub tracks: Vec<TrackView>,
     /// How long the tanda takes, with the gap after each of its tracks.
     pub time: RunningTime,
@@ -256,6 +262,9 @@ pub struct Session {
     /// The milonga as last opened or saved (None: never, as a recovered
     /// one): undoing back to it, it has no unsaved changes again.
     saved: Option<Milonga>,
+    /// The library's saved tandas, by id (`use_saved`): what a linked
+    /// tanda is compared with.
+    saved_tandas: HashMap<String, Tanda>,
 }
 
 impl Session {
@@ -274,6 +283,7 @@ impl Session {
             version: 0,
             file_versions: HashMap::new(),
             history: History::default(),
+            saved_tandas: HashMap::new(),
         }
     }
 
@@ -300,6 +310,7 @@ impl Session {
             version: 0,
             file_versions: HashMap::new(),
             history: History::default(),
+            saved_tandas: HashMap::new(),
         })
     }
 
@@ -503,6 +514,7 @@ impl Session {
             file_versions: HashMap::new(),
             history: History::default(),
             saved: None,
+            saved_tandas: HashMap::new(),
         }
     }
 
@@ -538,6 +550,7 @@ impl Session {
                     overrides: tanda.overrides.clone(),
                     display: tanda.display.clone(),
                     removal_loses_cortina: self.milonga.removal_loses_cortina(index),
+                    library_link: self.library_link(tanda),
                     time: tanda_time(
                         tracks.iter().map(|t| TrackTime {
                             ms: t.track.duration_ms,
@@ -678,22 +691,7 @@ fn read_file(path: &Path, mapping: &TagMapping) -> FileInfo {
 
 /// What we know of a file we can't read: its name.
 fn placeholder_track(path: &Path) -> Track {
-    Track {
-        path: path.to_string_lossy().into_owned(),
-        title: path.file_stem().map_or_else(
-            || path.to_string_lossy().into_owned(),
-            |s| s.to_string_lossy().into_owned(),
-        ),
-        orchestra: None,
-        singer: None,
-        album: None,
-        year: None,
-        genre: None,
-        duration_ms: None,
-        bitrate_kbps: None,
-        tag_error: None,
-        sources: TagSources::default(),
-    }
+    Track::placeholder(path)
 }
 
 #[cfg(test)]

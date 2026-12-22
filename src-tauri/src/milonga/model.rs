@@ -33,6 +33,12 @@ pub enum EditError {
     NoSuchSlot(usize),
     #[error("cortina slot {} is empty", .0 + 1)]
     EmptySlot(usize),
+    #[error("that tanda isn't in the milonga any more")]
+    NoSuchTandaId,
+    #[error("a tanda saved to the library needs a name")]
+    BlankName,
+    #[error("an empty tanda can't be saved to the library")]
+    EmptyTanda,
 }
 
 /// A milonga: items in play order.
@@ -266,23 +272,18 @@ pub struct Tanda {
     /// The display's look while this tanda plays.
     #[serde(default, skip_serializing_if = "OwnLook::is_default")]
     pub display: OwnLook,
+    /// The saved tanda (the library's Tandas tab) it was saved as, or
+    /// dragged in from: hidden, by id, never by name (milestone 11). Not
+    /// part of the tanda itself (`same_content`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    library_id: Option<String>,
     #[serde(skip)]
     pub id: ItemId,
 }
 
 impl PartialEq for Tanda {
     fn eq(&self, other: &Self) -> bool {
-        let Self {
-            name,
-            tracks,
-            overrides,
-            display,
-            id: _,
-        } = self;
-        *name == other.name
-            && *tracks == other.tracks
-            && *overrides == other.overrides
-            && *display == other.display
+        self.same_content(other) && self.library_id == other.library_id
     }
 }
 
@@ -495,6 +496,46 @@ impl Tanda {
     /// Surrounding spaces are dropped.
     pub fn set_name(&mut self, name: Option<&str>) {
         self.name = tidy_title(name);
+    }
+
+    /// Whether it's the same tanda as `other`: its name, its tracks in
+    /// their order with their edits, its overrides and its look (not its
+    /// ids, nor what it's linked to). A saved tanda and a milonga's linked
+    /// to it are compared so.
+    pub fn same_content(&self, other: &Self) -> bool {
+        let Self {
+            name,
+            tracks,
+            overrides,
+            display,
+            library_id: _,
+            id: _,
+        } = self;
+        *name == other.name
+            && *tracks == other.tracks
+            && *overrides == other.overrides
+            && *display == other.display
+    }
+
+    /// The saved tanda it's linked to, if any.
+    pub fn library_id(&self) -> Option<&str> {
+        self.library_id.as_deref()
+    }
+
+    /// Links it to the saved tanda `id` (or unlinks it).
+    pub fn link(&mut self, id: Option<String>) {
+        self.library_id = id;
+    }
+
+    /// A copy with ids of its own (a saved tanda put in a milonga, maybe
+    /// more than once): the same content, new tanda and track ids.
+    pub fn fresh_copy(&self) -> Tanda {
+        let mut copy = self.clone();
+        copy.id = ItemId::default();
+        for track in &mut copy.tracks {
+            track.id = ItemId::default();
+        }
+        copy
     }
 }
 

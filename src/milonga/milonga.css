@@ -1041,3 +1041,30 @@
     animation-duration: 2.4s;
   }
 }
+
+/* 💾→📚 on the Tanda tab and the tanda's card: off while saved and
+   unchanged; accent, with ●, once changed since. */
+.save-to-library.changed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* On the tanda's card: left of its time, pushing both to the right. */
+.tanda-save {
+  margin-left: auto;
+}
+
+.tanda-save .save-to-library {
+  padding: 0 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tanda-save + .tanda-time,
+.tanda-save + .tanda-remove {
+  margin-left: 0;
+}
+
+.modal.save-tanda-dialog {
+  width: min(380px, 100%);
+}

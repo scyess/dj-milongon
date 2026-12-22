@@ -466,6 +466,66 @@ fn comments_and_ratings_are_kept_by_the_app_a_comment_undone_with_the_library() 
 }
 
 #[test]
+fn a_tanda_saved_to_the_library_goes_into_the_milonga_again_linked() {
+    let app = TestApp::start();
+    let main = app.main();
+    let saved_events = events(&main, "saved-tandas");
+    let track = app.track("tagged.flac");
+    let view = drop_tracks(&main, &[&track]);
+    let tanda = view["tandas"][0]["id"].clone();
+    let saving = json!({
+        "tanda": tanda, "name": "Pugliese 44", "orchestra": null, "genre": null, "replace": false,
+    });
+    let done = invoke(&main, "tanda_to_library", saving).unwrap();
+    assert_eq!(done["kind"], "done");
+    let link = json!({ "name": "Pugliese 44", "changed": false });
+    assert_eq!(done["view"]["tandas"][0]["libraryLink"], link);
+    next(&saved_events);
+    let listed = invoke(&main, "saved_tandas", json!({})).unwrap();
+    assert_eq!(listed[0]["name"], "Pugliese 44");
+    assert_eq!(listed[0]["tracks"].as_array().unwrap().len(), 1);
+    // Its time from the library's tags.
+    assert_eq!(listed[0]["time"]["unknown"], 0);
+    assert!(listed[0]["time"]["ms"].as_u64().unwrap() > 0);
+
+    // Dropped on the first tanda: a new tanda after it, linked too.
+    let id = listed[0]["id"].clone();
+    let target = json!({ "kind": "tanda", "index": 0 });
+    let view = invoke(
+        &main,
+        "milonga_insert_saved",
+        json!({ "id": id, "target": target }),
+    )
+    .unwrap();
+    assert_eq!(view["tandas"][1]["name"], "Pugliese 44");
+    assert_eq!(view["tandas"][1]["libraryLink"], link);
+
+    // Removed from the library: neither is linked any more.
+    invoke(&main, "saved_tanda_remove", json!({ "id": id })).unwrap();
+    let view = invoke(&main, "milonga_view", json!({})).unwrap();
+    let tandas = view["tandas"].as_array().unwrap();
+    assert!(
+        tandas
+            .iter()
+            .all(|t| t.get("libraryLink").is_none_or(Value::is_null))
+    );
+    assert_eq!(invoke(&main, "saved_tandas", json!({})).unwrap(), json!([]));
+    // One not there any more: refused with a reason.
+    let refused = invoke(
+        &main,
+        "milonga_insert_saved",
+        json!({ "id": id, "target": target }),
+    );
+    assert!(
+        refused
+            .unwrap_err()
+            .as_str()
+            .unwrap()
+            .contains("isn't in the library")
+    );
+}
+
+#[test]
 fn a_preference_is_saved_for_the_next_start() {
     let app = TestApp::start();
     let main = app.main();

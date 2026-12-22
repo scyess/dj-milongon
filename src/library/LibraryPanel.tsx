@@ -13,10 +13,20 @@ import { useFold } from "../shared/useFold";
 import { LibraryTracks } from "./LibraryTracks";
 import { libraryHasFocus, LIBRARY_ATTRIBUTE, tellFocus } from "./focus";
 import { toggleKey } from "../shared/platform";
+import { tabKeyTarget } from "../shared/tabKeys";
 import { isTextField } from "../shared/textField";
 import { useLibraryStore } from "./libraryStore";
 import { useNotesStore } from "../notes/notesStore";
+import { onSavedTandasChanged } from "../ipc/tandas";
+import { SavedTandas } from "./SavedTandas";
+import { useSavedTandasStore, type LibraryTab } from "./savedTandasStore";
 import "./library.css";
+
+/** The panel's tabs, in order. */
+const TABS: [LibraryTab, string][] = [
+  ["tracks", "Tracks"],
+  ["tandas", "Tandas"],
+];
 
 /**
  * The Playlist Library, on the milonga's left: the DJ's tracks (every
@@ -34,6 +44,9 @@ export function LibraryPanel({ id }: { id: string }) {
   const notice = useLibraryStore((s) => s.notice);
   const busy = useLibraryStore((s) => s.busy);
   const visible = useLibraryStore((s) => s.visible);
+  const tab = useSavedTandasStore((s) => s.tab);
+  const saved = useSavedTandasStore((s) => s.tandas);
+  const savedError = useSavedTandasStore((s) => s.error);
   /** Files from Finder are being dragged over it. */
   const [dropHover, setDropHover] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -46,10 +59,22 @@ export function LibraryPanel({ id }: { id: string }) {
   // Listening first, then asking: a change between the two isn't missed.
   useEffect(() => {
     const store = useLibraryStore.getState;
-    const started = onLibraryChanged(({ added }) => void store().changed(added));
+    // The saved tandas' tracks are listed with the library's tags.
+    const loadSaved = () => void useSavedTandasStore.getState().load();
+    const started = onLibraryChanged(({ added }) => {
+      void store().changed(added);
+      loadSaved();
+    });
     const load = () => void store().load();
     void started.then(load, load);
-    return listening(started);
+    const savedStarted = onSavedTandasChanged(loadSaved);
+    void savedStarted.then(loadSaved, loadSaved);
+    const stop = listening(started);
+    const stopSaved = listening(savedStarted);
+    return () => {
+      stop();
+      stopSaved();
+    };
   }, []);
 
   // Files and folders dropped from Finder onto it are added (the milonga
@@ -82,18 +107,21 @@ export function LibraryPanel({ id }: { id: string }) {
 
   // After every change on screen too: a focused part that's gone (the
   // list emptied, the panel folded) gives no blur.
-  useEffect(() => tellFocus(libraryHasFocus()));
+  // Only on the Tracks tab: ⌘Z and the Edit menu are the library's undo
+  // there (its tracks added and removed); on the Tandas tab, the milonga's.
+  const onTracks = tab === "tracks";
+  useEffect(() => tellFocus(onTracks && libraryHasFocus()));
 
   const onFocus = () => {
     inside.current = true;
-    tellFocus(true);
+    tellFocus(onTracks);
   };
 
   /** The keyboard moved: Rust's Edit menu follows (told only of a change). */
   const onBlur = (event: FocusEvent<HTMLElement>) => {
     const to = event.relatedTarget;
     inside.current = to instanceof Node && event.currentTarget.contains(to);
-    tellFocus(inside.current);
+    tellFocus(onTracks && inside.current);
   };
 
   /** ⌘A anywhere in it (its buttons too) selects its tracks, not the page's text. */
@@ -101,9 +129,20 @@ export function LibraryPanel({ id }: { id: string }) {
     if (event.defaultPrevented || !toggleKey(event) || event.shiftKey || event.altKey) return;
     // In a text field (the filter's), its own text.
     if (isTextField(event.target instanceof Element ? event.target : null)) return;
-    if (event.key.toLowerCase() !== "a") return;
+    if (event.key.toLowerCase() !== "a" || tab !== "tracks") return;
     event.preventDefault();
     useLibraryStore.getState().selectAll();
+  };
+
+  /** Each tab's count: the Tracks tab's says how many the filter shows. */
+  const counts: Record<LibraryTab, string> = {
+    tracks:
+      tracks === null
+        ? ""
+        : visible.length === tracks.length
+          ? tracks.length.toLocaleString()
+          : `${visible.length.toLocaleString()} of ${tracks.length.toLocaleString()}`,
+    tandas: saved === null ? "" : saved.length.toLocaleString(),
   };
 
   if (collapsed) {
@@ -127,53 +166,89 @@ export function LibraryPanel({ id }: { id: string }) {
         <h2>Library</h2>
         <FoldButton id={id} name="Library" side="left" onFold={() => fold(true)} button={toggle} />
       </div>
-      <div className="library-tab-header">
-        <h3 className="library-tab-title">
-          Tracks{" "}
-          {tracks !== null && (
-            <span className="library-count">
-              {visible.length === tracks.length
-                ? tracks.length.toLocaleString()
-                : `${visible.length.toLocaleString()} of ${tracks.length.toLocaleString()}`}
-            </span>
-          )}
-        </h3>
-        <div className="library-actions">
-          <ColumnPicker
-            set={LIBRARY_COLUMNS}
-            label="Library columns"
-            title="Which columns the library shows"
-          />
+      <div
+        className="library-tabs"
+        role="tablist"
+        aria-label="Library"
+        onKeyDown={(event) => {
+          const at = TABS.findIndex(([name]) => name === tab);
+          const to = tabKeyTarget(event, at, TABS.length);
+          if (to === null) return;
+          event.preventDefault();
+          useSavedTandasStore.getState().showTab(TABS[to][0]);
+          document.getElementById(`${id}-${TABS[to][0]}-tab`)?.focus();
+        }}
+      >
+        {TABS.map(([name, label]) => (
           <button
+            key={name}
             type="button"
-            className="library-add"
-            disabled={busy}
-            aria-busy={busy}
-            title="Add folders of tracks, with their subfolders (or drop files and folders here)"
-            onClick={() => void useLibraryStore.getState().addFolders()}
+            role="tab"
+            id={`${id}-${name}-tab`}
+            aria-selected={tab === name}
+            tabIndex={tab === name ? 0 : -1}
+            aria-controls={`${id}-${name}`}
+            onClick={() => useSavedTandasStore.getState().showTab(name)}
           >
-            Add Folder…
+            {label} <span className="library-count">{counts[name]}</span>
           </button>
-        </div>
+        ))}
       </div>
-      <p className="library-notice" role="status">
-        {notice}
-      </p>
-      {(error ?? notesError ?? problem) && (
+      {(error ?? notesError ?? savedError ?? problem) && (
         <p className="library-error" role="alert">
-          {error ?? notesError ?? problem}
+          {error ?? notesError ?? savedError ?? problem}
         </p>
       )}
-      {tracks !== null && tracks.length > 0 && <FilterBar />}
-      {tracks === null ? null : tracks.length === 0 ? (
-        <p className="library-empty" ref={emptyNote} tabIndex={-1}>
-          No tracks yet. Drop files or folders here, or add a folder. The tracks of a milonga you
-          open, or drop tracks into, appear here too.
-        </p>
-      ) : visible.length === 0 ? (
-        <p className="library-empty">No tracks match the filter.</p>
+      {tab === "tracks" ? (
+        <div
+          className="library-tab"
+          role="tabpanel"
+          id={`${id}-tracks`}
+          aria-labelledby={`${id}-tracks-tab`}
+        >
+          <div className="library-tab-header library-tab-actions">
+            <div className="library-actions">
+              <ColumnPicker
+                set={LIBRARY_COLUMNS}
+                label="Library columns"
+                title="Which columns the library shows"
+              />
+              <button
+                type="button"
+                className="library-add"
+                disabled={busy}
+                aria-busy={busy}
+                title="Add folders of tracks, with their subfolders (or drop files and folders here)"
+                onClick={() => void useLibraryStore.getState().addFolders()}
+              >
+                Add Folder…
+              </button>
+            </div>
+          </div>
+          <p className="library-notice" role="status">
+            {notice}
+          </p>
+          {tracks !== null && tracks.length > 0 && <FilterBar />}
+          {tracks === null ? null : tracks.length === 0 ? (
+            <p className="library-empty" ref={emptyNote} tabIndex={-1}>
+              No tracks yet. Drop files or folders here, or add a folder. The tracks of a milonga
+              you open, or drop tracks into, appear here too.
+            </p>
+          ) : visible.length === 0 ? (
+            <p className="library-empty">No tracks match the filter.</p>
+          ) : (
+            <LibraryTracks tracks={visible} />
+          )}
+        </div>
       ) : (
-        <LibraryTracks tracks={visible} />
+        <div
+          className="library-tab"
+          role="tabpanel"
+          id={`${id}-tandas`}
+          aria-labelledby={`${id}-tandas-tab`}
+        >
+          <SavedTandas />
+        </div>
       )}
     </aside>
   );

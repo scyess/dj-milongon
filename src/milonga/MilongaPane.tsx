@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { onFileDrop, type FileDropHandlers, type Point } from "../ipc/fileDrop";
 import { DROP_TARGET_ATTRIBUTE, dropTargetAt, encodeTarget } from "./dropTarget";
 import { modalOpen } from "../shared/modal";
-import { describeTime } from "./format";
+import { describeTime } from "../shared/duration";
 import { useMilongaStore } from "./milongaStore";
 import { MilongaList } from "./MilongaList";
 import { MilongaTitle } from "./MilongaTitle";
@@ -118,9 +118,18 @@ export function MilongaPane({
         if (!overOwnDrop(point)) void drop(paths, dropTargetAt(point));
       },
     };
-    // Files from Finder, and tracks dragged from the library: the same.
+    // Files from Finder, and tracks dragged from the library: the same. A
+    // saved tanda from the library: a new tanda where it's let go.
     const stopFinder = listening(onFileDrop(handlers));
-    const stopPage = onPageDrag(handlers);
+    const stopPage = onPageDrag({
+      ...handlers,
+      onDrop: (dragged, point) => {
+        if (dragged.kind === "files") return handlers.onDrop(dragged.paths, point);
+        stopDragging();
+        if (overOwnDrop(point)) return;
+        void useMilongaStore.getState().insertSavedTanda(dragged.id, dropTargetAt(point));
+      },
+    });
     return () => {
       stopFinder();
       stopPage();

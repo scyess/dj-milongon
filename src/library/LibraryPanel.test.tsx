@@ -44,7 +44,7 @@ describe("the library panel", () => {
       makeLibraryTrack({ title: "La yumba", year: null, singer: null, missing: true }),
     ]);
     expect(await screen.findByText("Recuerdo")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Tracks 2" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Tracks 2" })).toBeInTheDocument();
     const rows = within(table()).getAllByRole("row");
     expect(rows.map((row) => row.textContent)).toEqual([
       "TitleOrchestraSingerYearGenreTime◅🎧▻Preview",

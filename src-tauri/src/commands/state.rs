@@ -203,6 +203,8 @@ impl AppState {
             return Ok(Swap::Playing);
         }
         *session = milonga;
+        // The milonga's linked tandas are compared with the saved ones.
+        self.sync_saved(session)?;
         Ok(Swap::Done)
     }
 
@@ -229,6 +231,25 @@ impl AppState {
     /// held while files are read).
     pub(super) fn tag_mapping(&self) -> Result<TagMapping, CommandError> {
         Ok(self.settings()?.get().tag_mapping.clone())
+    }
+
+    /// Reads files' tags (`read`, the slow part) with no lock held, then
+    /// takes the open milonga's lock: what was read, and the milonga. If
+    /// the DJ changed the tag mapping meanwhile, its re-read of the milonga
+    /// may already be done, so they're read again with it (rare, so under
+    /// the lock).
+    pub(super) fn read_then_lock<T>(
+        &self,
+        read: impl Fn(&TagMapping) -> T,
+    ) -> Result<(T, MutexGuard<'_, Session>), CommandError> {
+        let mapping = self.tag_mapping()?;
+        let mut read_now = read(&mapping);
+        let session = self.session()?;
+        let now = self.tag_mapping()?;
+        if now != mapping {
+            read_now = read(&now);
+        }
+        Ok((read_now, session))
     }
 }
 
@@ -259,6 +280,33 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_read_while_the_tag_mapping_changed_are_read_again_with_the_new_one() {
+        let state = AppState::for_tests();
+        let reads = std::cell::RefCell::new(Vec::new());
+        // Unchanged: read once.
+        let (read, _session) = state
+            .read_then_lock(|mapping| reads.borrow_mut().push(mapping.clone()))
+            .unwrap();
+        assert_eq!((read, reads.borrow().len()), ((), 1));
+        drop(_session);
+
+        // Changed by the DJ during the first read: read again with it.
+        reads.borrow_mut().clear();
+        let (_, _session) = state
+            .read_then_lock(|mapping| {
+                if reads.borrow().is_empty() {
+                    let mut settings = state.settings().unwrap();
+                    let _ = settings.update(|s| s.tag_mapping.genre.clear());
+                }
+                reads.borrow_mut().push(mapping.clone());
+            })
+            .unwrap();
+        let reads = reads.borrow();
+        assert_eq!(reads.len(), 2);
+        assert!(reads[1].genre.is_empty() && !reads[0].genre.is_empty());
+    }
 
     #[test]
     fn the_appearance_sets_the_systems_theme_or_leaves_it_to_the_system() {

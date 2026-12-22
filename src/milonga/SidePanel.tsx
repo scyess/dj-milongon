@@ -1,3 +1,4 @@
+import { tabKeyTarget } from "../shared/tabKeys";
 import { FoldButton } from "../shared/FoldStrip";
 import { memo, useId, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useMilongaStore } from "./milongaStore";
@@ -43,15 +44,9 @@ export const SidePanel = memo(function SidePanel({
 
   // Arrow keys (wrapping), Home and End move between the tabs, opening each.
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
     const at = tabs.findIndex((t) => t.key === current);
-    const to = {
-      ArrowLeft: (at + tabs.length - 1) % tabs.length,
-      ArrowRight: (at + 1) % tabs.length,
-      Home: 0,
-      End: tabs.length - 1,
-    }[event.key];
-    if (to === undefined) return;
+    const to = tabKeyTarget(event, at, tabs.length);
+    if (to === null) return;
     event.preventDefault();
     openTab(tabs[to].key);
     document.getElementById(tabId(tabs[to].key))?.focus();

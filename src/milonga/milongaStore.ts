@@ -8,6 +8,8 @@ import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { Replaced } from "../ipc/bindings/Replaced";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
 import * as ipc from "../ipc/milonga";
+import * as tandasIpc from "../ipc/tandas";
+import type { TandaToSave } from "../ipc/tandas";
 import { usePlayerStore } from "../player/playerStore";
 import { describeDrop, describeRepair } from "./format";
 import { countOverrides, overriddenFields } from "./overrides";
@@ -138,6 +140,16 @@ export type MilongaState = {
   repairMissing: (folder: string, only?: ItemId) => Promise<void>;
   /** `target` is null when the drop missed every drop target. */
   drop: (paths: string[], target: DropTarget | null) => Promise<void>;
+  /** A saved tanda dragged from the library: a new tanda where it was let go. */
+  insertSavedTanda: (id: string, target: DropTarget | null) => Promise<void>;
+  /**
+   * Saves a tanda to the library ("💾→📚"), or writes its changes back
+   * there; if another saved tanda has the name, asks "Replace [name]?"
+   * first. One step to undo in the milonga (its name, orchestra and genre,
+   * and its link). Whether it was saved (not when the DJ said No, or it
+   * failed: the error says why).
+   */
+  saveToLibrary: (saving: TandaToSave) => Promise<boolean>;
   /**
    * Starts a new milonga. While one plays (not paused), asks first whether
    * to stop it; Yes stops playback and closes the display window.
@@ -411,6 +423,33 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
         const result = await ipc.dropOnMilonga(paths, target);
         show(result.view, { notice: describeDrop(result) });
       });
+    },
+
+    insertSavedTanda: (id, target) => {
+      if (target === null) {
+        set({ notice: MISSED_DROP });
+        return Promise.resolve();
+      }
+      return enqueue(async () => {
+        const view = await tandasIpc.insertSavedTanda(id, target);
+        show(view, { notice: null });
+      });
+    },
+
+    saveToLibrary: async (saving) => {
+      let saved = false;
+      await enqueue(async () => {
+        let result = await tandasIpc.tandaToLibrary(saving, false);
+        if (result.kind === "ask") {
+          if (!(await tandasIpc.askReplaceSavedTanda(result.name))) return;
+          result = await tandasIpc.tandaToLibrary(saving, true);
+        }
+        if (result.kind === "done") {
+          saved = true;
+          show(result.view, { notice: `Saved “${saving.name.trim()}” to the library.` });
+        }
+      });
+      return saved;
     },
 
     newMilonga: () =>

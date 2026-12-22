@@ -59,7 +59,7 @@ const listed = () =>
     .getAllByRole("row")
     .slice(1)
     .map((row) => row.querySelector(".title-text")?.textContent);
-const heading = () => screen.getByRole("heading", { level: 3 });
+const heading = () => screen.getByRole("tab", { name: /^Tracks/ });
 const popup = (name: string) => within(screen.getByRole("dialog", { name: `${name} filter` }));
 
 describe("filtering the library's tracks", () => {

@@ -426,6 +426,7 @@ mod tests {
             overrides: TandaOverrides::default(),
             display: OwnLook::default(),
             removal_loses_cortina: false,
+            library_link: None,
             tracks,
             time: RunningTime::default(),
         }

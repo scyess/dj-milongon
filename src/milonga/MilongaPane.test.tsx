@@ -244,12 +244,35 @@ describe("MilongaPane", () => {
       expect(tanda).not.toHaveClass("drop-hover");
       expect(called(calls, "milonga_drop")).toHaveLength(0);
       act(() => pageDrag.over({ x: 10, y: 10 }));
-      await act(async () => pageDrag.drop(["/music/Mandria.mp3"], { x: 10, y: 10 }));
+      await act(async () =>
+        pageDrag.drop({ kind: "files", paths: ["/music/Mandria.mp3"] }, { x: 10, y: 10 }),
+      );
       expect(tanda).not.toHaveClass("drop-hover");
       expect(called(calls, "milonga_drop")[0].args).toEqual({
         paths: ["/music/Mandria.mp3"],
         target: { kind: "tanda", index: 1 },
       });
+    });
+
+    it("puts a saved tanda dragged from the library in as a new tanda where it's let go", async () => {
+      const calls = await renderPane(twoTandas, { milonga_insert_saved: () => twoTandas });
+      const tanda = screen.getByRole("region", { name: "Tanda 1" });
+      aimAt(tanda);
+      act(() => pageDrag.over({ x: 10, y: 10 }));
+      expect(tanda).toHaveClass("drop-hover");
+      await act(async () => pageDrag.drop({ kind: "savedTanda", id: "s1" }, { x: 10, y: 10 }));
+      expect(tanda).not.toHaveClass("drop-hover");
+      // Rust puts it after the tanda it was dropped on.
+      expect(called(calls, "milonga_insert_saved")[0].args).toEqual({
+        id: "s1",
+        target: { kind: "tanda", index: 0 },
+      });
+      expect(called(calls, "milonga_drop")).toHaveLength(0);
+      // Missing every target: where to drop.
+      aimAt(screen.getByRole("heading", { name: new RegExp(twoTandas.name) }));
+      await act(async () => pageDrag.drop({ kind: "savedTanda", id: "s1" }, { x: 10, y: 10 }));
+      expect(await screen.findByText(MISSED_DROP)).toBeInTheDocument();
+      expect(called(calls, "milonga_insert_saved")).toHaveLength(1);
     });
 
     it("leaves a drop on the library (which takes its own) alone", async () => {

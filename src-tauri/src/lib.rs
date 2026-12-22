@@ -101,6 +101,8 @@ pub fn app<R: Runtime>(
             state.use_settings(settings::settings_path(&folders.config))?;
             // The library, then its files looked at again (in the background).
             state.library().use_file(folders.data.join("library.json"));
+            // The open milonga's tandas are compared with the saved ones.
+            state.sync_saved_tandas()?;
             commands::library::check_library(app.handle());
             commands::settings::apply_saved_appearance(app.handle());
             commands::run_event_loops(app.handle(), events);
@@ -143,6 +145,10 @@ pub fn app<R: Runtime>(
             commands::library::library_notes,
             commands::library::library_set_comment,
             commands::library::library_set_rating,
+            commands::tandas::saved_tandas,
+            commands::tandas::tanda_to_library,
+            commands::tandas::saved_tanda_remove,
+            commands::tandas::milonga_insert_saved,
             commands::playback::playback_view,
             commands::playback::playback_play_from,
             commands::playback::playback_transport,

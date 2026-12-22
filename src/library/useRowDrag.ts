@@ -3,14 +3,17 @@ import { create } from "zustand";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import type { Point } from "../ipc/fileDrop";
 import { clickMode } from "../shared/clickMode";
-import { pageDrag } from "../shared/pageDrag";
+import { pageDrag, type PageDragged } from "../shared/pageDrag";
 import { useLibraryStore } from "./libraryStore";
 
 /** How far the pointer must move before a press on a row is a drag (as in a tanda). */
 const DRAG_DISTANCE = 5;
 
 /** What's being dragged, and where the pointer is: only the label follows it. */
-export type RowDrag = { paths: string[]; label: string; x: number; y: number };
+export type RowDrag = { dragged: PageDragged; label: string; x: number; y: number };
+
+/** What a row's drag takes, once it starts (null: nothing, a missing track's). */
+export type DragStart = () => { dragged: PageDragged; label: string } | null;
 
 /**
  * The drag under way, if any: a store of its own, so only the label that
@@ -38,17 +41,29 @@ function inWindow({ x, y }: Point): boolean {
   return x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight;
 }
 
+/** What a drag from a track's row takes: its tracks (`draggedTracks`), as files. */
+export function tracksDrag(track: LibraryTrack): DragStart {
+  return () => {
+    const { visible, selected } = useLibraryStore.getState();
+    const tracks = draggedTracks(track, visible, selected);
+    if (tracks.length === 0) return null;
+    const label = tracks.length === 1 ? tracks[0].title : `${tracks.length} tracks`;
+    return { dragged: { kind: "files", paths: tracks.map((t) => t.path) }, label };
+  };
+}
+
 /**
- * Dragging library tracks into the milonga (a tanda, a cortina slot, a new
- * tanda), as files from Finder: pressed on a row and moved a few pixels,
+ * Dragging from the library into the milonga: tracks (into a tanda, a
+ * cortina slot, a new tanda, as files from Finder), or a saved tanda
+ * (always a new tanda): pressed on a row and moved a few pixels,
  * the drag starts; where it's let go, the milonga takes them (through
  * `pageDrag`). Escape, letting go outside the window, or losing the button
  * (a menu, a touch turned scroll, another app) cancels it. A press that
  * doesn't move stays a click; the click that ends a drag is ignored.
  */
 export function useRowDrag() {
-  /** Where the pointer was pressed, and on which track, until it moves or lets go. */
-  const pressed = useRef<{ track: LibraryTrack; x: number; y: number } | null>(null);
+  /** Where the pointer was pressed, and what it would drag, until it moves or lets go. */
+  const pressed = useRef<{ start: DragStart; x: number; y: number } | null>(null);
   /** A drag just ended: the click it makes on a row is not a click. */
   const justDragged = useRef(false);
 
@@ -79,15 +94,13 @@ export function useRowDrag() {
       const start = pressed.current;
       if (!start) return;
       if (Math.hypot(point.x - start.x, point.y - start.y) < DRAG_DISTANCE) return;
-      const { visible, selected } = useLibraryStore.getState();
-      const tracks = draggedTracks(start.track, visible, selected);
+      const taken = start.start();
       pressed.current = null;
-      if (tracks.length === 0) return;
-      const label = tracks.length === 1 ? tracks[0].title : `${tracks.length} tracks`;
+      if (!taken) return;
       document.body.classList.add("dragging-tracks");
       // Text selected before the drag began (those first pixels) goes.
       window.getSelection()?.removeAllRanges();
-      set({ paths: tracks.map((t) => t.path), label, ...point });
+      set({ ...taken, ...point });
       pageDrag.over(point);
     };
     const up = (event: globalThis.PointerEvent) => {
@@ -95,7 +108,7 @@ export function useRowDrag() {
       if (drag) {
         justDragged.current = true;
         const point = { x: event.clientX, y: event.clientY };
-        if (inWindow(point)) pageDrag.drop(drag.paths, point);
+        if (inWindow(point)) pageDrag.drop(drag.dragged, point);
         else pageDrag.leave();
       }
       end();
@@ -130,11 +143,14 @@ export function useRowDrag() {
     };
   }, []);
 
-  /** A row pressed: the drag may start from it (not a right-click, Ctrl-click on a Mac included). */
-  const press = (track: LibraryTrack) => (event: PointerEvent<HTMLElement>) => {
+  /**
+   * A row pressed: the drag may start from it (not a right-click, Ctrl-click
+   * on a Mac included), taking what `start` says once it does.
+   */
+  const press = (start: DragStart) => (event: PointerEvent<HTMLElement>) => {
     justDragged.current = false;
     if (event.button !== 0 || clickMode(event) === null) return;
-    pressed.current = { track, x: event.clientX, y: event.clientY };
+    pressed.current = { start, x: event.clientX, y: event.clientY };
   };
 
   /** Whether the click now ends a drag (so it isn't a click on its row). Asked once. */

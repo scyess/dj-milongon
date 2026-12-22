@@ -51,9 +51,17 @@
 //!   milonga's look everywhere.
 //! - 10: optional `name` on a tanda (the DJ's; without one it's "Tanda N").
 //!   Older files have none.
+//! - 11: optional `libraryId` on a tanda (the saved tanda it's linked to,
+//!   milestone 11). Older files have none: no tanda linked. One whose saved
+//!   tanda was removed stays, and is ignored.
+//!
+//! A tanda's fields are those of the library's saved tandas too
+//! (`saved.tandas`, `library::saved`): the same contract, the same version.
 //!
 //! Changing the format means bumping [`SCHEMA_VERSION`], adding a version to
-//! the list above, and converting the old version in [`from_text`].
+//! the list above, and converting the old version in [`from_text`], and, if
+//! a tanda changes, in [`versioned_parse`] too (the library's
+//! `saved.tandas`: a DJ's saved tandas must load after an update).
 
 use std::fs;
 use std::io::{self, Read, Write};
@@ -65,7 +73,7 @@ use thiserror::Error;
 use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
 
-pub const SCHEMA_VERSION: u32 = 10;
+pub const SCHEMA_VERSION: u32 = 11;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -157,6 +165,35 @@ fn parse<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, FileError> {
     serde_saphyr::from_str(text).map_err(|err| FileError::Parse(err.to_string()))
 }
 
+/// `value` as a file of this format's current version (`comment` first):
+/// a milonga, or the library's saved tandas, which share its tandas.
+pub fn versioned_text<T: Serialize>(comment: &str, value: &T) -> Result<String, FileError> {
+    let file = File {
+        schema_version: SCHEMA_VERSION,
+        milonga: value,
+    };
+    let yaml = serde_saphyr::to_string(&file).map_err(|err| FileError::Write(err.to_string()))?;
+    Ok(format!("{comment}{yaml}"))
+}
+
+/// What a file of this format holds, written since version `oldest` (the
+/// library's saved tandas: 11). An older or newer version is refused.
+pub fn versioned_parse<T: serde::de::DeserializeOwned>(
+    text: &str,
+    oldest: u32,
+) -> Result<T, FileError> {
+    let header: Header = parse(text)?;
+    match header.schema_version {
+        found if found > SCHEMA_VERSION => Err(FileError::NewerSchema { found }),
+        // A later version that changes a tanda converts the older ones
+        // here, as `from_text` does a milonga's.
+        found if found >= oldest => Ok(parse::<File<T>>(text)?.milonga),
+        found => Err(FileError::Parse(format!(
+            "version {found} is older than these files"
+        ))),
+    }
+}
+
 /// Serializes a milonga to the current file format.
 pub fn to_text(milonga: &Milonga) -> Result<String, FileError> {
     let file = File {
@@ -172,13 +209,14 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let mut milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Versions 2 to 9 are subsets of 10 (a missing `trackGap` means none,
+        // Versions 2 to 10 are subsets of 11 (a missing `trackGap` means none,
         // a missing `display` the default look, or for a tanda or slot the
         // milonga's, a missing `imageFade` no fade, a missing `title` the
-        // file's name, a missing tanda `name` "Tanda N"; `fadeMs` is read as
+        // file's name, a missing tanda `name` "Tanda N", a missing
+        // `libraryId` no link; `fadeMs` is read as
         // `cortinaFadeMs`), apart from version 2's track `style` overrides,
         // which serde skips as unknown fields.
-        2..=10 => parse::<File<Milonga>>(text)?.milonga,
+        2..=11 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -381,7 +419,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 10\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 11\n"),
             "{text}"
         );
 
@@ -692,6 +730,33 @@ items:
         let text = to_text(&milonga).unwrap();
         assert_eq!(text.matches("name: Di Sarli set").count(), 1, "{text}");
         assert_eq!(from_text(&text).unwrap(), milonga);
+    }
+
+    #[test]
+    fn a_tandas_link_to_the_library_round_trips_and_version_10_files_have_none() {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new("/a.mp3")]));
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new("/b.mp3")]));
+        milonga.tanda_mut(1).unwrap().link(Some("19a2b-0".into()));
+        let text = to_text(&milonga).unwrap();
+        assert_eq!(text.matches("libraryId: 19a2b-0").count(), 1, "{text}");
+        let read = from_text(&text).unwrap();
+        assert_eq!(read, milonga);
+        assert_eq!(read.tanda(0).unwrap().library_id(), None);
+        // The link is no part of the tanda itself: the same content.
+        assert!(
+            read.tanda(1)
+                .unwrap()
+                .same_content(&Tanda::new(vec![TrackRef::new("/b.mp3")]))
+        );
+        let v10 = "schemaVersion: 10
+cortinaFadeMs: 3000
+items:
+- type: tanda
+  tracks:
+  - path: /a.mp3
+";
+        assert_eq!(from_text(v10).unwrap().tanda(0).unwrap().library_id(), None);
     }
 
     #[test]

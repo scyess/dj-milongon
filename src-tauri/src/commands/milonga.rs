@@ -323,16 +323,9 @@ pub async fn milonga_drop<R: Runtime>(
     let handle = app.clone();
     blocking(app, move |state| {
         let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-        // Reading tags is the slow part; do it before taking the lock.
-        let mapping = state.tag_mapping()?;
-        let mut dropped = read_dropped(&paths, &mapping);
-        let mut session = state.session()?;
-        // The DJ changed the tag mapping meanwhile, and its re-read may
-        // already be done: read them again with it (rare, so under the lock).
-        let now = state.tag_mapping()?;
-        if now != mapping {
-            dropped = read_dropped(&paths, &now);
-        }
+        // Reading tags is the slow part; done before taking the lock.
+        let (dropped, mut session) =
+            state.read_then_lock(|mapping| read_dropped(&paths, mapping))?;
         let (added, unused) = session.add_tracks(dropped.tracks, target)?;
         milonga_changed(&handle, state, &session)?;
         Ok(DropResult {

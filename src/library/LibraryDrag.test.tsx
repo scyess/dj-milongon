@@ -1,10 +1,9 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FileDropHandlers } from "../ipc/fileDrop";
 import { initialPlayerState, usePlayerStore } from "../player/playerStore";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
-import { onPageDrag } from "../shared/pageDrag";
+import { onPageDrag, type PageDragHandlers } from "../shared/pageDrag";
 import { libraryHandlers, makeLibraryTrack } from "../test/library";
 import { createFakeDrop, fakeBackend } from "../test/milonga";
 import { settingsHandlers } from "../test/settings";
@@ -38,10 +37,13 @@ const row = (title: string) =>
 /** Listens as the milonga does: what each call got. */
 function listen() {
   const heard: string[] = [];
-  const handlers: FileDropHandlers = {
+  const handlers: PageDragHandlers = {
     onOver: (point) => heard.push(`over ${point.x},${point.y}`),
     onLeave: () => heard.push("leave"),
-    onDrop: (paths, point) => heard.push(`drop ${paths.join("|")} at ${point.x},${point.y}`),
+    onDrop: (dragged, point) =>
+      heard.push(
+        `drop ${dragged.kind === "files" ? dragged.paths.join("|") : dragged.id} at ${point.x},${point.y}`,
+      ),
   };
   return { heard, stop: onPageDrag(handlers) };
 }
