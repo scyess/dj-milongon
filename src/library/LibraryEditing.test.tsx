@@ -18,6 +18,9 @@ import {
 } from "./libraryStore";
 import { removalQuestion } from "../ipc/library";
 
+/** The library's notice ("Added 2 tracks…"), not dnd-kit's announcements. */
+const notice = () => document.querySelector(".library-notice")!;
+
 const drops = vi.hoisted(() => ({ current: null as null | ReturnType<typeof createFakeDrop> }));
 
 vi.mock("../ipc/fileDrop", () => ({
@@ -68,7 +71,7 @@ describe("adding to the library", () => {
     expect(calls.find((c) => c.cmd === "library_add")?.args).toEqual({
       paths: ["/Music/Pugliese", "/Music/notes.pdf"],
     });
-    expect(screen.getByRole("status")).toHaveTextContent(
+    expect(notice()).toHaveTextContent(
       "Added 12 tracks to the library. 2 were in it already. 1 item wasn't audio.",
     );
   });
@@ -354,9 +357,7 @@ describe("the library's own undo", () => {
     await screen.findByText("Recuerdo");
     act(() => useLibraryStore.getState().setFilter({ years: "1999" }));
     await act(() => useLibraryStore.getState().add(["/Music/New"]));
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Added 2 tracks to the library. The filter may hide some.",
-    );
+    expect(notice()).toHaveTextContent("Added 2 tracks to the library. The filter may hide some.");
   });
 
   it("forgets selected tracks that are gone when it changes", async () => {
@@ -378,10 +379,10 @@ describe("the library's own undo", () => {
     });
     await screen.findByText("Recuerdo");
     await act(() => useLibraryStore.getState().undo());
-    expect(screen.getByRole("status")).toHaveTextContent("Undone: Remove from Library.");
+    expect(notice()).toHaveTextContent("Undone: Remove from Library.");
     expect(milonga).toHaveBeenCalledOnce();
     await act(() => useLibraryStore.getState().redo());
-    expect(screen.getByRole("status")).toHaveTextContent("Redone: Add to Library.");
+    expect(notice()).toHaveTextContent("Redone: Add to Library.");
     expect(milonga).toHaveBeenCalledOnce();
     expect(
       describeStep("Undone", { action: "Add to Library", kept: 2, milongaChanged: false }),
@@ -392,6 +393,6 @@ describe("the library's own undo", () => {
     setup();
     await screen.findByText("Recuerdo");
     await act(() => useLibraryStore.getState().undo());
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(notice()).toBeEmptyDOMElement();
   });
 });

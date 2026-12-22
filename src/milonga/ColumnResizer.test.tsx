@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { fakeBackend, makeTanda, makeView } from "../test/milonga";
 import { settingsHandlers } from "../test/settings";
-import { useColumnResize } from "./columnWidths";
+import { TANDA_COLUMNS } from "./tandaColumns";
 import { MilongaList } from "./MilongaList";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
@@ -159,9 +159,9 @@ describe("resizing a track column", () => {
     const edge = strip("Orchestra");
     fireEvent.pointerDown(edge, { button: 0, clientX: 200, pointerId: 1 });
     fireEvent.pointerMove(edge, { clientX: 260, buttons: 1 });
-    expect(useColumnResize.getState()).toEqual({ orchestra: 160, singer: 40 });
+    expect(TANDA_COLUMNS.live.getState()).toEqual({ orchestra: 160, singer: 40 });
     cleanup();
-    expect(useColumnResize.getState()).toBeNull();
+    expect(TANDA_COLUMNS.live.getState()).toBeNull();
   });
 
   it("lets Delete and Escape through to the milonga", () => {

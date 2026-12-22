@@ -17,7 +17,9 @@ use crate::tracks::tags::TagMapping;
 
 mod preferences;
 pub mod recent;
-pub use preferences::{Appearance, CortinaColumn, CortinaSort, Preferences, TrackColumn};
+pub use preferences::{
+    Appearance, CortinaColumn, CortinaSort, LibrarySort, Preferences, TrackColumn,
+};
 
 /// Each output's volume, 0 to 100 (%), set with the sliders in the player
 /// bar and remembered between launches. Full unless the DJ turns it down.
@@ -264,6 +266,12 @@ mod tests {
                 side_panel_width: 420,
                 library_width: 500,
                 library_collapsed: true,
+                library_columns: vec![TrackColumn::Title, TrackColumn::Year],
+                library_column_widths: std::collections::BTreeMap::from([(TrackColumn::Year, 60)]),
+                library_sort: Some(LibrarySort {
+                    by: TrackColumn::Year,
+                    descending: false,
+                }),
                 cortina_list_height: Some(500),
                 cortina_sort: Some(CortinaSort {
                     by: CortinaColumn::Time,

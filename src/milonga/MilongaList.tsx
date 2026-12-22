@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -43,8 +43,9 @@ import { useMilongaStore } from "./milongaStore";
 import { isRowSelected, selectedIds } from "./rows";
 import { describeRows, type Row } from "./selection";
 import { usePreferencesStore } from "../settings/preferencesStore";
-import { COLUMNS } from "./columns";
-import { useColumnResize, widthVariables } from "./columnWidths";
+import { useWidthVariables } from "../shared/columnSet";
+import { COLUMNS } from "../shared/trackColumns";
+import { TANDA_COLUMNS } from "./tandaColumns";
 import { TandaBlock } from "./TandaBlock";
 import type { ItemId } from "../ipc/bindings/ItemId";
 
@@ -83,24 +84,9 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
   /** The last drop changed something: no drop animation (it would fly back to where the item was). */
   const [moved, setMoved] = useState(false);
 
-  // The columns' widths, for every tanda (milonga.css reads them): set here
-  // directly, not through React, so a divider's drag redraws no tanda.
+  // The columns' widths, for every tanda (milonga.css reads them).
   const scroll = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let set: string[] = [];
-    const apply = () => {
-      const element = scroll.current;
-      if (!element) return;
-      const saved = usePreferencesStore.getState().preferences.trackColumnWidths;
-      const variables = widthVariables(saved, useColumnResize.getState());
-      for (const name of set) element.style.removeProperty(name);
-      for (const [name, value] of Object.entries(variables)) element.style.setProperty(name, value);
-      set = Object.keys(variables);
-    };
-    apply();
-    const unsubscribe = [usePreferencesStore.subscribe(apply), useColumnResize.subscribe(apply)];
-    return () => unsubscribe.forEach((stop) => stop());
-  }, []);
+  useWidthVariables(scroll, TANDA_COLUMNS);
 
   const sensors = useSensors(
     // A small distance before dragging starts, so a click still selects.

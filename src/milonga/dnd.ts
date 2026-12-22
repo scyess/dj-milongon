@@ -12,7 +12,8 @@ import type { Row } from "./selection";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import { moveItem } from "../shared/arrays";
-import { COLUMNS, moveColumn } from "./columns";
+import { moveOnto } from "../shared/arrays";
+import { isColumn } from "../shared/trackColumns";
 
 /**
  * Drag and drop inside the milonga, as pure functions over string ids.
@@ -51,10 +52,6 @@ export const gapId = (tanda: number) => `gap:${tanda}`;
 export const cortinaId = (slot: number) => `cortina:${slot}`;
 export const slotId = (slot: number) => `slot:${slot}`;
 export const columnId = (tanda: number, column: TrackColumn) => `column:${tanda}:${column}`;
-
-function isColumn(name: string | undefined): name is TrackColumn {
-  return name !== undefined && Object.prototype.hasOwnProperty.call(COLUMNS, name);
-}
 
 export function parseId(id: string | number | null): DragId | null {
   if (id === NEW_TANDA_ID) return { kind: "newTanda" };
@@ -240,8 +237,7 @@ export function columnDrop(
   const from = parseId(activeId);
   const onto = parseId(overId);
   if (from?.kind !== "column" || onto?.kind !== "column") return null;
-  const next = moveColumn(order, from.column, onto.column);
-  return next === order ? null : next;
+  return moveOnto(order, from.column, onto.column);
 }
 
 /** The edit for a tanda dropped over another tanda, or null. */

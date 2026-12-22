@@ -1,12 +1,12 @@
-import { create } from "zustand";
 import type { TrackColumn } from "../ipc/bindings/TrackColumn";
-import { clampRound } from "../shared/resize";
+import { clampRound } from "./resize";
 
 /**
- * The tanda columns' widths: what can be resized, how a divider shares the
- * room between two columns, and the widths saved for the app
- * (`Preferences.trackColumnWidths`, the same in every tanda; Rust keeps
- * them within these limits). In CSS pixels.
+ * Track columns' widths (a tanda's, the library's): what can be resized,
+ * how a divider shares the room between two columns, and the widths saved
+ * for the app (`Preferences.trackColumnWidths`, the same in every tanda;
+ * `libraryColumnWidths`; Rust keeps them within these limits). In CSS
+ * pixels.
  */
 
 export type Widths = Partial<Record<TrackColumn, number>>;
@@ -131,7 +131,7 @@ export function withWidths(
 
 /**
  * The CSS variables that give the columns their widths (`--w-<column>`, read
- * by milonga.css): the dragged ones while a divider is dragged, else the
+ * by a table's CSS): the dragged ones while a divider is dragged, else the
  * saved ones; none for a column at its usual width.
  */
 export function widthVariables(saved: Widths, live: Widths | null): Record<string, string> {
@@ -140,9 +140,3 @@ export function widthVariables(saved: Widths, live: Widths | null): Record<strin
     Object.entries(widths).map(([column, width]) => [`--w-${column}`, `${width}px`]),
   );
 }
-
-/**
- * The widths of the columns being resized while the DJ drags (every tanda
- * shows them live; they're saved once let go). Null otherwise.
- */
-export const useColumnResize = create<Widths | null>(() => null);

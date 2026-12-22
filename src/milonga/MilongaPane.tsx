@@ -7,7 +7,8 @@ import { useMilongaStore } from "./milongaStore";
 import { MilongaList } from "./MilongaList";
 import { MilongaTitle } from "./MilongaTitle";
 import { usePreferencesStore } from "../settings/preferencesStore";
-import { ResetColumns } from "./ResetColumns";
+import { ResetColumns } from "../shared/ResetColumns";
+import { TANDA_COLUMNS } from "./tandaColumns";
 import { ClearEmptyTandas } from "./ClearEmptyTandas";
 import { RepairButton } from "./RepairButton";
 import { SideDivider } from "./SideDivider";
@@ -146,7 +147,11 @@ export function MilongaPane({
           <div className="milonga-toolbar-end">
             <RepairButton />
             <ClearEmptyTandas />
-            <ResetColumns />
+            <ResetColumns
+              set={TANDA_COLUMNS}
+              className="reset-columns"
+              title="Drag a column's header in any tanda to move it, or its right edge to resize it, in every tanda and every milonga. This puts them back in their usual order and widths."
+            />
           </div>
         </div>
         <span

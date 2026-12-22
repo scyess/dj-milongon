@@ -1,6 +1,7 @@
 import { memo, useId, useMemo, useRef, useState } from "react";
 import type { CortinaColumn } from "../../ipc/bindings/CortinaColumn";
-import type { CortinaSort } from "../../ipc/bindings/CortinaSort";
+import { SortMark } from "../../shared/SortMark";
+import { sortWord, type Sort } from "../../shared/sort";
 import type { Track } from "../../ipc/bindings/Track";
 import { PreviewButton } from "../../player/PreviewButton";
 import { usePreferencesStore } from "../../settings/preferencesStore";
@@ -43,12 +44,12 @@ export function CortinaList({
   const sortBy = usePreferencesStore((s) => s.preferences.cortinaSort?.by ?? null);
   const descending = usePreferencesStore((s) => s.preferences.cortinaSort?.descending ?? false);
   const sort = useMemo(
-    (): CortinaSort | null => (sortBy ? { by: sortBy, descending } : null),
+    (): Sort<CortinaColumn> | null => (sortBy ? { by: sortBy, descending } : null),
     [sortBy, descending],
   );
   const sorted = useMemo(() => sortCortinas(tracks, sort), [tracks, sort]);
   const change = usePreferencesStore((s) => s.change);
-  const onSort = (next: CortinaSort | null) => void change({ cortinaSort: next });
+  const onSort = (next: Sort<CortinaColumn> | null) => void change({ cortinaSort: next });
 
   return (
     <>
@@ -137,24 +138,25 @@ function SortHeader({
   label: string;
   /** The list's id. */
   list: string;
-  sort: CortinaSort | null;
-  onSort: (next: CortinaSort | null) => void;
+  sort: Sort<CortinaColumn> | null;
+  onSort: (next: Sort<CortinaColumn> | null) => void;
 }) {
-  const sorted = sort?.by === column ? sort : null;
+  const word = sortWord(sort, column);
   const next = nextSort(sort, column);
   const then = next === null ? "the folder's order" : next.descending ? "descending" : "ascending";
   return (
     <button
       type="button"
-      className={`cortina-sort cortina-sort-${column}${sorted ? " sorted" : ""}`}
-      // Its name says how it sorts now (no aria-pressed: it has three steps).
-      aria-label={`${label}${sorted ? (sorted.descending ? ", descending" : ", ascending") : ""}`}
+      className={`cortina-sort cortina-sort-${column}${word ? " sorted" : ""}`}
+      // Its name says how it sorts now (no aria-pressed: it has three steps;
+      // no aria-sort: it isn't a table's column header).
+      aria-label={`${label}${word ? `, ${word}` : ""}`}
       aria-controls={list}
       title={`Sort: ${then}`}
       onClick={() => onSort(next)}
     >
       {label}
-      {sorted && <span aria-hidden="true">{sorted.descending ? " ▼" : " ▲"}</span>}
+      <SortMark word={word} />
     </button>
   );
 }

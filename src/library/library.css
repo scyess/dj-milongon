@@ -144,20 +144,22 @@
   padding: 0;
 }
 
+/* The DJ's widths, if any (--w-<column>, set by `useWidthVariables`),
+   else the usual. The title takes whatever is left. */
 .library-tracks .col-orchestra {
-  width: 26%;
+  width: var(--w-orchestra, 26%);
 }
 .library-tracks .col-singer {
-  width: 20%;
+  width: var(--w-singer, 20%);
 }
 .library-tracks .col-year {
-  width: 52px;
+  width: var(--w-year, 52px);
 }
 .library-tracks .col-genre {
-  width: 64px;
+  width: var(--w-genre, 64px);
 }
 .library-tracks .col-duration {
-  width: 52px;
+  width: var(--w-time, 52px);
   text-align: right;
 }
 
@@ -310,7 +312,7 @@
 /* --- 🎧, and dragging tracks into the milonga --- */
 
 .library-tracks .col-actions {
-  width: 36px;
+  width: 44px;
   padding: 0;
   overflow: visible;
   text-align: center;
@@ -348,4 +350,28 @@ body.dragging-tracks * {
   cursor: copy !important;
   -webkit-user-select: none !important;
   user-select: none !important;
+}
+
+/* --- its columns (shared/columnHeader.css): its header row stays at the
+   top as the list scrolls (a sticky header holds the divider as a
+   relative one would) --- */
+
+.library-tracks th.column-header {
+  position: sticky;
+}
+
+.library-tracks th.dragging-item {
+  z-index: 2;
+  opacity: 0.8;
+}
+
+/* "Columns ▾": its list opens under it, at its right. */
+.column-picker {
+  position: relative;
+}
+
+.column-picker .column-popup {
+  left: auto;
+  right: 0;
+  width: 200px;
 }

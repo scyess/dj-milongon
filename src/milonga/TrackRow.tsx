@@ -8,7 +8,7 @@ import { usePlayerStore } from "../player/playerStore";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { classNames } from "../shared/classNames";
 import { formatDuration } from "../shared/duration";
-import { COLUMNS } from "./columns";
+import { COLUMNS } from "../shared/trackColumns";
 import { parseId } from "./dnd";
 import { useMilongaStore } from "./milongaStore";
 import { REVEAL_ITEM } from "./reveal";

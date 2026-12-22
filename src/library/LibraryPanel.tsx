@@ -5,6 +5,7 @@ import { classNames } from "../shared/classNames";
 import { OWN_DROP_ATTRIBUTE, OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { listening } from "../shared/listening";
+import { ColumnPicker } from "./ColumnPicker";
 import { FilterBar } from "./FilterBar";
 import { LibraryTracks } from "./LibraryTracks";
 import { libraryHasFocus, LIBRARY_ATTRIBUTE, tellFocus } from "./focus";
@@ -165,6 +166,7 @@ export function LibraryPanel({ id }: { id: string }) {
           )}
         </h3>
         <div className="library-actions">
+          <ColumnPicker />
           <button
             type="button"
             className="library-add"

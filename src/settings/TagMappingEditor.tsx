@@ -11,7 +11,6 @@ import {
 } from "@dnd-kit/core";
 import {
   SortableContext,
-  arrayMove,
   rectSortingStrategy,
   sortableKeyboardCoordinates,
   useSortable,
@@ -21,6 +20,7 @@ import { useId, useRef, useState } from "react";
 import type { TagField } from "../ipc/bindings/TagField";
 import type { TagMapping } from "../ipc/bindings/TagMapping";
 import { STANDARD_TAGS, TRACK_FIELDS, sameTag, tagKey, tagName } from "./tagFields";
+import { moveOnto } from "../shared/arrays";
 
 /**
  * Which tags each track field is read from: an ordered list per field, the
@@ -54,9 +54,9 @@ export function TagMappingEditor({
  */
 export function reorder(tags: TagField[], from: UniqueIdentifier, to: UniqueIdentifier | null) {
   const keys = tags.map(tagKey);
-  const i = keys.indexOf(String(from));
-  const j = to === null ? -1 : keys.indexOf(String(to));
-  return i < 0 || j < 0 || i === j ? tags : arrayMove(tags, i, j);
+  const moved = moveOnto(keys, String(from), to === null ? null : String(to));
+  // By key, then back to the tags (each key once).
+  return moved ? moved.map((key) => tags[keys.indexOf(key)]) : tags;
 }
 
 /**

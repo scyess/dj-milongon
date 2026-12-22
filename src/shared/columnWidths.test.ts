@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_COLUMNS } from "./columns";
+import { USUAL_COLUMNS as DEFAULT_COLUMNS } from "./trackColumns";
 import {
   draggableDivider,
   partnerOf,

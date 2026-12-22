@@ -28,9 +28,13 @@ export function PreviewButton({ path, name, disabled, text, className, tabIndex 
       title={previewing ? "Stop the preview" : "Preview on the headphones"}
       disabled={disabled}
       tabIndex={tabIndex}
-      // Inside a draggable, selectable row: keep this button's presses to itself.
+      // Inside a draggable, selectable row: keep this button's presses to
+      // itself (the keys that press it, Space and Enter, would pick its row
+      // up); the list's other keys (arrows, Delete) still reach the list.
       onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === " " || e.key === "Enter") e.stopPropagation();
+      }}
       onClick={(e) => {
         e.stopPropagation();
         void (previewing ? previewStop() : previewTrack(path));

@@ -16,6 +16,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   cortinaSort: null,
   trackColumns: ["title", "orchestra", "singer", "year", "genre", "time", "preview"],
   trackColumnWidths: {},
+  libraryColumns: ["title", "orchestra", "singer", "year", "genre", "time", "preview"],
+  libraryColumnWidths: {},
+  librarySort: null,
 };
 
 /**

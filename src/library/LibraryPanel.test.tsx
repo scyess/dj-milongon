@@ -14,6 +14,9 @@ import { ROW_HEIGHT, rowsInView } from "./LibraryTracks";
 import { describeAdded, initialLibraryState, NOTICE_MS, useLibraryStore } from "./libraryStore";
 import { libraryColumns } from "./libraryWidth";
 
+/** The library's notice ("Added 2 tracks…"), not dnd-kit's announcements. */
+const notice = () => document.querySelector(".library-notice")!;
+
 vi.mock("../ipc/fileDrop", () => ({
   onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
     createFakeDrop().onFileDrop(...args),
@@ -44,7 +47,7 @@ describe("the library panel", () => {
     expect(screen.getByRole("heading", { name: "Tracks 2" })).toBeInTheDocument();
     const rows = within(table()).getAllByRole("row");
     expect(rows.map((row) => row.textContent)).toEqual([
-      "TitleOrchestraSingerYearGenreTimePreview",
+      "TitleOrchestraSingerYearGenreTime◅🎧▻Preview",
       "RecuerdoOsvaldo PuglieseAlberto Morán1944Tango3:01🎧",
       "La yumbamissingOsvaldo PuglieseTango3:01🎧",
     ]);
@@ -75,17 +78,17 @@ describe("the library panel", () => {
     tracks = [...tracks, makeLibraryTrack({ title: "Mandria" })];
     await act(() => emit("library", { added: 1 }));
     expect(await screen.findByText("Mandria")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Added 1 track to the library.");
+    expect(notice()).toHaveTextContent("Added 1 track to the library.");
     await act(async () => {
       vi.advanceTimersByTime(NOTICE_MS);
     });
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(notice()).toBeEmptyDOMElement();
 
     // Tags read again: shown, with nothing said.
     tracks = [makeLibraryTrack({ title: "Recuerdo (1944)" }), tracks[1]];
     await act(() => emit("library", { added: 0 }));
     expect(await screen.findByText("Recuerdo (1944)")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(notice()).toBeEmptyDOMElement();
   });
 
   it("says why changes to it aren't saved", async () => {

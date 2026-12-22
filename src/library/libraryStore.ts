@@ -5,7 +5,10 @@ import type { LibraryUndone } from "../ipc/bindings/LibraryUndone";
 import * as ipc from "../ipc/library";
 import type { ClickMode } from "../shared/clickMode";
 import { message } from "../shared/message";
+import { usePreferencesStore } from "../settings/preferencesStore";
 import { applyFilter, filtering, NO_FILTER, type LibraryFilter } from "./filter";
+import { sameSort } from "../shared/sort";
+import { sortTracks, type LibrarySort } from "./sort";
 
 /** How long a notice ("Added 14 tracks to the library.") stays, in ms. */
 export const NOTICE_MS = 5000;
@@ -67,7 +70,7 @@ export type LibraryState = {
   tracks: LibraryTrack[] | null;
   /** What the filter asks for (the Tracks tab's bar). */
   filter: LibraryFilter;
-  /** The tracks the filter shows, in path order: what's listed, selected and removed. */
+  /** The tracks the filter shows, in the DJ's sort: what's listed, selected and removed. */
   visible: LibraryTrack[];
   error: string | null;
   /** What went wrong with the library's file, from Rust (changes not saved, say). */
@@ -131,12 +134,24 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
 
   const order = () => get().visible.map((track) => track.path);
 
+  /** `tracks` sorted as the DJ chose: kept until they or the sort change (20,000 take a moment). */
+  let sorted: { tracks: LibraryTrack[]; sort: LibrarySort | null; result: LibraryTrack[] } | null =
+    null;
+  const sortedNow = (tracks: LibraryTrack[]) => {
+    const sort = usePreferencesStore.getState().preferences.librarySort ?? null;
+    if (sorted?.tracks !== tracks || !sameSort(sorted.sort, sort)) {
+      sorted = { tracks, sort, result: sortTracks(tracks, sort) };
+    }
+    return sorted.result;
+  };
+
   /**
-   * What `filter` shows of `tracks`: the selection keeps only tracks shown
-   * (the same list if none went, so the list isn't made again for nothing).
+   * What `filter` shows of `tracks`, in the DJ's sort: the selection keeps
+   * only tracks shown (the same list if none went, so the list isn't made
+   * again for nothing).
    */
   const show = (tracks: LibraryTrack[], filter: LibraryFilter) => {
-    const visible = applyFilter(tracks, filter);
+    const visible = applyFilter(sortedNow(tracks), filter);
     const there = new Set(visible.map((track) => track.path));
     const kept = (path: string | null) => (path !== null && there.has(path) ? path : null);
     const { selected, anchor, cursor } = get();
@@ -275,4 +290,13 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     undo: () => busy(() => step(ipc.undoLibrary, "Undone")),
     redo: () => busy(() => step(ipc.redoLibrary, "Redone")),
   };
+});
+
+// The DJ sorted it another way (a header clicked, or the preferences
+// arriving at startup): shown in that order.
+usePreferencesStore.subscribe((now, before) => {
+  const sort = now.preferences.librarySort ?? null;
+  if (sameSort(sort, before.preferences.librarySort ?? null)) return;
+  const { tracks, filter, setFilter } = useLibraryStore.getState();
+  if (tracks !== null) setFilter(filter);
 });

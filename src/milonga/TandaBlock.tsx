@@ -9,8 +9,8 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import type { TandaView } from "../ipc/bindings/TandaView";
 import type { TrackView } from "../ipc/bindings/TrackView";
-import { ColumnHeader } from "./ColumnHeader";
-import { draggableDivider, partnerOf } from "./columnWidths";
+import { TrackColumnHeader } from "../shared/TrackColumnHeader";
+import { TANDA_COLUMNS } from "./tandaColumns";
 import { columnId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { REVEAL_ITEM } from "./reveal";
@@ -143,12 +143,13 @@ export function TandaBlock({
               strategy={horizontalListSortingStrategy}
             >
               {columns.map((column) => (
-                <ColumnHeader
+                <TrackColumnHeader
                   key={column}
-                  tanda={index}
+                  id={columnId(index, column)}
                   column={column}
-                  partner={partnerOf(columns, column)}
-                  draggable={draggableDivider(columns, column)}
+                  columns={columns}
+                  set={TANDA_COLUMNS}
+                  title="Drag to move this column, in every tanda"
                 />
               ))}
             </SortableContext>

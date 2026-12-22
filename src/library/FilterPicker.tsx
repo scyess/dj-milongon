@@ -1,13 +1,6 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type FocusEvent,
-  type KeyboardEvent,
-} from "react";
+import { useMemo, useState } from "react";
 import { classNames } from "../shared/classNames";
+import { usePopup } from "../shared/usePopup";
 import {
   choices,
   keyOf,
@@ -39,13 +32,12 @@ export function FilterPicker({ field, label, typeahead = false }: Props) {
   const tracks = useLibraryStore((s) => s.tracks);
   const filter = useLibraryStore((s) => s.filter);
   const picked = filter[field];
-  const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
-  const picker = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLInputElement>(null);
-  const popupId = useId();
+  // Its field to type in first, else its first box (or what says there's none).
+  const { open, focusInside, areaProps, buttonProps, popupProps } = usePopup({
+    focusFirst: "input, .filter-none",
+    onClose: () => setTyped(""),
+  });
 
   const keys = useMemo(() => pickedKeys(filter, field), [filter, field]);
   const isPicked = (value: string) => keys.has(keyOf(field, value));
@@ -61,45 +53,6 @@ export function FilterPicker({ field, label, typeahead = false }: Props) {
     return { shown: [...first, ...rest].slice(0, MAX_LISTED), more: found.length - MAX_LISTED };
   }, [all, typed, keys, field]);
 
-  // Opened: the keyboard goes to its field (or its first box).
-  useEffect(() => {
-    if (!open) return;
-    (search.current ?? popup.current?.querySelector<HTMLElement>("input, .filter-none"))?.focus();
-  }, [open]);
-
-  /** Closes it; the keyboard back to its button if asked (Escape). */
-  const close = (focusButton: boolean) => {
-    setOpen(false);
-    setTyped("");
-    if (focusButton) button.current?.focus();
-  };
-
-  // A press anywhere else closes it.
-  useEffect(() => {
-    if (!open) return;
-    const away = (event: PointerEvent) => {
-      if (!picker.current?.contains(event.target as Node | null)) {
-        setOpen(false);
-        setTyped("");
-      }
-    };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
-  }, [open]);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape" || !open) return;
-    event.preventDefault();
-    event.stopPropagation();
-    close(true);
-  };
-
-  /** The keyboard left it (Tab): it closes. */
-  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
-    const to = event.relatedTarget;
-    if (open && to instanceof Node && !event.currentTarget.contains(to)) close(false);
-  };
-
   /** Picks `value`, or takes it out (every spelling of it). */
   const toggle = (value: string) => {
     const key = keyOf(field, value);
@@ -112,7 +65,7 @@ export function FilterPicker({ field, label, typeahead = false }: Props) {
   /** "Any genre": nothing picked; the keyboard stays in the list (its button goes). */
   const pickNone = () => {
     useLibraryStore.getState().setFilter({ [field]: [] });
-    (search.current ?? popup.current?.querySelector<HTMLElement>("input, .filter-none"))?.focus();
+    focusInside();
   };
 
   // The one picked, spelled as its list spells it (a genre's capitals).
@@ -128,30 +81,19 @@ export function FilterPicker({ field, label, typeahead = false }: Props) {
         : `${label}: ${picked.length}`;
 
   return (
-    <div className="filter-picker" ref={picker} onKeyDown={onKeyDown} onBlur={onBlur}>
+    <div className="filter-picker" {...areaProps}>
       <button
-        ref={button}
+        {...buttonProps}
         type="button"
         className={classNames("filter-button", picked.length > 0 && "active")}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? popupId : undefined}
         title={picked.length > 0 ? picked.map((v) => shownValue(field, v)).join(", ") : undefined}
-        onClick={() => (open ? close(true) : setOpen(true))}
       >
         <span className="filter-button-text">{summary}</span> ▾
       </button>
       {open && (
-        <div
-          ref={popup}
-          id={popupId}
-          className="filter-popup"
-          role="dialog"
-          aria-label={`${label} filter`}
-        >
+        <div {...popupProps} className="filter-popup" aria-label={`${label} filter`}>
           {typeahead && (
             <input
-              ref={search}
               type="search"
               className="filter-search"
               aria-label={`Find ${field === "orchestra" ? "an orchestra" : `a ${field}`}`}

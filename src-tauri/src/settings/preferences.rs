@@ -41,12 +41,12 @@ pub struct Preferences {
     /// keeps it between its limits for the window's width; here it's only
     /// kept sensible (`tidy`). A value that can't be read is the default,
     /// without losing the other preferences.
-    #[serde(deserialize_with = "width_or_default")]
+    #[serde(deserialize_with = "width_or::<DEFAULT_SIDE_PANEL_WIDTH, _>")]
     pub side_panel_width: u32,
     /// The library panel's width, on the milonga's left, in CSS pixels:
     /// kept as the side panel's is. A value that can't be read is the
     /// default, without losing the other preferences.
-    #[serde(deserialize_with = "library_width_or_default")]
+    #[serde(deserialize_with = "width_or::<DEFAULT_LIBRARY_WIDTH, _>")]
     pub library_width: u32,
     /// The library panel is folded away, to give the milonga room.
     #[serde(deserialize_with = "or_default")]
@@ -66,7 +66,7 @@ pub struct Preferences {
     /// stays first), the same in every tanda and every milonga (owner's call,
     /// 2026-12-15: an app preference for now). Always each column once
     /// (`tidy`).
-    #[serde(deserialize_with = "or_default")]
+    #[serde(deserialize_with = "columns_or_drop")]
     pub track_columns: Vec<TrackColumn>,
     /// The widths the DJ gave the track columns, in CSS pixels, the same in
     /// every tanda; a column without one has its usual width. Not the
@@ -74,7 +74,37 @@ pub struct Preferences {
     /// between 30 and 800).
     #[serde(deserialize_with = "widths_or_drop")]
     pub track_column_widths: BTreeMap<TrackColumn, u32>,
+    /// The library's columns, in their order: those shown (the DJ hides
+    /// and shows them), its own, the same for every milonga (owner's
+    /// call, 2026-12-21). The title is always one (`tidy`).
+    #[serde(deserialize_with = "columns_or_drop")]
+    pub library_columns: Vec<TrackColumn>,
+    /// The widths the DJ gave the library's columns, kept as the tandas'
+    /// are (`tidy`).
+    #[serde(deserialize_with = "widths_or_drop")]
+    pub library_column_widths: BTreeMap<TrackColumn, u32>,
+    /// How the library's tracks are sorted (`None`: by their files' paths).
+    #[serde(deserialize_with = "or_default")]
+    #[ts(optional = nullable)]
+    pub library_sort: Option<LibrarySort>,
 }
+
+/// A list's sort: one column, either way (its header clicked: ascending,
+/// descending, then the list's own order again). The cortina list's and
+/// the library's (in Java terms, a generic `record Sort<C>(C by, boolean
+/// descending)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Sort<C> {
+    pub by: C,
+    pub descending: bool,
+}
+
+/// The cortina list's sort.
+pub type CortinaSort = Sort<CortinaColumn>;
+/// The library's sort: not by 🎧, nor a column it doesn't show (`tidy`).
+pub type LibrarySort = Sort<TrackColumn>;
 
 /// The track columns' widths a settings file can ask for.
 const MIN_COLUMN_WIDTH: u32 = 30;
@@ -102,6 +132,11 @@ impl TrackColumn {
         !matches!(self, Self::Title | Self::Preview)
     }
 
+    /// Whether a list can be sorted by it: not 🎧.
+    pub fn sortable(self) -> bool {
+        self != Self::Preview
+    }
+
     /// Every column, in the usual order ("Reset columns").
     pub const DEFAULT_ORDER: [TrackColumn; 7] = [
         TrackColumn::Title,
@@ -114,37 +149,61 @@ impl TrackColumn {
     ];
 }
 
-/// `order` with each column once: repeats dropped, missing ones (a file
-/// from before a column existed) added where the usual order has them,
-/// after the column they follow there.
-fn every_column_once(order: &[TrackColumn]) -> Vec<TrackColumn> {
-    let mut kept: Vec<TrackColumn> = Vec::new();
-    for column in order {
-        if !kept.contains(column) {
-            kept.push(*column);
+/// `columns` with each one once, the first kept (in Java terms, `new
+/// ArrayList<>(new LinkedHashSet<>(columns))`).
+fn each_once(mut columns: Vec<TrackColumn>) -> Vec<TrackColumn> {
+    let mut seen = std::collections::BTreeSet::new();
+    columns.retain(|column| seen.insert(*column));
+    columns
+}
+
+/// Where `column` goes among `shown`: just after the nearest column before
+/// it in the usual order that's shown (first, if none is). The page's
+/// `showColumn` follows the same rule.
+fn usual_place(shown: &[TrackColumn], column: TrackColumn) -> usize {
+    let at = TrackColumn::DEFAULT_ORDER
+        .iter()
+        .position(|c| *c == column)
+        .unwrap_or(0);
+    TrackColumn::DEFAULT_ORDER[..at]
+        .iter()
+        .rev()
+        .find_map(|before| shown.iter().position(|k| k == before))
+        .map_or(0, |i| i + 1)
+}
+
+/// The tandas' columns: each once, missing ones (a file from before a
+/// column existed) added where the usual order has them.
+fn every_column_once(order: Vec<TrackColumn>) -> Vec<TrackColumn> {
+    let mut kept = each_once(order);
+    for column in TrackColumn::DEFAULT_ORDER {
+        if !kept.contains(&column) {
+            kept.insert(usual_place(&kept, column), column);
         }
-    }
-    for (at, column) in TrackColumn::DEFAULT_ORDER.iter().enumerate() {
-        if kept.contains(column) {
-            continue;
-        }
-        let after = TrackColumn::DEFAULT_ORDER[..at]
-            .iter()
-            .rev()
-            .find_map(|before| kept.iter().position(|k| k == before));
-        kept.insert(after.map_or(0, |i| i + 1), *column);
     }
     kept
 }
 
-/// The cortina list's sort: one column, either way (the column headers,
-/// clicked: ascending, descending, then the folder's own order).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct CortinaSort {
-    pub by: CortinaColumn,
-    pub descending: bool,
+/// The library's columns: each once, the title always (first, if it was
+/// left out); none at all (a hand edit) is the usual ones.
+fn shown_once(shown: Vec<TrackColumn>) -> Vec<TrackColumn> {
+    if shown.is_empty() {
+        return TrackColumn::DEFAULT_ORDER.to_vec();
+    }
+    let mut kept = each_once(shown);
+    if !kept.contains(&TrackColumn::Title) {
+        kept.insert(0, TrackColumn::Title);
+    }
+    kept
+}
+
+/// Widths kept for the columns that have their own, within the limits.
+fn own_widths(widths: BTreeMap<TrackColumn, u32>) -> BTreeMap<TrackColumn, u32> {
+    widths
+        .into_iter()
+        .filter(|(column, _)| column.has_own_width())
+        .map(|(column, width)| (column, width.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)))
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -197,6 +256,9 @@ impl Default for Preferences {
             cortina_sort: None,
             track_columns: TrackColumn::DEFAULT_ORDER.to_vec(),
             track_column_widths: BTreeMap::new(),
+            library_columns: TrackColumn::DEFAULT_ORDER.to_vec(),
+            library_column_widths: BTreeMap::new(),
+            library_sort: None,
         }
     }
 }
@@ -226,6 +288,7 @@ impl Preferences {
     /// nearest one, a blank cortina folder means none, and the track columns
     /// hold each column once.
     pub fn tidy(self) -> Self {
+        let library_columns = shown_once(self.library_columns);
         Self {
             default_fade_ms: clamp_fade_ms(self.default_fade_ms),
             cortina_folder: self.cortina_folder.filter(|f| !f.trim().is_empty()),
@@ -235,13 +298,13 @@ impl Preferences {
             library_width: self
                 .library_width
                 .clamp(MIN_SIDE_PANEL_WIDTH, MAX_SIDE_PANEL_WIDTH),
-            track_columns: every_column_once(&self.track_columns),
-            track_column_widths: self
-                .track_column_widths
-                .into_iter()
-                .filter(|(column, _)| column.has_own_width())
-                .map(|(column, width)| (column, width.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)))
-                .collect(),
+            track_columns: every_column_once(self.track_columns),
+            track_column_widths: own_widths(self.track_column_widths),
+            library_sort: self
+                .library_sort
+                .filter(|sort| sort.by.sortable() && library_columns.contains(&sort.by)),
+            library_columns,
+            library_column_widths: own_widths(self.library_column_widths),
             cortina_list_height: self
                 .cortina_list_height
                 .map(|h| h.clamp(MIN_CORTINA_LIST_HEIGHT, MAX_CORTINA_LIST_HEIGHT)),
@@ -272,16 +335,26 @@ fn widths_or_drop<'de, D: Deserializer<'de>>(
         .collect())
 }
 
-/// The side panel's width, or its default (not `u32`'s 0) if it can't be read.
-fn width_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+/// A list of columns, entry by entry: one that can't be read (a column
+/// this version doesn't know, a later version's) is dropped, keeping the
+/// others and their order (`tidy` then fills in what's needed).
+fn columns_or_drop<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<TrackColumn>, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).unwrap_or(DEFAULT_SIDE_PANEL_WIDTH))
+    let Some(entries) = value.as_array() else {
+        return Ok(Vec::new());
+    };
+    Ok(entries
+        .iter()
+        .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
+        .collect())
 }
 
-/// The library panel's width, or its default if it can't be read.
-fn library_width_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+/// A width, or `D` (its default, not `u32`'s 0) if it can't be read.
+fn width_or<'de, const D: u32, De: Deserializer<'de>>(deserializer: De) -> Result<u32, De::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).unwrap_or(DEFAULT_LIBRARY_WIDTH))
+    Ok(serde_json::from_value(value).unwrap_or(D))
 }
 
 #[cfg(test)]
@@ -362,6 +435,82 @@ mod tests {
             serde_json::from_str(r#"{"libraryWidth": "wide", "libraryCollapsed": 3}"#).unwrap();
         assert_eq!(edited.library_width, 380);
         assert!(!edited.library_collapsed);
+    }
+
+    #[test]
+    fn the_librarys_columns_are_its_own_the_title_always_shown() {
+        use TrackColumn::*;
+        let older: Preferences = serde_json::from_str(r#"{"defaultFadeMs": 3000}"#).unwrap();
+        assert_eq!(older.library_columns, TrackColumn::DEFAULT_ORDER);
+        assert_eq!(older.library_sort, None);
+        let tidy = |library_columns: Vec<TrackColumn>| {
+            Preferences {
+                library_columns,
+                ..Preferences::default()
+            }
+            .tidy()
+            .library_columns
+        };
+        // Some hidden, the order the DJ's: kept.
+        assert_eq!(tidy(vec![Year, Title, Orchestra]), [Year, Title, Orchestra]);
+        // Repeats dropped; the title put back first; none is the usual.
+        assert_eq!(tidy(vec![Year, Year, Genre]), [Title, Year, Genre]);
+        assert_eq!(tidy(vec![]), TrackColumn::DEFAULT_ORDER);
+        let unreadable: Preferences = serde_json::from_str(r#"{"libraryColumns": 5}"#).unwrap();
+        assert_eq!(
+            unreadable.tidy().library_columns,
+            TrackColumn::DEFAULT_ORDER
+        );
+        // One a later version added: dropped, the DJ's others kept.
+        let later: Preferences = serde_json::from_str(
+            r#"{"libraryColumns": ["year", "rating", "title"], "trackColumns": ["time", "rating"]}"#,
+        )
+        .unwrap();
+        let later = later.tidy();
+        assert_eq!(later.library_columns, [Year, Title]);
+        // The tandas' keep Time, and get the rest back in their usual places.
+        assert!(later.track_columns.contains(&Time));
+        assert_eq!(later.track_columns.len(), TrackColumn::DEFAULT_ORDER.len());
+
+        let sorted = Preferences {
+            library_column_widths: BTreeMap::from([(Title, 300), (Year, 5), (Singer, 140)]),
+            library_sort: Some(LibrarySort {
+                by: Year,
+                descending: true,
+            }),
+            ..Preferences::default()
+        }
+        .tidy();
+        assert_eq!(
+            sorted.library_column_widths,
+            BTreeMap::from([(Singer, 140), (Year, 30)])
+        );
+        assert_eq!(sorted.library_sort.unwrap().by, Year);
+        let by_preview = Preferences {
+            library_sort: Some(LibrarySort {
+                by: Preview,
+                descending: false,
+            }),
+            ..Preferences::default()
+        };
+        assert_eq!(by_preview.tidy().library_sort, None);
+        // Sorted by a column hidden since: no longer (no header to undo it).
+        let hidden = Preferences {
+            library_columns: vec![Title, Orchestra],
+            library_sort: Some(LibrarySort {
+                by: Year,
+                descending: false,
+            }),
+            ..Preferences::default()
+        };
+        assert_eq!(hidden.tidy().library_sort, None);
+        // The same shape as the cortina list's, in the file.
+        let text = serde_json::to_string(&sorted.library_sort).unwrap();
+        assert_eq!(text, r#"{"by":"year","descending":true}"#);
+        assert_eq!(
+            serde_json::from_str::<Option<LibrarySort>>(&text).unwrap(),
+            sorted.library_sort
+        );
     }
 
     #[test]

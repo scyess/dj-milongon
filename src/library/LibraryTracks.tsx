@@ -1,4 +1,29 @@
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type DragEndEvent,
+  type UniqueIdentifier,
+} from "@dnd-kit/core";
+import {
+  horizontalListSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+} from "@dnd-kit/sortable";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { TrackColumn } from "../ipc/bindings/TrackColumn";
+import { usePreferencesStore } from "../settings/preferencesStore";
+import { moveOnto } from "../shared/arrays";
+import { useWidthVariables } from "../shared/columnSet";
+import { nextSort, sortWord } from "../shared/sort";
+import { TrackColumnHeader } from "../shared/TrackColumnHeader";
+import { COLUMNS, isColumn } from "../shared/trackColumns";
+import { LIBRARY_COLUMNS } from "./columns";
+import { sortable, type LibrarySort } from "./sort";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import { classNames } from "../shared/classNames";
 import { clickMode } from "../shared/clickMode";
@@ -19,6 +44,28 @@ const OVERSCAN = 12;
 /** The height assumed before it's known (and in the tests). */
 const UNKNOWN_HEIGHT = 800;
 
+/** Moving a column by its header: a few pixels first, so a click sorts. */
+const POINTER_OPTIONS = { activationConstraint: { distance: 5 } };
+/** Space picks a column up (and drops it); Enter sorts by it. */
+const KEYBOARD_OPTIONS = {
+  coordinateGetter: sortableKeyboardCoordinates,
+  keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
+};
+
+/** What a screen reader hears as a column moves: its name, not its id. */
+const named = (id: UniqueIdentifier | undefined) =>
+  isColumn(id) ? COLUMNS[id].label : String(id ?? "");
+const COLUMN_ANNOUNCEMENTS: Announcements = {
+  onDragStart: ({ active }) => `Picked up the ${named(active.id)} column.`,
+  onDragOver: ({ active, over }) =>
+    over ? `The ${named(active.id)} column is over ${named(over.id)}.` : "",
+  onDragEnd: ({ active, over }) =>
+    over && over.id !== active.id
+      ? `The ${named(active.id)} column moved to where ${named(over.id)} was.`
+      : `The ${named(active.id)} column stayed where it was.`,
+  onDragCancel: ({ active }) => `Moving the ${named(active.id)} column was cancelled.`,
+};
+
 /**
  * The rows to make, `first` up to (not including) `last`, for a list
  * scrolled to `top`, `height` high: below the header row, which scrolls
@@ -36,8 +83,6 @@ export function rowsInView(
   const first = Math.min(Math.max(0, Math.floor(below / ROW_HEIGHT) - OVERSCAN), last);
   return { first, last };
 }
-
-const COLUMNS = 7;
 
 /** A row's id, by its place in the whole list (for `aria-activedescendant`). */
 const rowId = (list: string, index: number) => `${list}-row-${index}`;
@@ -70,6 +115,28 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   const cursor = useLibraryStore((s) => s.cursor);
   const list = useId();
   const { press, endsDrag } = useRowDrag();
+  const columns = usePreferencesStore((s) => s.preferences.libraryColumns);
+  const sensors = useSensors(
+    useSensor(PointerSensor, POINTER_OPTIONS),
+    useSensor(KeyboardSensor, KEYBOARD_OPTIONS),
+  );
+  // By its parts: each answer from Rust is a new object, which would redraw
+  // every header at any other setting's save.
+  const sortBy = usePreferencesStore((s) => s.preferences.librarySort?.by ?? null);
+  const descending = usePreferencesStore((s) => s.preferences.librarySort?.descending ?? false);
+  const sort = useMemo(
+    (): LibrarySort | null => (sortBy ? { by: sortBy, descending } : null),
+    [sortBy, descending],
+  );
+  const table = useRef<HTMLTableElement>(null);
+  useWidthVariables(table, LIBRARY_COLUMNS);
+
+  /** A header dropped on another: its column moves there. */
+  const moveColumn = ({ active, over }: DragEndEvent) => {
+    if (!isColumn(active.id) || (over && !isColumn(over.id))) return;
+    const next = moveOnto(columns, active.id, over ? (over.id as TrackColumn) : null);
+    if (next) void usePreferencesStore.getState().change({ libraryColumns: [...next] });
+  };
   // Kept between renders: scrolling makes it again at every frame.
   const isSelected = useMemo(() => new Set(selected), [selected]);
   const cursorIndex = useMemo(
@@ -95,8 +162,11 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   }, [moves, cursorIndex]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
-    // Taken already (Escape ending a drag).
-    if (event.defaultPrevented) return;
+    // Taken already (Escape ending a drag), or a header's (sorting, moving
+    // its column): the list's keys are the list's own (from a row's 🎧
+    // too, which a click focuses on Windows).
+    const inHeader = event.target instanceof Element && event.target.closest("thead");
+    if (event.defaultPrevented || inHeader) return;
     const store = useLibraryStore.getState();
     const key = event.key;
     if (key === "ArrowDown" || key === "ArrowUp") {
@@ -134,96 +204,140 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
       ref={scroller}
       onScroll={(event) => setTop(event.currentTarget.scrollTop)}
     >
-      <table
-        className="library-tracks"
-        role="grid"
-        aria-label="Tracks"
-        aria-multiselectable="true"
-        aria-rowcount={tracks.length + 1}
-        aria-activedescendant={
-          cursorIndex >= first && cursorIndex < last ? rowId(list, cursorIndex) : undefined
-        }
-        // The keyboard's place: the arrow keys, ⌘A, Delete.
-        tabIndex={0}
-        onKeyDown={onKeyDown}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={moveColumn}
+        accessibility={{ announcements: COLUMN_ANNOUNCEMENTS }}
       >
-        <thead>
-          <tr aria-rowindex={1}>
-            <th className="col-title">Title</th>
-            <th className="col-orchestra">Orchestra</th>
-            <th className="col-singer">Singer</th>
-            <th className="col-year">Year</th>
-            <th className="col-genre">Genre</th>
-            <th className="col-duration">Time</th>
-            <th className="col-actions">
-              <span className="visually-hidden">Preview</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {first > 0 && <Spacer rows={first} />}
-          {tracks.slice(first, last).map((track, i) => {
-            const index = first + i;
-            const chosen = isSelected.has(track.path);
-            return (
-              <tr
-                key={track.path}
-                id={rowId(list, index)}
-                aria-rowindex={index + 2}
-                aria-selected={chosen}
-                className={classNames(
-                  index % 2 === 1 && "row-alt",
-                  track.missing && "track-missing",
-                  chosen && "selected",
-                  index === cursorIndex && "cursor",
-                )}
-                title={track.missing ? `File not found: ${track.path}` : track.path}
-                // Pressed and moved: dragged into the milonga, as from Finder.
-                onPointerDown={press(track)}
-                onClick={(event) => {
-                  // The click a drag ends with isn't one.
-                  if (endsDrag()) return;
-                  const mode = clickMode(event);
-                  if (mode) useLibraryStore.getState().click(track.path, mode);
-                }}
-              >
-                <td className="col-title">
-                  <span className="title-cell">
-                    <span className="title-text">{track.title}</span>
-                    {track.missing && <span className="badge-missing">missing</span>}
-                  </span>
-                </td>
-                <td className="col-orchestra">{track.orchestra}</td>
-                <td className="col-singer">{track.singer}</td>
-                <td className="col-year">{track.year}</td>
-                <td className="col-genre">{track.genre}</td>
-                <td className="col-duration">{formatDuration(track.durationMs)}</td>
-                <td className="col-actions">
-                  <PreviewButton
-                    className="preview-button"
-                    path={track.path}
-                    name={track.title}
-                    disabled={track.missing}
-                    // One Tab stop for the list: Space previews its row.
-                    tabIndex={-1}
+        <table
+          ref={table}
+          className="library-tracks"
+          role="grid"
+          aria-label="Tracks"
+          aria-multiselectable="true"
+          aria-rowcount={tracks.length + 1}
+          aria-activedescendant={
+            cursorIndex >= first && cursorIndex < last ? rowId(list, cursorIndex) : undefined
+          }
+          // The keyboard's place: the arrow keys, ⌘A, Delete.
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+        >
+          <thead>
+            <tr aria-rowindex={1}>
+              <SortableContext items={[...columns]} strategy={horizontalListSortingStrategy}>
+                {columns.map((column) => (
+                  <TrackColumnHeader
+                    key={column}
+                    id={column}
+                    column={column}
+                    columns={columns}
+                    set={LIBRARY_COLUMNS}
+                    title={
+                      sortable(column)
+                        ? "Click to sort by this column (again: the other way; a third time: by file). Drag to move it."
+                        : "Drag to move this column"
+                    }
+                    sort={
+                      sortable(column)
+                        ? {
+                            word: sortWord(sort, column),
+                            onSort: () =>
+                              void usePreferencesStore
+                                .getState()
+                                .change({ librarySort: nextSort(sort, column) }),
+                          }
+                        : undefined
+                    }
                   />
-                </td>
-              </tr>
-            );
-          })}
-          {last < tracks.length && <Spacer rows={tracks.length - last} />}
-        </tbody>
-      </table>
+                ))}
+              </SortableContext>
+            </tr>
+          </thead>
+          <tbody>
+            {first > 0 && <Spacer rows={first} columns={columns.length} />}
+            {tracks.slice(first, last).map((track, i) => {
+              const index = first + i;
+              const chosen = isSelected.has(track.path);
+              return (
+                <tr
+                  key={track.path}
+                  id={rowId(list, index)}
+                  aria-rowindex={index + 2}
+                  aria-selected={chosen}
+                  className={classNames(
+                    index % 2 === 1 && "row-alt",
+                    track.missing && "track-missing",
+                    chosen && "selected",
+                    index === cursorIndex && "cursor",
+                  )}
+                  title={track.missing ? `File not found: ${track.path}` : track.path}
+                  // Pressed and moved: dragged into the milonga, as from Finder.
+                  onPointerDown={press(track)}
+                  onClick={(event) => {
+                    // The click a drag ends with isn't one.
+                    if (endsDrag()) return;
+                    const mode = clickMode(event);
+                    if (mode) useLibraryStore.getState().click(track.path, mode);
+                  }}
+                >
+                  {columns.map((column) => (
+                    <td key={column} className={COLUMNS[column].className}>
+                      <Cell track={track} column={column} />
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+            {last < tracks.length && (
+              <Spacer rows={tracks.length - last} columns={columns.length} />
+            )}
+          </tbody>
+        </table>
+      </DndContext>
       <RowDragLabel />
     </div>
   );
 }
 
 /** Stands for `rows` rows not made. */
-function Spacer({ rows }: { rows: number }) {
+function Spacer({ rows, columns }: { rows: number; columns: number }) {
   return (
     <tr className="library-spacer" aria-hidden="true" style={{ height: rows * ROW_HEIGHT }}>
-      <td colSpan={COLUMNS} />
+      <td colSpan={columns} />
     </tr>
   );
+}
+
+/** What a track shows in `column`. */
+function Cell({ track, column }: { track: LibraryTrack; column: TrackColumn }) {
+  switch (column) {
+    case "title":
+      return (
+        <span className="title-cell">
+          <span className="title-text">{track.title}</span>
+          {track.missing && <span className="badge-missing">missing</span>}
+        </span>
+      );
+    case "orchestra":
+    case "singer":
+    case "genre":
+      return track[column];
+    case "year":
+      return track.year;
+    case "time":
+      return formatDuration(track.durationMs);
+    case "preview":
+      return (
+        <PreviewButton
+          className="preview-button"
+          path={track.path}
+          name={track.title}
+          disabled={track.missing}
+          // One Tab stop for the list: Space previews its row.
+          tabIndex={-1}
+        />
+      );
+  }
 }

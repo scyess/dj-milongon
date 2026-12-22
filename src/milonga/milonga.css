@@ -361,88 +361,6 @@
   white-space: nowrap;
 }
 
-/* A header that can be dragged to move its column: from anywhere on it
-   (no text selection to start instead), with the usual pointer. */
-.track-list th.column-header {
-  cursor: default;
-  -webkit-user-select: none;
-  user-select: none;
-  touch-action: none;
-}
-
-.track-list th.column-header {
-  position: relative;
-}
-
-/* A divider at each header's right end, inside it (not over the next
-   header, which would hide it): a line that resizes its column where it
-   can be (ColumnResizer: the resize pointer, the accent colour on hover),
-   only drawn where it can't (the title, 🎧). None after the last. */
-.track-list th.column-header {
-  padding-right: 14px;
-}
-
-.column-resizer,
-.column-divider {
-  position: absolute;
-  top: 2px;
-  right: 0;
-  bottom: 2px;
-  width: 10px;
-}
-
-.column-resizer::after,
-.column-divider::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 4px;
-  border-left: 1px solid var(--border);
-}
-
-.track-list th.column-header:last-child > .column-divider {
-  display: none;
-}
-
-/* A divider that can't be dragged (the title's, 🎧's): dashed, fainter
-   and shorter, a separator rather than a handle. */
-.column-divider {
-  top: 5px;
-  bottom: 5px;
-  opacity: 0.6;
-}
-
-.column-divider::after {
-  border-left-style: dashed;
-}
-
-.column-resizer {
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.column-resizer:hover::after,
-.column-resizer:focus-visible::after,
-.column-resizer:active::after {
-  left: 3px;
-  border-left: 3px solid var(--accent);
-}
-
-.column-resizer:focus-visible {
-  outline: none;
-}
-
-.track-list th.column-header:hover,
-.track-list th.column-header:focus-visible {
-  color: var(--text);
-}
-
-.track-list th.column-header:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
 .track-list td {
   height: 24px;
   padding: 0 6px;
@@ -767,10 +685,6 @@
 .track-list .col-actions {
   width: 44px;
   text-align: center;
-}
-
-.track-list th.col-actions {
-  padding-inline: 0;
 }
 
 /* The 🎧 button whole, focus ring included: without the cells' padding,

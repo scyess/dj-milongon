@@ -1,17 +1,13 @@
 import { useState, type KeyboardEvent } from "react";
 import type { TrackColumn } from "../ipc/bindings/TrackColumn";
-import { usePreferencesStore } from "../settings/preferencesStore";
-import { arrowStep } from "../shared/resize";
-import { useDragResize } from "../shared/useDragResize";
-import { COLUMNS } from "./columns";
-import {
-  COLUMN_MAX,
-  COLUMN_MIN,
-  splitWidths,
-  useColumnResize,
-  withWidths,
-  type Measured,
-} from "./columnWidths";
+import { COLUMN_MAX, COLUMN_MIN, splitWidths, type Measured, type Widths } from "./columnWidths";
+import { arrowStep } from "./resize";
+import { COLUMNS } from "./trackColumns";
+import { useDragResize } from "./useDragResize";
+import "./columnHeader.css";
+
+/** Widths to keep (null: back to the usual width). */
+export type WidthChanges = Partial<Record<TrackColumn, number | null>>;
 
 type Props = {
   column: TrackColumn;
@@ -19,13 +15,15 @@ type Props = {
   label: string;
   /** What gives way as the divider moves (`partnerOf`). */
   partner: TrackColumn | null;
+  /** The column's saved width (null: its usual one). */
+  saved: number | null;
+  /** Shows widths while the divider is dragged (null: the saved ones again). */
+  onLive: (widths: Widths | null) => void;
+  /** Keeps widths: let go, an arrow key, a double-click. */
+  onSave: (changes: WidthChanges) => void;
+  /** Its tooltip: where the width applies ("in every tanda"). */
+  title: string;
 };
-
-/** Saves these widths (null: back to the usual width), keeping the others'. */
-function saveWidths(changes: Partial<Record<TrackColumn, number | null>>) {
-  const { preferences, change } = usePreferencesStore.getState();
-  void change({ trackColumnWidths: withWidths(preferences.trackColumnWidths, changes) });
-}
 
 /** A column's header cell in the same row as `from` (null if it isn't shown). */
 function headerOf(from: Element, column: TrackColumn): Element | null {
@@ -35,15 +33,15 @@ function headerOf(from: Element, column: TrackColumn): Element | null {
 const widthOf = (element: Element | null) => element?.getBoundingClientRect().width ?? 0;
 
 /**
- * The divider on a column header's right end: drag it to resize the column
- * in every tanda (saved for the app once let go), double-click it for the
+ * The divider on a column header's right end (a tanda's, the library's):
+ * drag it to resize the column (saved once let go), double-click it for the
  * column's usual width, or focus it and use ←/→ (Shift: further). Like a
  * splitter, it stays under the pointer: the column after it gives way as
  * much as it grows (`partnerOf`). Its presses, and the keys it uses, stay
  * its own: the rest of the header moves the column.
  */
-export function ColumnResizer({ column, label, partner }: Props) {
-  const saved = usePreferencesStore((s) => s.preferences.trackColumnWidths[column] ?? null);
+export function ColumnResizer(props: Props) {
+  const { column, label, partner, saved, onLive, onSave, title } = props;
   /** The column's width as last measured (on focus), for screen readers. */
   const [measured, setMeasured] = useState<number | null>(null);
 
@@ -60,8 +58,8 @@ export function ColumnResizer({ column, label, partner }: Props) {
     isolate: true,
     begin: (event) => measure(event.currentTarget),
     move: (from, by) => splitWidths(column, partner, by, from),
-    onLive: (widths) => useColumnResize.setState(widths, true),
-    onCommit: saveWidths,
+    onLive,
+    onCommit: onSave,
   });
 
   const onKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
@@ -73,7 +71,7 @@ export function ColumnResizer({ column, label, partner }: Props) {
     }
     event.stopPropagation();
     event.preventDefault();
-    saveWidths(splitWidths(column, partner, by, measure(event.currentTarget)));
+    onSave(splitWidths(column, partner, by, measure(event.currentTarget)));
   };
 
   const shown = saved ?? measured;
@@ -88,7 +86,7 @@ export function ColumnResizer({ column, label, partner }: Props) {
       aria-valuemin={COLUMN_MIN}
       aria-valuemax={COLUMN_MAX}
       tabIndex={0}
-      title="Drag to resize this column, in every tanda (double-click: its usual width)"
+      title={title}
       {...drag}
       onFocus={(event) => setMeasured(widthOf(headerOf(event.currentTarget, column)))}
       onClick={(event) => event.stopPropagation()}
@@ -96,7 +94,7 @@ export function ColumnResizer({ column, label, partner }: Props) {
         event.stopPropagation();
         // The title's divider resizes the column after it: that one goes back.
         const reset = column === "title" ? partner : column;
-        if (reset && reset !== "title") saveWidths({ [reset]: null });
+        if (reset && reset !== "title") onSave({ [reset]: null });
       }}
       onKeyDown={onKeyDown}
     />
