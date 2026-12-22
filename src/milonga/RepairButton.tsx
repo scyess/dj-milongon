@@ -28,12 +28,13 @@ function useRepair(only?: ItemId) {
     (s) => s.repairing?.searching === true && s.repairing.target === target,
   );
   const off = useMilongaStore((s) => s.repairing !== null);
-  const repair = async (button: HTMLElement) => {
+  const repair = async (button: HTMLButtonElement) => {
     const store = useMilongaStore;
     if (store.getState().repairing) return;
     store.setState({ repairing: { target, searching: false } });
-    // Found, the button goes: the keyboard's place goes back to its row
-    // (a track's, focusable), else to the side panel's open tab.
+    // Where the keyboard's place goes if the button is gone or stays off
+    // (nothing left to repair): its row (a track's, focusable), else the
+    // side panel's open tab.
     const home =
       button.closest<HTMLElement>("tr[tabindex]") ??
       document.querySelector<HTMLElement>('.side-tabs [role="tab"][aria-selected="true"]');
@@ -45,9 +46,20 @@ function useRepair(only?: ItemId) {
     } catch (err) {
       store.setState({ error: message(err) });
     } finally {
+      // The focus was on the button (it went off while it looked, and a
+      // browser may have dropped it to the page then), or nowhere.
+      const focused = document.activeElement;
+      const lost = !focused || focused === document.body || focused === button;
       store.setState({ repairing: null });
-      const lost = !document.activeElement || document.activeElement === document.body;
-      if (!button.isConnected && lost && home?.isConnected) home.focus({ preventScroll: true });
+      if (lost) {
+        // Once the page has redrawn: back to the button if it can still be
+        // used, else home.
+        setTimeout(() => {
+          const usable = button.isConnected && !button.disabled;
+          const to = usable ? button : home;
+          if (to?.isConnected) to.focus({ preventScroll: true });
+        }, 0);
+      }
     }
   };
   return { busy, off, repair };
@@ -69,20 +81,19 @@ function Working({ busy, children }: { busy: boolean; children: ReactNode }) {
 
 /**
  * "Repair milonga", tooltip "Try to find missing files" (milestone 10, item
- * 4; left of "Clear empty tandas", the owner's, 2026-12-21): shown while
- * files are missing. Looks for every missing file.
+ * 4; left of "Clear empty tandas", the owner's, 2026-12-21): yellow, and
+ * grey (off) while no file is missing. Looks for every missing file.
  */
 export function RepairButton() {
   const missing = useMilongaStore((s) => hasMissing(s.view));
   const { busy, off, repair } = useRepair();
-  if (!missing && !busy) return null;
   return (
     <button
       type="button"
-      className="repair-button"
-      title="Try to find missing files"
+      className="repair-button repair-yellow repair-milonga"
+      title={missing || busy ? "Try to find missing files" : "No files are missing"}
       aria-busy={busy}
-      disabled={off}
+      disabled={off || !missing}
       onClick={(e) => void repair(e.currentTarget)}
     >
       <Working busy={busy}>Repair milonga</Working>
@@ -110,7 +121,7 @@ export function RowRepairButton({
     <button
       type="button"
       className={classNames(
-        "repair-button repair-row-button",
+        "repair-button repair-yellow repair-row-button",
         inPanel ? "repair-in-panel" : "repair-in-row",
       )}
       title="Try to find this file"

@@ -49,8 +49,9 @@ describe("Try to find missing files", () => {
       folder: "/Volumes/Tango/Pugliese",
       only: null,
     });
-    // Nothing missing now: the button goes.
-    expect(button()).not.toBeInTheDocument();
+    // Nothing missing now: off (grey).
+    expect(button()).toBeDisabled();
+    expect(button()).toHaveAttribute("title", "No files are missing");
   });
 
   it("shows a spinner while it looks, and does nothing if no folder is chosen", async () => {
@@ -194,7 +195,70 @@ describe("Try to find missing files", () => {
     expect(await screen.findByText("Repaired 1 of 1 missing file.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Repair La yumba" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(screen.getByText("La yumba").closest("tr"));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByText("La yumba").closest("tr")),
+    );
+  });
+
+  it("all found, stays off, and the keyboard's place goes to the side panel's tab", async () => {
+    const user = userEvent.setup();
+    fakeBackend({
+      milonga_view: () => milonga(),
+      repair_folder: () => null,
+      "plugin:dialog|open": () => "/Music",
+      milonga_repair: () => ({
+        view: milonga(true),
+        missing: 1,
+        found: 1,
+        notFound: [],
+        unclear: [],
+      }),
+    });
+    render(<MilongaPane />);
+    (await screen.findByRole("button", { name: "Repair milonga" })).focus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByText("Repaired 1 of 1 missing file.")).toBeInTheDocument();
+    expect(button()).toBeDisabled();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("tab", { selected: true })),
+    );
+  });
+
+  it("some still missing, the keyboard's place stays on it", async () => {
+    const user = userEvent.setup();
+    fakeBackend({
+      milonga_view: () => milonga(),
+      repair_folder: () => null,
+      "plugin:dialog|open": () => "/Music",
+      milonga_repair: () => ({
+        view: milonga(),
+        missing: 1,
+        found: 0,
+        notFound: ["La yumba.mp3"],
+        unclear: [],
+      }),
+    });
+    render(<MilongaPane />);
+    (await screen.findByRole("button", { name: "Repair milonga" })).focus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByText(/1 wasn't found/)).toBeInTheDocument();
+    await waitFor(() => expect(button()).toBeEnabled());
+    expect(document.activeElement).toBe(button());
+  });
+
+  it("is on when only a cortina is missing", async () => {
+    const tanda = makeTanda(["Recuerdo"]);
+    const cortina = makeTrackView({ title: "Fanfare" }, true);
+    fakeBackend({
+      milonga_view: () =>
+        makeView({ tandas: [tanda, makeTanda(["Mandria"])], cortinas: [cortina] }),
+    });
+    render(<MilongaPane />);
+    await screen.findByText("Recuerdo");
+    expect(button()).toBeEnabled();
+    expect(button()).toHaveAttribute("title", "Try to find missing files");
   });
 
   it("opens one dialog for a double-click, and every Repair waits for it", async () => {
@@ -212,15 +276,19 @@ describe("Try to find missing files", () => {
     // A double-click on it neither plays nor selects its row.
     expect(calls.some((c) => c.cmd === "playback_play_from")).toBe(false);
     expect(screen.getByText("La yumba").closest("tr")).toHaveAttribute("aria-selected", "false");
+    // Off, but still saying what it does: files are missing.
+    expect(button()).toHaveAttribute("title", "Try to find missing files");
 
     await act(async () => answer(null));
     expect(button()).toBeEnabled();
   });
 
-  it("isn't there when no file is missing", async () => {
+  it("is off when no file is missing, and no row has one", async () => {
     fakeBackend({ milonga_view: () => milonga(true) });
     render(<MilongaPane />);
     await screen.findByText("La yumba");
-    expect(button()).not.toBeInTheDocument();
+    expect(button()).toBeDisabled();
+    expect(button()).toHaveAttribute("aria-busy", "false");
+    expect(screen.queryByRole("button", { name: /^Repair La yumba/ })).not.toBeInTheDocument();
   });
 });

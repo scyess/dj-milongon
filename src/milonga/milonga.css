@@ -22,7 +22,7 @@
   min-width: 0;
 }
 
-/* At the right: "Repair milonga" (only while files are missing), "Clear empty tandas",
+/* At the right: "Repair milonga" (grey while no file is missing), "Clear empty tandas",
    "Reset columns". */
 .milonga-toolbar-end {
   display: flex;
@@ -1111,33 +1111,52 @@
   margin: auto;
 }
 
-/* A missing file's "Repair": yellow, to stand out. In its row, small like
-   the MISSING tag it follows; in the side panel, under its warning, the
-   size of that text. */
-.repair-row-button {
-  padding: 0 5px;
+/* "Repair milonga" and a missing file's "Repair": yellow, to stand out,
+   and the one searching under its spinner. "Repair milonga" off (nothing
+   missing, or another repair running): the system's own grey button, as
+   "Clear empty tandas" and "Reset columns" are. */
+.repair-yellow:is(:enabled, [aria-busy="true"]) {
   border: 1px solid var(--repair-border);
   border-radius: 3px;
   background: var(--repair-bg);
   color: var(--repair-text);
   font-style: normal;
   font-weight: 600;
-  line-height: 1.5;
+}
+
+.repair-yellow:enabled {
   cursor: pointer;
 }
 
-.repair-row-button:hover:not(:disabled) {
+.repair-yellow:hover:enabled {
   background: var(--repair-bg-hover);
 }
 
-.repair-row-button:disabled {
-  cursor: default;
+/* A row's, off while another repair runs: grey, keeping its small box (a
+   system button could be taller, and the row with it). */
+.repair-row-button:disabled:not([aria-busy="true"]) {
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--muted);
 }
 
 /* The spinner on the yellow, which is the same in both themes. */
-.repair-row-button .working {
+.repair-yellow .working {
   border-color: rgb(66 32 6 / 0.35);
   border-top-color: var(--repair-text);
+}
+
+.repair-milonga:is(:enabled, [aria-busy="true"]) {
+  padding: 2px 8px;
+}
+
+/* In its row, small like the MISSING tag it follows; in the side panel,
+   under its warning, the size of that text. */
+.repair-row-button {
+  padding: 0 5px;
+  font-style: normal;
+  line-height: 1.5;
 }
 
 .repair-in-row {
