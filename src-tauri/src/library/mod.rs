@@ -14,6 +14,7 @@
 pub mod check;
 pub mod file;
 pub mod history;
+pub mod notes;
 pub mod store;
 
 use std::collections::{BTreeMap, HashSet};
@@ -49,6 +50,9 @@ pub struct Library {
     mapping: TagMapping,
     /// Its undo and redo: not saved.
     history: history::History,
+    /// The DJ's comments and ratings, by path (saved in a file of their
+    /// own: `notes`).
+    notes: notes::Notes,
 }
 
 /// A track as the Tracks tab lists it.
@@ -64,6 +68,7 @@ pub struct LibraryTrack {
     pub year: Option<i32>,
     pub genre: Option<String>,
     pub duration_ms: Option<u32>,
+    pub bitrate_kbps: Option<u32>,
     /// Its file wasn't there when last looked for.
     pub missing: bool,
 }
@@ -103,7 +108,18 @@ impl Library {
                 .collect(),
             mapping,
             history: history::History::default(),
+            notes: notes::Notes::default(),
         }
+    }
+
+    /// The DJ's comments and ratings.
+    pub fn notes(&self) -> &notes::Notes {
+        &self.notes
+    }
+
+    /// Puts `notes` in place (read from their file at startup).
+    pub fn use_notes(&mut self, notes: notes::Notes) {
+        self.notes = notes;
     }
 
     /// Takes the open milonga's files (`files`: each with its tags, read
@@ -214,6 +230,7 @@ impl Library {
                     year: track.year,
                     genre: track.genre.clone(),
                     duration_ms: track.duration_ms,
+                    bitrate_kbps: track.bitrate_kbps,
                     missing: *missing,
                 })
                 .collect(),
@@ -290,6 +307,7 @@ pub(crate) mod tests {
             year: Some(1944),
             genre: Some("Tango".into()),
             duration_ms: Some(180_000),
+            bitrate_kbps: None,
             tag_error: None,
             sources: TagSources::default(),
         }

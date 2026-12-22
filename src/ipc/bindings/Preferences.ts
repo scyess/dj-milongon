@@ -52,6 +52,10 @@ libraryWidth: number,
  */
 libraryCollapsed: boolean, 
 /**
+ * The side panel (the details) is folded away, as the library can be.
+ */
+sidePanelCollapsed: boolean, 
+/**
  * The height of a cortina slot's list of the cortina folder's files,
  * in CSS pixels, once the DJ has dragged it (`None`: the page's own,
  * up to 40% of the window). Kept between 150 and 2000 (`tidy`).

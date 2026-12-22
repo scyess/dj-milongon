@@ -690,6 +690,7 @@ fn placeholder_track(path: &Path) -> Track {
         year: None,
         genre: None,
         duration_ms: None,
+        bitrate_kbps: None,
         tag_error: None,
         sources: TagSources::default(),
     }
@@ -1453,6 +1454,7 @@ mod tests {
     fn the_view_times_each_tanda_with_its_gaps_and_the_milonga_without_cortinas() {
         let timed = |title, ms| Track {
             duration_ms: Some(ms),
+            bitrate_kbps: None,
             ..track(title, None)
         };
         let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { Preferences } from "../ipc/bindings/Preferences";
 import * as ipc from "../ipc/settings";
 import { message } from "../shared/message";
+import { DEFAULT_COLUMNS } from "../shared/trackColumns";
 
 /** As in Rust, until Rust's answer arrives. */
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -12,11 +13,12 @@ export const DEFAULT_PREFERENCES: Preferences = {
   sidePanelWidth: 300,
   libraryWidth: 380,
   libraryCollapsed: false,
+  sidePanelCollapsed: false,
   cortinaListHeight: null,
   cortinaSort: null,
-  trackColumns: ["title", "orchestra", "singer", "year", "genre", "time", "preview"],
+  trackColumns: [...DEFAULT_COLUMNS],
   trackColumnWidths: {},
-  libraryColumns: ["title", "orchestra", "singer", "year", "genre", "time", "preview"],
+  libraryColumns: [...DEFAULT_COLUMNS],
   libraryColumnWidths: {},
   librarySort: null,
 };

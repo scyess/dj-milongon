@@ -17,6 +17,11 @@ path: string,
  */
 title: string, orchestra: string | null, singer: string | null, album: string | null, year: number | null, genre: string | null, durationMs: number | null, 
 /**
+ * The audio's bit rate, in kbps, from the file (never stored in a
+ * milonga, nor overridden).
+ */
+bitrateKbps: number | null, 
+/**
  * Set when the file could not be parsed. The track is still listed so the
  * DJ can see it, but it is probably not playable.
  */

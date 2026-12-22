@@ -91,7 +91,7 @@ export function FilterPicker({ field, label, typeahead = false }: Props) {
         <span className="filter-button-text">{summary}</span> ▾
       </button>
       {open && (
-        <div {...popupProps} className="filter-popup" aria-label={`${label} filter`}>
+        <div {...popupProps} className="popup filter-popup" aria-label={`${label} filter`}>
           {typeahead && (
             <input
               type="search"
@@ -103,11 +103,11 @@ export function FilterPicker({ field, label, typeahead = false }: Props) {
             />
           )}
           {listed.shown.length === 0 ? (
-            <p className="filter-none" tabIndex={-1}>
+            <p className="popup-note filter-none" tabIndex={-1}>
               {typed ? "None match." : "None in the library."}
             </p>
           ) : (
-            <ul className="filter-choices">
+            <ul className="popup-choices">
               {listed.shown.map(({ value, count }) => (
                 <li key={value}>
                   <label>
@@ -116,18 +116,18 @@ export function FilterPicker({ field, label, typeahead = false }: Props) {
                       checked={isPicked(value)}
                       onChange={() => toggle(value)}
                     />
-                    <span className="filter-value">{shownValue(field, value)}</span>{" "}
-                    <span className="filter-count">{count}</span>
+                    <span className="popup-value">{shownValue(field, value)}</span>{" "}
+                    <span className="popup-count">{count}</span>
                   </label>
                 </li>
               ))}
             </ul>
           )}
           {listed.more > 0 && (
-            <p className="filter-more">{listed.more} more: type to narrow the list.</p>
+            <p className="popup-note">{listed.more} more: type to narrow the list.</p>
           )}
           {picked.length > 0 && (
-            <button type="button" className="filter-clear" onClick={pickNone}>
+            <button type="button" className="popup-clear" onClick={pickNone}>
               Any {field}
             </button>
           )}

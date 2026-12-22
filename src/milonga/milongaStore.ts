@@ -22,6 +22,7 @@ import {
   type SideTab,
 } from "./selection";
 import { fileName } from "../shared/path";
+import { useNotesStore } from "../notes/notesStore";
 
 /**
  * UI state for the open milonga. A Zustand store is a module-level singleton
@@ -548,6 +549,8 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       enqueue(async () => {
         const result = await ipc.repairMilonga(folder, only ?? null);
         show(result.view, { notice: describeRepair(result) });
+        // The files found took their comments and ratings with them.
+        if (result.found > 0) void useNotesStore.getState().load();
       }),
 
     writeTracksTags: () =>

@@ -394,6 +394,7 @@ mod tests {
             year: None,
             genre: None,
             duration_ms: None,
+            bitrate_kbps: None,
             tag_error: None,
             sources: TagSources::default(),
         };

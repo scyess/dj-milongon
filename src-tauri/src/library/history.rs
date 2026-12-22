@@ -21,6 +21,12 @@ pub const HISTORY_MAX: usize = 64;
 enum Change {
     Added(Vec<Entry>),
     Removed(Vec<Entry>),
+    /// A track's comment, from `before` to `after` (a rating isn't undone).
+    Comment {
+        path: String,
+        before: Option<String>,
+        after: Option<String>,
+    },
 }
 
 /// One change that can be undone or redone.
@@ -38,6 +44,7 @@ impl Step {
     fn action(&self) -> &'static str {
         match self.change {
             Change::Added(_) => "Add to Library",
+            Change::Comment { .. } => "Edit Comment",
             Change::Removed(_) => "Remove from Library",
         }
     }
@@ -67,6 +74,8 @@ pub struct Stepped {
     /// Tracks that stayed in the library, against the step: the open
     /// milonga has them (an add undone, a removal redone).
     pub kept: usize,
+    /// The comments changed (not the tracks): their file is saved.
+    pub notes: bool,
 }
 
 impl History {
@@ -151,29 +160,80 @@ impl Library {
             Way::Redo => self.history.redo.pop()?,
         };
         let action = step.action();
-        let mut kept = 0;
-        let taking_out = matches!(
-            (&step.change, way),
-            (Change::Added(_), Way::Undo) | (Change::Removed(_), Way::Redo)
-        );
-        let (Change::Added(entries) | Change::Removed(entries)) = &step.change;
-        for entry in entries {
-            let path = &entry.track.path;
-            if taking_out {
-                if in_milonga(path) {
-                    kept += usize::from(self.entries.contains_key(path));
-                } else {
-                    self.entries.remove(path);
+        // Every kind of change, the compiler checks (in Java terms, a
+        // pattern-matching switch over a sealed interface).
+        let done = match &step.change {
+            Change::Comment {
+                path,
+                before,
+                after,
+            } => {
+                let comment = if way == Way::Undo { before } else { after };
+                self.notes.set_comment(path, comment.clone());
+                Stepped {
+                    action,
+                    kept: 0,
+                    notes: true,
                 }
-            } else if !self.entries.contains_key(path) {
-                self.entries.insert(path.clone(), entry.clone());
             }
-        }
+            Change::Added(entries) | Change::Removed(entries) => {
+                let taking_out = matches!(
+                    (&step.change, way),
+                    (Change::Added(_), Way::Undo) | (Change::Removed(_), Way::Redo)
+                );
+                let mut kept = 0;
+                for entry in entries {
+                    let path = &entry.track.path;
+                    if taking_out {
+                        if in_milonga(path) {
+                            kept += usize::from(self.entries.contains_key(path));
+                        } else {
+                            self.entries.remove(path);
+                        }
+                    } else if !self.entries.contains_key(path) {
+                        self.entries.insert(path.clone(), entry.clone());
+                    }
+                }
+                Stepped {
+                    action,
+                    kept,
+                    notes: false,
+                }
+            }
+        };
         match way {
             Way::Undo => self.history.redo.push(step),
             Way::Redo => self.history.undo.push_back(step),
         }
-        Some(Stepped { action, kept })
+        Some(done)
+    }
+
+    /// Sets `path`'s comment (blank: none), as one step to undo; nothing if
+    /// it's the same. Whether it changed.
+    pub fn set_comment(&mut self, path: &str, comment: Option<String>) -> bool {
+        let before = self.notes.set_comment(path, comment);
+        let after = self.notes.get(path).and_then(|note| note.comment.clone());
+        if before == after {
+            return false;
+        }
+        let change = Change::Comment {
+            path: path.to_owned(),
+            before,
+            after,
+        };
+        self.history.record(change, None);
+        true
+    }
+
+    /// Sets `path`'s rating (none, or 1 to 5): not a step to undo.
+    pub fn set_rating(&mut self, path: &str, rating: Option<u8>) {
+        self.notes.set_rating(path, rating);
+    }
+
+    /// A file found moved ("Repair"): its notes copied to the new path.
+    /// Whether any were.
+    pub fn copy_notes(&mut self, from: &str, to: &str) -> bool {
+        self.notes.copy(from, to)
     }
 
     /// What Undo and Redo would do now ("Remove from Library").
@@ -217,7 +277,8 @@ mod tests {
             done,
             Stepped {
                 action: "Add to Library",
-                kept: 1
+                kept: 1,
+                notes: false
             }
         );
         assert_eq!(paths(&library), ["/b"]);
@@ -252,6 +313,31 @@ mod tests {
         // Nothing removed: no step.
         assert_eq!(library.remove(["/gone"], None), 0);
         assert_eq!(library.undo_redo().0, Some("Remove from Library"));
+    }
+
+    #[test]
+    fn a_comment_is_undone_and_redone_a_rating_not() {
+        let mut library = Library::default();
+        assert!(library.set_comment("/a", Some("Great intro".into())));
+        assert!(
+            !library.set_comment("/a", Some("Great intro".into())),
+            "the same"
+        );
+        assert!(library.set_comment("/a", Some("Great intro, long ending".into())));
+        library.set_rating("/a", Some(4));
+        assert_eq!(library.undo_redo(), (Some("Edit Comment"), None));
+        let comment = |library: &Library| library.notes().get("/a").and_then(|n| n.comment.clone());
+
+        library.step(Way::Undo, NONE).unwrap();
+        assert_eq!(comment(&library), Some("Great intro".into()));
+        library.step(Way::Undo, NONE).unwrap();
+        assert_eq!(comment(&library), None);
+        // The rating stays: it isn't undone.
+        assert_eq!(library.notes().get("/a").unwrap().rating, Some(4));
+        library.step(Way::Redo, NONE).unwrap();
+        assert_eq!(comment(&library), Some("Great intro".into()));
+        assert!(library.copy_notes("/a", "/b"));
+        assert_eq!(library.notes().get("/b").unwrap().rating, Some(4));
     }
 
     #[test]

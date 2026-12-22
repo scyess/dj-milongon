@@ -222,10 +222,19 @@ pub async fn milonga_repair<R: Runtime>(
         if now != mapping {
             read = found(&now);
         }
+        // Their comments and ratings follow (kept at the old paths too).
+        let followed = moves.clone();
         let moves = (moves.into_iter())
             .map(|(from, to)| PathMove { from, to })
             .collect();
         let repaired = session.repair(&asked, moves, only, read)?;
+        if repaired > 0
+            && let Err(err) = state.notes_follow(&followed)
+        {
+            state
+                .problems()
+                .record("copying comments to a repaired file", err);
+        }
         milonga_changed(&handle, state, &session)?;
         let names = |paths: Vec<String>| paths.iter().map(|p| written_name(p)).collect();
         Ok(Repaired {

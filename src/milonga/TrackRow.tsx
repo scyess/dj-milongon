@@ -16,6 +16,10 @@ import { RowRepairButton } from "./RepairButton";
 import { clickMode } from "../shared/clickMode";
 import { isRowSelected } from "./rows";
 import "../shared/trackCells.css";
+import { ExtraCell } from "../notes/ExtraCell";
+
+/** What in a row is its own: a press or double-click there isn't the row's. */
+const CONTROLS = "button, input, textarea, .comment-area";
 
 /**
  * A track's row in its tanda: the number (▶ while it plays), then its cells
@@ -115,6 +119,12 @@ export function TrackRow({
             disabled={missing}
           />
         );
+      case "album":
+      case "bitRate":
+      case "path":
+      case "rating":
+      case "comments":
+        return <ExtraCell column={column} track={track} />;
       default: {
         // A column added to TrackColumn and not drawn here: a type error.
         const unknown: never = column;
@@ -147,6 +157,8 @@ export function TrackRow({
       // pointer: not what the DJ meant when it plays the track. (Dragging
       // across text still selects it.)
       onMouseDown={(event) => {
+        // A press in a field (📄's comments) is the field's: selecting text.
+        if (event.target instanceof Element && event.target.closest(CONTROLS)) return;
         // Shift-click selects rows, not the text between them; the focus
         // still comes here (Delete then removes the rows).
         if (event.shiftKey) {
@@ -156,7 +168,9 @@ export function TrackRow({
       }}
       onDoubleClick={(event) => {
         if (!doubleClickToPlay || missing || at?.kind !== "track") return;
-        if (event.target instanceof Element && event.target.closest("button")) return;
+        // Not on a button (🎧, a star), nor in a field (📄's comments).
+        const inControl = event.target instanceof Element && event.target.closest(CONTROLS);
+        if (inControl) return;
         const pos = { tanda: at.tanda, index: at.index };
         select({ kind: "track", at: pos });
         void usePlayerStore.getState().playFrom({ kind: "track", ...pos });

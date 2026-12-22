@@ -9,6 +9,8 @@ use super::menu::show_undo_redo;
 use super::milonga::milonga_changed;
 use super::*;
 use crate::library::history::Way;
+use crate::library::notes::Note;
+use std::collections::BTreeMap;
 
 /// The event telling the main window the library changed (it asks for the
 /// library again), with how many tracks the open milonga added to it.
@@ -193,4 +195,42 @@ fn show_history<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result<(), 
     let session = state.session()?;
     show_undo_redo(app, state.undo_labels(&session));
     Ok(())
+}
+
+/// Every track's comments and ratings, by path (the app's).
+#[tauri::command]
+pub async fn library_notes<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<BTreeMap<String, Note>, CommandError> {
+    blocking(app, |state| {
+        Ok(state.library_locked()?.notes().all().clone())
+    })
+    .await
+}
+
+/// Sets a track's comment (blank: none): a step of the library's undo.
+#[tauri::command]
+pub async fn library_set_comment<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    comment: Option<String>,
+) -> Result<(), CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        if state.set_comment(&path, comment)? {
+            show_history(&handle, state)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Sets a track's rating (none, or 1 to 5).
+#[tauri::command]
+pub async fn library_set_rating<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    rating: Option<u8>,
+) -> Result<(), CommandError> {
+    blocking(app, move |state| state.set_rating(&path, rating)).await
 }

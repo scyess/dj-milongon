@@ -11,6 +11,9 @@ import { SortMark } from "./SortMark";
 import { COLUMNS } from "./trackColumns";
 import "./columnHeader.css";
 
+/** Narrow columns' headers: an icon, not their name (which shows on hover). */
+const ICONS: Partial<Record<TrackColumn, string>> = { preview: "🎧", comments: "📄" };
+
 type Props = {
   /** Its id among the table's movable headers (dnd-kit's). */
   id: string;
@@ -62,10 +65,12 @@ export function TrackColumnHeader({ id, column, columns, set, title, sort }: Pro
       onKeyDown={onKeyDown}
       onClick={sort?.onSort}
     >
-      {column === "preview" ? (
+      {ICONS[column] ? (
         <>
-          {/* Not a 🎧 button: the arrows say the column moves. */}
-          <span aria-hidden="true">◅🎧▻</span>
+          {/* Not a button: the arrows say the column moves; its name on hover. */}
+          <span aria-hidden="true" title={label}>
+            ◅{ICONS[column]}▻
+          </span>
           <span className="visually-hidden">{label}</span>
         </>
       ) : (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { moveItem, moveOnto } from "./arrays";
-import { USUAL_COLUMNS } from "./trackColumns";
+import { DEFAULT_COLUMNS as USUAL_COLUMNS } from "./trackColumns";
 
 describe("moving an item onto another (a column's header, a tag)", () => {
   it("takes the place of the one it's dropped on", () => {

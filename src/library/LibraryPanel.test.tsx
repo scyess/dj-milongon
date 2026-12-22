@@ -204,7 +204,7 @@ describe("the border beside the library", () => {
   });
 
   it("lays out the library, its border and the milonga, or the strip and the milonga", () => {
-    expect(libraryColumns(380, false)).toBe("max(220px, min(380px, 45%)) 10px minmax(0, 1fr)");
-    expect(libraryColumns(380, true)).toBe("auto minmax(0, 1fr)");
+    expect(libraryColumns(380, false)).toBe("max(220px, min(380px, 70%)) 10px minmax(0, 1fr)");
+    expect(libraryColumns(380, true)).toBe("34px minmax(0, 1fr)");
   });
 });

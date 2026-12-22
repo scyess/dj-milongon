@@ -3,7 +3,7 @@
 //! thread a moment after each change, and as the app exits. That thread
 //! takes only the library's lock, to make the file's text.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -11,7 +11,34 @@ use std::time::{Duration, Instant};
 
 use super::Library;
 use super::file::{self, LibraryFileError};
+use super::notes::Notes;
 use crate::problems::ProblemLog;
+
+/// How the page and the problem log name one of its files.
+struct Words {
+    /// "the library's tracks".
+    what: &'static str,
+    /// "The library's tracks".
+    title: &'static str,
+    /// "them".
+    them: &'static str,
+    /// What's begun when a damaged file is set aside.
+    begun: &'static str,
+}
+
+const TRACKS: Words = Words {
+    what: "the library's tracks",
+    title: "The library's tracks",
+    them: "the library",
+    begun: "a new library begun",
+};
+
+const NOTES: Words = Words {
+    what: "the comments and ratings",
+    title: "The comments and ratings",
+    them: "them",
+    begun: "new ones begun",
+};
 
 /// How long after the last change the file is written.
 pub const QUIET: Duration = Duration::from_secs(2);
@@ -20,8 +47,17 @@ pub const MAX_WAIT: Duration = Duration::from_secs(20);
 /// How long `flush` waits for the writer.
 const WAIT: Duration = Duration::from_secs(5);
 
+/// Which file a change is for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Pending {
+    /// `library.json`: the tracks.
+    tracks: bool,
+    /// `notes.json`: the comments and ratings.
+    notes: bool,
+}
+
 enum Message {
-    Changed,
+    Changed(Pending),
     /// Writes a change still waiting, then answers.
     Flush(Sender<()>),
 }
@@ -34,6 +70,8 @@ struct Writer {
     /// its folder locked: a file that couldn't be read, or that another
     /// copy of the app uses, is never written over.
     path: Arc<OnceLock<PathBuf>>,
+    /// The notes' file (`notes.json` beside it), set as the library's is.
+    notes_path: Arc<OnceLock<PathBuf>>,
     log: ProblemLog,
 }
 
@@ -61,6 +99,7 @@ impl LibraryStore {
         let writer = Writer {
             library: Arc::new(Mutex::new(Library::default())),
             path: Arc::new(OnceLock::new()),
+            notes_path: Arc::new(OnceLock::new()),
             log: log.clone(),
         };
         // The thread gets no sender: once every store is gone, its channel
@@ -96,67 +135,106 @@ impl LibraryStore {
         if self.used.set(()).is_err() {
             return;
         }
-        let log = &self.writer.log;
-        let mut saving = true;
-        match file::lock(&path) {
+        let locked = match file::lock(&path) {
             Ok(lock) => {
                 let _ = self.lock.set(lock);
+                true
             }
             Err(err) => {
-                log.record("using the library's folder", &err);
+                self.writer.log.record("using the library's folder", &err);
                 self.tell(
                     "Another copy of the app is using the library, so changes to it aren't saved.",
                 );
-                saving = false;
+                false
             }
+        };
+        let tracks = self.adopt(&path, locked, &TRACKS, file::load, |library, read| {
+            *library = read;
+        });
+        if tracks == Some(true) {
+            let _ = self.writer.path.set(path.clone());
         }
-        match file::load(&path) {
+        // The comments and ratings beside it, kept as carefully, whatever
+        // happened to the library's file.
+        let notes = path.with_file_name("notes.json");
+        if let Some(true) = self.adopt(&notes, locked, &NOTES, Notes::load, |library, read| {
+            library.use_notes(read);
+        }) {
+            let _ = self.writer.notes_path.set(notes);
+        }
+    }
+
+    /// Reads one of its files (`load`), keeping what it holds (`keep`), as
+    /// carefully as the library's own: one damaged is set aside and begun
+    /// again; one partly read is copied aside, the rest kept; one from a
+    /// newer app, or unreadable now, is left alone and not saved. The
+    /// page is told of each (`words`), the problem log too. Whether it's
+    /// saved from now on (`None`: it couldn't be used at all), only if this
+    /// copy of the app holds the folder (`locked`). (In Java terms, one
+    /// generic method taking the file's strategy, `load` and `keep`.)
+    fn adopt<T>(
+        &self,
+        path: &Path,
+        locked: bool,
+        words: &Words,
+        load: impl FnOnce(&Path) -> Result<Option<(T, usize)>, LibraryFileError>,
+        keep: impl FnOnce(&mut Library, T),
+    ) -> Option<bool> {
+        let log = &self.writer.log;
+        let reading = format!("reading {}", words.what);
+        let mut saving = locked;
+        match load(path) {
             Ok(None) => {}
-            Ok(Some((library, unreadable))) => {
+            Ok(Some((read, unreadable))) => {
                 if unreadable > 0 {
                     log.record(
-                        "reading the library",
-                        format!("{unreadable} tracks couldn't be read and were left out"),
+                        &reading,
+                        format!("{unreadable} entries couldn't be read and were left out"),
                     );
-                    if let Err(err) = file::keep_copy(&path, "partly-read") {
-                        log.record("keeping a copy of the library's file", err);
-                        self.tell("Some of the library's tracks couldn't be read, so changes to it aren't saved.");
+                    if let Err(err) = file::keep_copy(path, "partly-read") {
+                        log.record(&format!("keeping a copy of {}", words.what), err);
+                        self.tell(&format!(
+                            "Some of {} couldn't be read, so changes to {} aren't saved.",
+                            words.what, words.them
+                        ));
                         saving = false;
                     }
                 }
-                match self.writer.library.lock() {
-                    Ok(mut kept) => *kept = library,
-                    Err(_) => return,
-                }
+                keep(&mut *self.lock()?, read);
             }
             Err(err @ (LibraryFileError::Damaged | LibraryFileError::TooLarge)) => {
-                log.record("reading the library", &err);
-                if !saving {
-                    return;
+                log.record(&reading, &err);
+                if !locked {
+                    return Some(false);
                 }
-                if let Err(err) = file::set_aside(&path, "unreadable") {
-                    log.record("setting the library's file aside", err);
-                    self.tell("The library's file couldn't be read, so changes to the library aren't saved.");
-                    return;
+                if let Err(err) = file::set_aside(path, "unreadable") {
+                    log.record(&format!("setting {} aside", words.what), err);
+                    self.tell(&format!(
+                        "{} couldn't be read, so changes to {} aren't saved.",
+                        words.title, words.them
+                    ));
+                    return Some(false);
                 }
-                self.tell("The library's file couldn't be read: it was kept aside, and a new library begun.");
+                self.tell(&format!(
+                    "{} couldn't be read: the file was kept aside, and {}.",
+                    words.title, words.begun
+                ));
             }
             Err(err @ LibraryFileError::Newer(_)) => {
-                log.record("reading the library", &err);
-                self.tell("The library was saved by a newer version of the app, so this one doesn't show it or save changes to it.");
-                return;
+                log.record(&reading, &err);
+                self.tell(&format!("{} were saved by a newer version of the app, so this one doesn't show or save them.", words.title));
+                return None;
             }
             Err(err @ LibraryFileError::Io(_)) => {
-                log.record("reading the library", &err);
+                log.record(&reading, &err);
                 self.tell(&format!(
-                    "The library's file couldn't be read ({err}), so changes to the library aren't saved until the app starts again."
+                    "{} couldn't be read ({err}), so changes to {} aren't saved until the app starts again.",
+                    words.title, words.them
                 ));
-                return;
+                return None;
             }
         }
-        if saving {
-            let _ = self.writer.path.set(path);
-        }
+        Some(saving)
     }
 
     /// Keeps the first thing the page should be told about the file.
@@ -176,7 +254,18 @@ impl LibraryStore {
 
     /// It changed: the file is written a moment later.
     pub fn changed(&self) {
-        let _ = self.sender.send(Message::Changed);
+        let _ = self.sender.send(Message::Changed(Pending {
+            tracks: true,
+            notes: false,
+        }));
+    }
+
+    /// Its comments or ratings changed: their file is written a moment later.
+    pub fn notes_changed(&self) {
+        let _ = self.sender.send(Message::Changed(Pending {
+            tracks: false,
+            notes: true,
+        }));
     }
 
     /// Writes a change still waiting, at once, and waits (briefly) until
@@ -201,16 +290,35 @@ impl LibraryStore {
 
 impl Writer {
     /// Writes the file: the text made under the lock, written after.
-    fn write(&self) {
-        let Some(path) = self.path.get() else {
+    fn write(&self, pending: Pending) {
+        if pending.tracks {
+            self.write_one(&self.path, "saving the library", file::to_text);
+        }
+        if pending.notes {
+            self.write_one(
+                &self.notes_path,
+                "saving the comments and ratings",
+                |library| library.notes().to_text(),
+            );
+        }
+    }
+
+    /// Writes one file, if it's known: its text made under the lock.
+    fn write_one(
+        &self,
+        path: &OnceLock<PathBuf>,
+        what: &str,
+        text: impl FnOnce(&Library) -> Result<String, LibraryFileError>,
+    ) {
+        let Some(path) = path.get() else {
             return;
         };
         let text = match self.library.lock() {
-            Ok(library) => file::to_text(&library),
+            Ok(library) => text(&library),
             Err(_) => return,
         };
         if let Err(err) = text.and_then(|text| file::write(path, &text).map_err(Into::into)) {
-            self.log.record("saving the library", err);
+            self.log.record(what, err);
         }
     }
 
@@ -221,21 +329,21 @@ impl Writer {
         quiet: Duration,
         max_wait: Duration,
     ) {
-        // Since when a change has been waiting.
-        let mut waiting: Option<Instant> = None;
+        // Since when a change has been waiting, and to which files.
+        let mut waiting: Option<(Instant, Pending)> = None;
         loop {
             let message = match waiting {
-                Some(since) => {
+                Some((since, pending)) => {
                     let left = max_wait.saturating_sub(since.elapsed());
                     match messages.recv_timeout(quiet.min(left)) {
                         Ok(message) => message,
                         Err(RecvTimeoutError::Timeout) => {
                             waiting = None;
-                            self.write();
+                            self.write(pending);
                             continue;
                         }
                         Err(RecvTimeoutError::Disconnected) => {
-                            self.write();
+                            self.write(pending);
                             return;
                         }
                     }
@@ -246,12 +354,15 @@ impl Writer {
                 },
             };
             match message {
-                Message::Changed => {
-                    waiting.get_or_insert_with(Instant::now);
+                Message::Changed(more) => {
+                    let (_, pending) =
+                        waiting.get_or_insert_with(|| (Instant::now(), Pending::default()));
+                    pending.tracks |= more.tracks;
+                    pending.notes |= more.notes;
                 }
                 Message::Flush(done) => {
-                    if waiting.take().is_some() {
-                        self.write();
+                    if let Some((_, pending)) = waiting.take() {
+                        self.write(pending);
                     }
                     let _ = done.send(());
                 }
@@ -327,6 +438,85 @@ mod tests {
     }
 
     #[test]
+    fn comments_and_ratings_are_saved_in_their_own_file_and_read_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let store = store(&dir);
+        store.use_file(path.clone());
+        store.lock().unwrap().set_rating("/m/a.mp3", Some(5));
+        store.notes_changed();
+        store.flush();
+        // Only the notes changed: only their file written.
+        assert!(dir.path().join("notes.json").exists());
+        assert!(!path.exists());
+        drop(store);
+
+        let next = self::store(&dir);
+        next.use_file(path);
+        let rating = next
+            .lock()
+            .unwrap()
+            .notes()
+            .get("/m/a.mp3")
+            .and_then(|n| n.rating);
+        assert_eq!(rating, Some(5));
+
+        // A damaged notes file: set aside, new ones begun, the page told.
+        drop(next);
+        std::fs::write(dir.path().join("notes.json"), "{ not json").unwrap();
+        let again = self::store(&dir);
+        again.use_file(dir.path().join("library.json"));
+        assert!(again.lock().unwrap().notes().all().is_empty());
+        assert!(
+            names(&dir)
+                .iter()
+                .any(|n| n.starts_with("notes-unreadable-"))
+        );
+        assert!(again.problem().unwrap().contains("comments and ratings"));
+    }
+
+    #[test]
+    fn the_comments_are_read_even_when_the_librarys_file_cant_be_and_a_newer_one_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        // The library's from a newer app: left alone; the comments still read.
+        std::fs::write(&path, r#"{"version":99}"#).unwrap();
+        std::fs::write(
+            dir.path().join("notes.json"),
+            r#"{"version":1,"notes":{"/m/a.mp3":{"rating":3}}}"#,
+        )
+        .unwrap();
+        let store = store(&dir);
+        store.use_file(path.clone());
+        let rating = store
+            .lock()
+            .unwrap()
+            .notes()
+            .get("/m/a.mp3")
+            .and_then(|n| n.rating);
+        assert_eq!(rating, Some(3));
+        // And saved: their own file is fine, and the folder this copy's.
+        store.lock().unwrap().set_rating("/m/a.mp3", Some(4));
+        store.notes_changed();
+        store.flush();
+        let notes = std::fs::read_to_string(dir.path().join("notes.json")).unwrap();
+        assert!(notes.contains(r#""rating":4"#), "{notes}");
+        drop(store);
+
+        // The comments' file from a newer app: left alone, never saved over.
+        std::fs::write(dir.path().join("notes.json"), r#"{"version":9}"#).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let next = self::store(&dir);
+        next.use_file(path);
+        next.lock().unwrap().set_rating("/m/b.mp3", Some(1));
+        next.notes_changed();
+        next.flush();
+        let text = std::fs::read_to_string(dir.path().join("notes.json")).unwrap();
+        assert_eq!(text, r#"{"version":9}"#);
+        assert!(next.problem().unwrap().contains("newer version"));
+    }
+
+    #[test]
     fn changes_are_written_after_a_quiet_moment_or_at_most_a_while() {
         for (quiet, max_wait) in [(10, 5000), (5000, 10)] {
             let dir = tempfile::tempdir().unwrap();
@@ -379,7 +569,7 @@ mod tests {
             1
         );
         assert!(store.problem().unwrap().contains("kept aside"));
-        assert!(log(&dir, &store).contains("reading the library: damaged"));
+        assert!(log(&dir, &store).contains("reading the library's tracks: damaged"));
         // A new one, saved.
         add(&store, "/m/a.mp3");
         store.flush();
@@ -418,7 +608,7 @@ mod tests {
             std::fs::read_to_string(dir.path().join(copy)).unwrap(),
             text
         );
-        assert!(log(&dir, &store).contains("1 tracks couldn't be read"));
+        assert!(log(&dir, &store).contains("1 entries couldn't be read"));
         assert_eq!(
             store.problem(),
             None,

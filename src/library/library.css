@@ -26,28 +26,10 @@
   color: var(--muted);
 }
 
-.library-fold {
-  padding: 0 8px;
-  font-size: 15px;
-  line-height: 20px;
-}
-
-/* Folded away: a strip with the button that opens it again. */
-.library-panel.collapsed {
-  padding: 8px 4px;
-  align-items: center;
-}
-
 /* The border with the milonga (shared/panelDivider.css), on the pane's
    colour. */
 .library-divider {
   background: var(--pane-bg);
-}
-
-.library-open {
-  writing-mode: vertical-rl;
-  padding: 8px 2px;
-  white-space: nowrap;
 }
 
 .library-tab-title {
@@ -248,65 +230,12 @@
 }
 
 .filter-popup {
-  position: absolute;
-  top: calc(100% + 2px);
   left: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   width: min(260px, calc(100% - 4px));
-  max-height: 340px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--pane-bg);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
 }
 
 .filter-search {
   width: 100%;
-}
-
-.filter-choices {
-  flex: 1;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  list-style: none;
-}
-
-.filter-choices label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
-}
-
-.filter-value {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.filter-count,
-.filter-none,
-.filter-more {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.filter-none,
-.filter-more {
-  margin: 0;
-  font-size: 12px;
-}
-
-.filter-clear {
-  align-self: flex-start;
 }
 
 /* --- 🎧, and dragging tracks into the milonga --- */
@@ -363,15 +292,4 @@ body.dragging-tracks * {
 .library-tracks th.dragging-item {
   z-index: 2;
   opacity: 0.8;
-}
-
-/* "Columns ▾": its list opens under it, at its right. */
-.column-picker {
-  position: relative;
-}
-
-.column-picker .column-popup {
-  left: auto;
-  right: 0;
-  width: 200px;
 }

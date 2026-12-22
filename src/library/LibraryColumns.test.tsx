@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Preferences } from "../ipc/bindings/Preferences";
@@ -10,7 +10,8 @@ import {
 import { libraryHandlers, makeLibraryTrack } from "../test/library";
 import { createFakeDrop, fakeBackend } from "../test/milonga";
 import { settingsHandlers } from "../test/settings";
-import { hideColumn, showColumn } from "./columns";
+import { hideColumn, showColumn } from "../shared/trackColumns";
+import { initialNotesState, useNotesStore } from "../notes/notesStore";
 import { forgetFocusTold } from "./focus";
 import { LibraryPanel } from "./LibraryPanel";
 import { initialLibraryState, useLibraryStore } from "./libraryStore";
@@ -54,6 +55,7 @@ describe("the library's own columns", () => {
   beforeEach(() => {
     useLibraryStore.setState(initialLibraryState);
     usePreferencesStore.setState(initialPreferencesState);
+    useNotesStore.setState(initialNotesState);
     forgetFocusTold();
   });
 
@@ -186,6 +188,40 @@ describe("the library's own columns", () => {
     expect(titles()).toEqual(["Nada", "Bahía Blanca", "Paciencia"]);
     await act(() => usePreferencesStore.getState().load());
     expect(titles()).toEqual(["Paciencia", "Nada", "Bahía Blanca"]);
+  });
+
+  it("shows the newer columns when asked: album, bit rate, file, and sorts by rating", async () => {
+    const user = userEvent.setup();
+    const calls = await setup({
+      libraryColumns: ["title", "album", "bitRate", "path", "rating", "comments"],
+    });
+    expect(headers()).toEqual(["Title", "Album", "Bit rate", "File", "Rating", "◅📄▻Comments"]);
+    // A narrow header: an icon, its name on hover (and for screen readers).
+    const comments = within(grid()).getByRole("columnheader", { name: /^Comments/ });
+    expect(within(comments).getByText("◅📄▻")).toHaveAttribute("title", "Comments");
+    const row = within(grid()).getByText("Nada").closest("tr")!;
+    expect(row).toHaveTextContent("Ausencia");
+    expect(row).toHaveTextContent("320");
+    expect(within(row).getByText("/music/Nada.mp3")).toHaveAttribute("title", "/music/Nada.mp3");
+    // Comments don't sort.
+    expect(within(grid()).getByRole("columnheader", { name: /^Comments/ })).toHaveAttribute(
+      "title",
+      "Drag to move this column",
+    );
+    // By rating: the stars set it, and the list follows.
+    await user.click(within(grid()).getByRole("columnheader", { name: /^Rating/ }));
+    const stars = (title: string, n: number) =>
+      within(within(grid()).getByText(title).closest("tr")!).getByRole("button", {
+        name: `${n} stars`,
+      });
+    await user.click(stars("Paciencia", 2));
+    await user.click(stars("Bahía Blanca", 5));
+    // Not under the pointer: the rows stay put while it's in the list…
+    expect(titles()).toEqual(["Nada", "Bahía Blanca", "Paciencia"]);
+    // …and take their new places once it leaves.
+    fireEvent.pointerLeave(grid().parentElement!);
+    await waitFor(() => expect(titles()).toEqual(["Paciencia", "Bahía Blanca", "Nada"]));
+    expect(calls.filter((c) => c.cmd === "library_set_rating")).toHaveLength(2);
   });
 
   it("works out where a column shown or hidden goes", () => {

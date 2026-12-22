@@ -165,7 +165,7 @@ describe("the side panel's tabs", () => {
     expect(border).toHaveAttribute("aria-valuenow", "420");
   });
 
-  it("puts the columns back in their usual order with the button above the tandas", async () => {
+  it("puts the columns back in their usual order from the Columns list above the tandas", async () => {
     usePreferencesStore.setState((s) => ({
       preferences: {
         ...s.preferences,
@@ -181,11 +181,72 @@ describe("the side panel's tabs", () => {
     // The cells follow the headers: 🎧, then the time, then the title.
     expect(cells()[1].querySelector("button")).toHaveAccessibleName(/Preview/);
     expect(cells()[3]).toHaveTextContent("Recuerdo");
+    // In the tandas' "Columns ▾", above them (not in the side panel).
+    expect(panel().queryByRole("button", { name: "Columns ▾" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Columns ▾" }));
     await user.click(screen.getByRole("button", { name: "Reset columns" }));
     expect(cells()[1]).toHaveTextContent("Recuerdo");
-    // Not in the side panel: it's the tandas'.
-    expect(panel().queryByRole("button", { name: "Reset columns" })).toBeNull();
     expect(screen.getByRole("button", { name: "Reset columns" })).toBeDisabled();
+  });
+
+  it("shows the newer columns in every tanda only once asked", async () => {
+    const user = await setup();
+    const calls = fakeBackend({ milonga_view: () => milonga(), ...settingsHandlers() });
+    const headers = () =>
+      within(screen.getByRole("table", { name: "Tanda 1 tracks" }))
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent);
+    expect(headers()).not.toContain("Album");
+    await user.click(screen.getByRole("button", { name: "Columns ▾" }));
+    await user.click(screen.getByRole("checkbox", { name: "Album" }));
+    // After the singer, where the usual order has it.
+    expect(headers().slice(0, 5)).toEqual(["#", "Title", "Orchestra", "Singer", "Album"]);
+    const saved = calls.filter((c) => c.cmd === "preferences_set");
+    expect(
+      (saved[saved.length - 1].args.preferences as { trackColumns: string[] }).trackColumns,
+    ).toContain("album");
+    expect(
+      within(screen.getByRole("table", { name: "Tanda 1 tracks" })).getAllByText("Ausencia").length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("folds away with » to a strip, and opens again from it, the keyboard following", async () => {
+    const user = await setup();
+    const calls = fakeBackend({ milonga_view: () => milonga(), ...settingsHandlers() });
+    await user.click(screen.getByRole("button", { name: "Hide the details" }));
+    expect(screen.queryByRole("tablist", { name: "Sections" })).not.toBeInTheDocument();
+    const open = screen.getByRole("button", { name: "Show the details" });
+    expect(open).toHaveFocus();
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    const saved = calls.filter((c) => c.cmd === "preferences_set");
+    expect(saved[saved.length - 1].args.preferences).toMatchObject({ sidePanelCollapsed: true });
+    await user.click(open);
+    expect(screen.getByRole("tablist", { name: "Sections" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hide the details" })).toHaveFocus();
+  });
+
+  it("never plays a track from a double-click in its comments' box", async () => {
+    usePreferencesStore.setState((s) => ({
+      preferences: { ...s.preferences, trackColumns: ["title", "comments"] },
+    }));
+    const user = await setup();
+    const calls = fakeBackend({
+      milonga_view: () => milonga(),
+      ...settingsHandlers(),
+      library_notes: () => ({}),
+      library_set_comment: () => null,
+    });
+    const table = within(screen.getByRole("table", { name: "Tanda 1 tracks" }));
+    await user.click(table.getByRole("button", { name: "Add comments on Recuerdo" }));
+    const box = table.getByRole("textbox", { name: "Comments on Recuerdo" });
+    await user.type(box, "Great intro");
+    await user.dblClick(box);
+    expect(calls.some((c) => c.cmd === "playback_play_from")).toBe(false);
+    // Nor selects its row.
+    expect(screen.getByText("Recuerdo", { selector: ".title-text" }).closest("tr")).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
   });
 
   it("goes back to the milonga's tab alone when nothing is selected", async () => {

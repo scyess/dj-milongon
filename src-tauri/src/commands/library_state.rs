@@ -189,14 +189,53 @@ impl AppState {
         let in_milonga: HashSet<&str> = session.milonga().paths().collect();
         let done = library.step(way, |path| in_milonga.contains(path));
         drop(library);
-        if done.is_some() {
-            self.library().changed();
+        // The file the step changed is saved: the tracks', or the comments'.
+        match &done {
+            Some(done) if done.notes => self.library().notes_changed(),
+            Some(_) => self.library().changed(),
+            None => {}
         }
         Ok(LibraryUndone {
             action: done.as_ref().map(|done| done.action.to_owned()),
             kept: done.map_or(0, |done| count(done.kept)),
             milonga_changed,
         })
+    }
+
+    /// The DJ's comment on the file at `path` (blank: none): a step of the
+    /// library's own undo. Whether it changed.
+    pub(super) fn set_comment(
+        &self,
+        path: &str,
+        comment: Option<String>,
+    ) -> Result<bool, CommandError> {
+        let changed = self.library_locked()?.set_comment(path, comment);
+        if changed {
+            self.library().notes_changed();
+        }
+        Ok(changed)
+    }
+
+    /// The DJ's rating of the file at `path` (none, or 1 to 5): not undone.
+    pub(super) fn set_rating(&self, path: &str, rating: Option<u8>) -> Result<(), CommandError> {
+        self.library_locked()?.set_rating(path, rating);
+        self.library().notes_changed();
+        Ok(())
+    }
+
+    /// Files found moved by "Repair" (`moves`: from, to): their comments
+    /// and ratings follow to the new paths, kept at the old ones too.
+    pub(super) fn notes_follow(&self, moves: &[(String, String)]) -> Result<(), CommandError> {
+        let mut library = self.library_locked()?;
+        let mut copied = false;
+        for (from, to) in moves {
+            copied |= library.copy_notes(from, to);
+        }
+        drop(library);
+        if copied {
+            self.library().notes_changed();
+        }
+        Ok(())
     }
 
     /// The keyboard went into the library (or out of it): Edit → Undo and
@@ -429,6 +468,55 @@ mod tests {
         assert!(!undone.milonga_changed);
         assert_eq!(other.milonga().paths().count(), 1, "its drop stays");
         assert_eq!(in_library(&state), [a], "the library's own change undone");
+    }
+
+    #[test]
+    fn comments_are_undone_with_the_library_ratings_kept_and_both_follow_a_moved_file() {
+        let state = AppState::for_tests();
+        let mut session = milonga(&[]);
+        assert!(
+            state
+                .set_comment("/old/a.mp3", Some("Great intro".into()))
+                .unwrap()
+        );
+        assert!(
+            !state
+                .set_comment("/old/a.mp3", Some("Great intro".into()))
+                .unwrap()
+        );
+        state.set_rating("/old/a.mp3", Some(4)).unwrap();
+        assert!(state.set_library_focused(true, 1));
+        assert_eq!(state.undo_labels(&session).0, Some("Edit Comment"));
+        state
+            .notes_follow(&[("/old/a.mp3".into(), "/new/a.mp3".into())])
+            .unwrap();
+        let note = |path: &str| state.library_locked().unwrap().notes().get(path).cloned();
+        assert_eq!(note("/new/a.mp3"), note("/old/a.mp3"));
+
+        let undone = state.library_step(&mut session, Way::Undo).unwrap();
+        assert_eq!(undone.action.as_deref(), Some("Edit Comment"));
+        let old = note("/old/a.mp3").unwrap();
+        assert_eq!((old.comment, old.rating), (None, Some(4)));
+    }
+
+    #[test]
+    fn a_comments_undo_and_redo_are_saved_to_the_comments_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests();
+        state.library().use_file(dir.path().join("library.json"));
+        let mut session = milonga(&[]);
+        let notes = || std::fs::read_to_string(dir.path().join("notes.json")).unwrap_or_default();
+        state
+            .set_comment("/a.mp3", Some("Great intro".into()))
+            .unwrap();
+        state.library().flush();
+        assert!(notes().contains("Great intro"));
+        state.library_step(&mut session, Way::Undo).unwrap();
+        state.library().flush();
+        assert!(!notes().contains("Great intro"), "undone, on disk too");
+        state.library_step(&mut session, Way::Redo).unwrap();
+        state.library().flush();
+        assert!(notes().contains("Great intro"), "redone, on disk too");
     }
 
     #[test]

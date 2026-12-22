@@ -192,6 +192,13 @@ fn missing_files_are_found_in_a_chosen_folder() {
     let main = app.main();
     let track = app.track("tagged.mp3");
     drop_tracks(&main, &[&track]);
+    // Rated where it was: the rating follows it.
+    invoke(
+        &main,
+        "library_set_rating",
+        json!({ "path": track, "rating": 5 }),
+    )
+    .unwrap();
     let path = app.dir.path().join("Saturday.milonga");
     invoke(&main, "milonga_save", json!({ "path": path })).unwrap();
     // The file moves (another computer, a drive renamed) and the milonga is opened again.
@@ -223,6 +230,11 @@ fn missing_files_are_found_in_a_chosen_folder() {
         "its tags read from the file found"
     );
     assert_eq!(repaired["view"]["dirty"], true);
+    // Its rating copied to where it was found, kept where it was.
+    let notes = invoke(&main, "library_notes", json!({})).unwrap();
+    let moved = folder.join("tagged.mp3").to_string_lossy().into_owned();
+    assert_eq!(notes[moved.as_str()]["rating"], 5);
+    assert_eq!(notes[track.to_string_lossy().as_ref()]["rating"], 5);
     // The folder is offered next time.
     assert_eq!(
         invoke(&main, "repair_folder", json!({})).unwrap(),
@@ -418,6 +430,39 @@ fn tracks_are_added_to_the_library_removed_from_it_and_with_the_milonga_put_back
         milonga["tandas"][0]["tracks"][0]["track"]["path"],
         json!(one)
     );
+}
+
+#[test]
+fn comments_and_ratings_are_kept_by_the_app_a_comment_undone_with_the_library() {
+    let app = TestApp::start();
+    let main = app.main();
+    let path = "/Music/Pugliese/Recuerdo.flac";
+    invoke(
+        &main,
+        "library_set_comment",
+        json!({ "path": path, "comment": "Great intro" }),
+    )
+    .unwrap();
+    invoke(
+        &main,
+        "library_set_rating",
+        json!({ "path": path, "rating": 4 }),
+    )
+    .unwrap();
+    let notes = invoke(&main, "library_notes", json!({})).unwrap();
+    assert_eq!(
+        notes,
+        json!({ path: { "comment": "Great intro", "rating": 4 } })
+    );
+
+    invoke(&main, "library_focus", json!({ "focused": true, "seq": 1 })).unwrap();
+    let undone = invoke(&main, "library_undo", json!({})).unwrap();
+    assert_eq!(undone["action"], "Edit Comment");
+    let notes = invoke(&main, "library_notes", json!({})).unwrap();
+    assert_eq!(notes, json!({ path: { "rating": 4 } }));
+    // Written a moment later: now, for the test.
+    app.state().library().flush();
+    assert!(app.dir.path().join("data/notes.json").exists());
 }
 
 #[test]

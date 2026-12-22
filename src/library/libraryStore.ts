@@ -7,6 +7,7 @@ import type { ClickMode } from "../shared/clickMode";
 import { message } from "../shared/message";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { applyFilter, filtering, NO_FILTER, type LibraryFilter } from "./filter";
+import { useNotesStore } from "../notes/notesStore";
 import { sameSort } from "../shared/sort";
 import { sortTracks, type LibrarySort } from "./sort";
 
@@ -77,6 +78,10 @@ export type LibraryState = {
   problem: string | null;
   /** "Added 14 tracks to the library.", for a few seconds. */
   notice: string | null;
+  /** A rating changed while sorted by rating: re-sorted by `resortNow`. */
+  resortWaiting: boolean;
+  /** Shows the list in the sort's order now, if a rating's change waits (the pointer left it). */
+  resortNow: () => void;
   /** Changes some of the filter; the selection keeps only tracks still shown. */
   setFilter: (change: Partial<LibraryFilter>) => void;
   clearFilter: () => void;
@@ -110,6 +115,7 @@ export type LibraryState = {
 
 export const initialLibraryState = {
   tracks: null,
+  resortWaiting: false,
   filter: NO_FILTER,
   visible: [],
   error: null,
@@ -134,13 +140,23 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
 
   const order = () => get().visible.map((track) => track.path);
 
-  /** `tracks` sorted as the DJ chose: kept until they or the sort change (20,000 take a moment). */
-  let sorted: { tracks: LibraryTrack[]; sort: LibrarySort | null; result: LibraryTrack[] } | null =
-    null;
+  /**
+   * `tracks` sorted as the DJ chose: kept until they, the sort, or (sorted
+   * by rating) the ratings change (20,000 take a moment).
+   */
+  let sorted: {
+    tracks: LibraryTrack[];
+    sort: LibrarySort | null;
+    /** The ratings' count, sorted by rating (a comment's change doesn't re-sort). */
+    ratings: number | null;
+    result: LibraryTrack[];
+  } | null = null;
   const sortedNow = (tracks: LibraryTrack[]) => {
     const sort = usePreferencesStore.getState().preferences.librarySort ?? null;
-    if (sorted?.tracks !== tracks || !sameSort(sorted.sort, sort)) {
-      sorted = { tracks, sort, result: sortTracks(tracks, sort) };
+    const notes = useNotesStore.getState();
+    const ratings = sort?.by === "rating" ? notes.ratings : null;
+    if (sorted?.tracks !== tracks || !sameSort(sorted.sort, sort) || sorted.ratings !== ratings) {
+      sorted = { tracks, sort, ratings, result: sortTracks(tracks, sort, notes.notes) };
     }
     return sorted.result;
   };
@@ -186,7 +202,8 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     const result = await run();
     if (!result.action) return;
     notify(describeStep(done, result));
-    await get().load();
+    // A comment's edit undone or redone: the comments as they are now.
+    await Promise.all([get().load(), useNotesStore.getState().load()]);
     if (result.milongaChanged) milongaChanged();
   };
 
@@ -212,6 +229,11 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     changed: async (added) => {
       if (added > 0) notify(describeAdded(added));
       await get().load();
+    },
+
+    resortNow: () => {
+      if (!get().resortWaiting) return;
+      set({ resortWaiting: false, ...show(get().tracks ?? [], get().filter) });
     },
 
     setFilter: (change) => set(show(get().tracks ?? [], { ...get().filter, ...change })),
@@ -299,4 +321,13 @@ usePreferencesStore.subscribe((now, before) => {
   if (sameSort(sort, before.preferences.librarySort ?? null)) return;
   const { tracks, filter, setFilter } = useLibraryStore.getState();
   if (tracks !== null) setFilter(filter);
+});
+
+// Sorted by rating, and a rating changed: shown in the new order once the
+// pointer leaves the list (or the keyboard does), not under it (the next
+// click would rate whichever track moved there).
+useNotesStore.subscribe((now, before) => {
+  if (now.ratings === before.ratings) return;
+  if (usePreferencesStore.getState().preferences.librarySort?.by !== "rating") return;
+  useLibraryStore.setState({ resortWaiting: true });
 });

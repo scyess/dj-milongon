@@ -28,6 +28,7 @@ use lofty::mpeg::MpegFile;
 use lofty::ogg::VorbisFile;
 use lofty::ogg::tag::VorbisComments;
 use lofty::probe::Probe;
+use lofty::properties::FileProperties;
 use lofty::tag::{ItemKey, Tag, TagType};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -240,6 +241,7 @@ pub fn read_track(path: &Path, mapping: &TagMapping) -> Track {
             year: None,
             genre: None,
             duration_ms: None,
+            bitrate_kbps: None,
             tag_error: Some(err.to_string()),
             sources: TagSources::default(),
         },
@@ -271,7 +273,31 @@ enum NativeTag {
 struct FileTags {
     generic: Option<Tag>,
     native: NativeTag,
+    /// How long, and the audio's bit rate (kbps, 0 if unknown).
+    sound: Sound,
+}
+
+/// A file's length and bit rate, from its format's properties.
+#[derive(Clone, Copy)]
+struct Sound {
     duration: Duration,
+    kbps: u32,
+}
+
+/// A file's length and bit rate, from its format's properties (lofty
+/// turns each format's into its `FileProperties`, the audio's own rate:
+/// WAV's without its tags and cover art).
+fn sound(properties: impl Into<FileProperties>) -> Sound {
+    let properties = properties.into();
+    Sound {
+        duration: properties.duration(),
+        // The audio's own rate; else (an Ogg file whose header leaves it
+        // out) the whole file's.
+        kbps: (properties.audio_bitrate())
+            .filter(|kbps| *kbps > 0)
+            .or(properties.overall_bitrate())
+            .unwrap_or(0),
+    }
 }
 
 impl FileTags {
@@ -287,15 +313,15 @@ impl FileTags {
         let tags = match file_type {
             FileType::Mpeg => {
                 let file = MpegFile::read_from(&mut reader, options)?;
-                Self::from_id3v2(file.id3v2(), file.properties().duration())
+                Self::from_id3v2(file.id3v2(), sound(*file.properties()))
             }
             FileType::Aac => {
                 let file = AacFile::read_from(&mut reader, options)?;
-                Self::from_id3v2(file.id3v2(), file.properties().duration())
+                Self::from_id3v2(file.id3v2(), sound(*file.properties()))
             }
             FileType::Wav => {
                 let file = WavFile::read_from(&mut reader, options)?;
-                let mut tags = Self::from_id3v2(file.id3v2(), file.properties().duration());
+                let mut tags = Self::from_id3v2(file.id3v2(), sound(*file.properties()));
                 // WAV files often carry only a RIFF INFO list, which has no custom fields.
                 if tags.generic.is_none() {
                     tags.generic = file.riff_info().cloned().map(Tag::from);
@@ -304,15 +330,15 @@ impl FileTags {
             }
             FileType::Flac => {
                 let file = FlacFile::read_from(&mut reader, options)?;
-                let duration = file.properties().duration();
+                let sound = sound(*file.properties());
                 match file.vorbis_comments() {
-                    Some(vc) => Self::from_vorbis(vc, duration),
-                    None => Self::from_id3v2(file.id3v2(), duration),
+                    Some(vc) => Self::from_vorbis(vc, sound),
+                    None => Self::from_id3v2(file.id3v2(), sound),
                 }
             }
             FileType::Vorbis => {
                 let file = VorbisFile::read_from(&mut reader, options)?;
-                Self::from_vorbis(file.vorbis_comments(), file.properties().duration())
+                Self::from_vorbis(file.vorbis_comments(), sound(*file.properties()))
             }
             FileType::Mp4 => {
                 let file = Mp4File::read_from(&mut reader, options)?;
@@ -320,7 +346,7 @@ impl FileTags {
                 Self {
                     generic: ilst.clone().map(Tag::from),
                     native: ilst.map_or(NativeTag::None, NativeTag::Mp4),
-                    duration: file.properties().duration(),
+                    sound: sound(file.properties().clone()),
                 }
             }
             other => return Err(TagError::UnsupportedFormat(other)),
@@ -328,22 +354,22 @@ impl FileTags {
         Ok(tags)
     }
 
-    fn from_id3v2(tag: Option<&Id3v2Tag>, duration: Duration) -> Self {
+    fn from_id3v2(tag: Option<&Id3v2Tag>, sound: Sound) -> Self {
         // `Option<&T>::cloned()` turns a borrowed tag into an owned copy, like
         // a defensive copy in Java, so FileTags doesn't borrow from the file.
         let tag = tag.cloned();
         Self {
             generic: tag.clone().map(Tag::from),
             native: tag.map_or(NativeTag::None, NativeTag::Id3v2),
-            duration,
+            sound,
         }
     }
 
-    fn from_vorbis(vc: &VorbisComments, duration: Duration) -> Self {
+    fn from_vorbis(vc: &VorbisComments, sound: Sound) -> Self {
         Self {
             generic: Some(Tag::from(vc.clone())),
             native: NativeTag::Vorbis(vc.clone()),
-            duration,
+            sound,
         }
     }
 
@@ -390,7 +416,7 @@ impl FileTags {
     }
 
     fn to_track(&self, path: &Path, mapping: &TagMapping) -> Track {
-        let millis = self.duration.as_millis();
+        let millis = self.sound.duration.as_millis();
         // Each field's value, and the tag it came from, apart (`unzip`).
         let (title, title_source) = self.first(&mapping.title).unzip();
         let (orchestra, orchestra_source) = self.first(&mapping.orchestra).unzip();
@@ -407,6 +433,7 @@ impl FileTags {
             year: year.as_deref().and_then(parse_year),
             genre,
             duration_ms: (millis > 0).then(|| u32::try_from(millis).ok()).flatten(),
+            bitrate_kbps: (self.sound.kbps > 0).then_some(self.sound.kbps),
             tag_error: None,
             sources: TagSources {
                 title: title_source,
@@ -611,6 +638,10 @@ mod tests {
             let ms = track.duration_ms.unwrap_or(0);
             // Raw AAC has no length in the file: it's estimated from the bitrate.
             assert!((900..=1300).contains(&ms), "{name}: duration {ms}ms");
+            // Every format says its bit rate (the fixtures are small: a few
+            // to a few hundred kbps, never 0 or absurd).
+            let kbps = track.bitrate_kbps.unwrap_or(0);
+            assert!((1..=5000).contains(&kbps), "{name}: {kbps} kbps");
         }
     }
 

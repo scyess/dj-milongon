@@ -266,6 +266,7 @@ mod tests {
                 side_panel_width: 420,
                 library_width: 500,
                 library_collapsed: true,
+                side_panel_collapsed: true,
                 library_columns: vec![TrackColumn::Title, TrackColumn::Year],
                 library_column_widths: std::collections::BTreeMap::from([(TrackColumn::Year, 60)]),
                 library_sort: Some(LibrarySort {

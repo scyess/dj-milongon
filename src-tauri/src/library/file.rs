@@ -24,8 +24,9 @@ use crate::tracks::tags::TagMapping;
 use crate::tracks::write::{replace_file, sync_folder};
 
 /// The file format's version: a change bumps it, and older files are
-/// converted when read.
-pub const VERSION: u32 = 1;
+/// converted when read. 2: tracks have their bit rate (version 1's are
+/// read again for it: their stamps are dropped).
+pub const VERSION: u32 = 2;
 /// Larger isn't a library (20,000 tracks take about 10 MB).
 pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -86,11 +87,17 @@ pub fn from_text(text: &str) -> Result<(Library, usize), LibraryFileError> {
         .and_then(|raw| serde_json::from_str(raw.get()).ok())
         .unwrap_or_default();
     let total = read.tracks.len();
-    let entries: Vec<Entry> = read
+    let mut entries: Vec<Entry> = read
         .tracks
         .into_iter()
         .filter_map(|raw| serde_json::from_str(raw.get()).ok())
         .collect();
+    if read.version < 2 {
+        // Read before tracks had their bit rate: read again at the next look.
+        for entry in &mut entries {
+            entry.stamp = None;
+        }
+    }
     if total > 0 && entries.is_empty() {
         return Err(LibraryFileError::Damaged);
     }
@@ -98,25 +105,34 @@ pub fn from_text(text: &str) -> Result<(Library, usize), LibraryFileError> {
     Ok((Library::new(entries, mapping), unreadable))
 }
 
-/// The library at `path` (`None` if there's no file yet), and how many of
-/// its tracks couldn't be read.
-pub fn load(path: &Path) -> Result<Option<(Library, usize)>, LibraryFileError> {
+/// The text of the file at `path` (`None` if there's no file yet), if it
+/// isn't larger than `max` bytes.
+pub fn read_text(path: &Path, max: u64) -> Result<Option<String>, LibraryFileError> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err.into()),
     };
     let mut text = String::new();
-    file.take(MAX_FILE_BYTES + 1)
+    file.take(max + 1)
         .read_to_string(&mut text)
         .map_err(|err| match err.kind() {
             io::ErrorKind::InvalidData => LibraryFileError::Damaged,
             _ => LibraryFileError::Io(err),
         })?;
-    if text.len() as u64 > MAX_FILE_BYTES {
+    if text.len() as u64 > max {
         return Err(LibraryFileError::TooLarge);
     }
-    from_text(&text).map(Some)
+    Ok(Some(text))
+}
+
+/// The library at `path` (`None` if there's no file yet), and how many of
+/// its tracks couldn't be read.
+pub fn load(path: &Path) -> Result<Option<(Library, usize)>, LibraryFileError> {
+    match read_text(path, MAX_FILE_BYTES)? {
+        Some(text) => from_text(&text).map(Some),
+        None => Ok(None),
+    }
 }
 
 /// Writes `text` to `path` whole or not at all, as a milonga is saved: to a
@@ -147,8 +163,8 @@ pub fn write(path: &Path, text: &str) -> io::Result<()> {
     }
 }
 
-/// Beside `path`: `library-<what>-<seconds since 1970>.json`, a name no
-/// file has yet.
+/// Beside `path`: `<its name>-<what>-<seconds since 1970>.json`
+/// (`library-unreadable-…`), a name no file has yet.
 fn aside(path: &Path, what: &str) -> PathBuf {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -159,7 +175,8 @@ fn aside(path: &Path, what: &str) -> PathBuf {
         } else {
             format!("-{n}")
         };
-        path.with_file_name(format!("library-{what}-{seconds}{suffix}.json"))
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        path.with_file_name(format!("{stem}-{what}-{seconds}{suffix}.json"))
     };
     let mut n = 0;
     while named(n).exists() {
@@ -251,7 +268,7 @@ mod tests {
         // Whether a file is missing isn't kept: it's looked at at each start.
         assert!(!entries[1].missing);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with(r#"{"version":1,"tagMapping":"#), "{text}");
+        assert!(text.starts_with(r#"{"version":2,"tagMapping":"#), "{text}");
     }
 
     /// A library file as version 1 writes it, every field set: it must
@@ -292,6 +309,7 @@ mod tests {
                 year: Some(1944),
                 genre: Some("Tango".into()),
                 duration_ms: Some(181_000),
+                bitrate_kbps: None,
                 tag_error: Some("odd tags".into()),
                 sources: TagSources {
                     title: Some(TagField::Title),
@@ -303,13 +321,9 @@ mod tests {
                 },
             }
         );
-        assert_eq!(
-            entry.stamp,
-            Some(Stamp {
-                modified_ms: 1_700_000_000_000,
-                size: 4_000_000
-            })
-        );
+        // Read again at the next look, for its bit rate (version 2's).
+        assert_eq!(entry.stamp, None);
+        assert_eq!(entry.track.bitrate_kbps, None);
     }
 
     #[test]
@@ -386,8 +400,8 @@ mod tests {
         let err = from_text(r#"{"version":1,"tracks":["/secret/path.mp3""#).unwrap_err();
         assert_eq!(err.to_string(), "damaged");
         assert!(matches!(
-            from_text(r#"{"version":2}"#),
-            Err(LibraryFileError::Newer(2))
+            from_text(r#"{"version":3}"#),
+            Err(LibraryFileError::Newer(3))
         ));
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.json");

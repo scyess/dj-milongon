@@ -14,9 +14,11 @@ table th.column-header {
   touch-action: none;
 }
 
-/* 🎧's header, ◅🎧▻, centred over its buttons. */
-table th.column-header.col-actions {
+/* 🎧's and 📄's headers, ◅🎧▻ and ◅📄▻, centred over their buttons. */
+table th.column-header.col-actions,
+table th.column-header.col-comments {
   padding-inline: 0;
+  text-align: center;
 }
 
 table th.column-header:hover,
@@ -83,4 +85,40 @@ table th.column-header:last-child > .column-divider {
 
 .column-resizer:focus-visible {
   outline: none;
+}
+
+/* The newer columns' widths, the same in a tanda and the library: the
+   DJ's (--w-<column>, set by `useWidthVariables`), else the usual. */
+table .col-album {
+  width: var(--w-album, 18%);
+}
+
+table .col-bitrate {
+  width: var(--w-bitRate, 64px);
+  text-align: right;
+}
+
+table .col-rating {
+  width: var(--w-rating, 92px);
+}
+
+table .col-comments {
+  width: var(--w-comments, 44px);
+  text-align: center;
+}
+
+table .col-path {
+  width: var(--w-path, 250px);
+}
+
+/* 📄's box opens out of its cell, not cut off by it. */
+table td.col-comments {
+  overflow: visible;
+}
+
+.path-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

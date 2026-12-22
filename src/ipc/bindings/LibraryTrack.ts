@@ -3,7 +3,7 @@
 /**
  * A track as the Tracks tab lists it.
  */
-export type LibraryTrack = { path: string, title: string, orchestra: string | null, singer: string | null, album: string | null, year: number | null, genre: string | null, durationMs: number | null, 
+export type LibraryTrack = { path: string, title: string, orchestra: string | null, singer: string | null, album: string | null, year: number | null, genre: string | null, durationMs: number | null, bitrateKbps: number | null, 
 /**
  * Its file wasn't there when last looked for.
  */

@@ -373,13 +373,16 @@ describe("the library's own undo", () => {
   it("says what it undid and redid, and what stayed, telling the milonga", async () => {
     const milonga = vi.fn();
     whenMilongaChanges(milonga);
-    setup({
+    const calls = setup({
       library_undo: () => ({ action: "Remove from Library", kept: 0, milongaChanged: true }),
       library_redo: () => ({ action: "Add to Library", kept: 0, milongaChanged: false }),
     });
     await screen.findByText("Recuerdo");
+    const before = calls.filter((c) => c.cmd === "library_notes").length;
     await act(() => useLibraryStore.getState().undo());
     expect(notice()).toHaveTextContent("Undone: Remove from Library.");
+    // The comments as they are now (an Edit Comment undone, say).
+    expect(calls.filter((c) => c.cmd === "library_notes").length).toBe(before + 1);
     expect(milonga).toHaveBeenCalledOnce();
     await act(() => useLibraryStore.getState().redo());
     expect(notice()).toHaveTextContent("Redone: Add to Library.");

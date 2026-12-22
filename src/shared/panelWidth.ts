@@ -22,6 +22,9 @@ export type PanelEdge = "left" | "right";
 /** The border's width: wide enough to grab, and apart from what's beside it. */
 export const DIVIDER = 10;
 
+/** A folded panel's strip, its width (fold.css's `.fold-strip`): the same in every row of a grid. */
+export const FOLD_STRIP = 34;
+
 /** The widest it can be in a body `body` pixels wide (never below the narrowest). */
 export function panelMax(body: number, limits: PanelLimits): number {
   return Math.max(limits.min, Math.floor(body * limits.maxShare));

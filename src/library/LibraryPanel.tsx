@@ -5,13 +5,17 @@ import { classNames } from "../shared/classNames";
 import { OWN_DROP_ATTRIBUTE, OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { listening } from "../shared/listening";
-import { ColumnPicker } from "./ColumnPicker";
+import { ColumnPicker } from "../shared/ColumnPicker";
+import { LIBRARY_COLUMNS } from "./columns";
 import { FilterBar } from "./FilterBar";
+import { FoldButton, FoldStrip } from "../shared/FoldStrip";
+import { useFold } from "../shared/useFold";
 import { LibraryTracks } from "./LibraryTracks";
 import { libraryHasFocus, LIBRARY_ATTRIBUTE, tellFocus } from "./focus";
 import { toggleKey } from "../shared/platform";
 import { isTextField } from "../shared/textField";
 import { useLibraryStore } from "./libraryStore";
+import { useNotesStore } from "../notes/notesStore";
 import "./library.css";
 
 /**
@@ -25,6 +29,8 @@ export function LibraryPanel({ id }: { id: string }) {
   const tracks = useLibraryStore((s) => s.tracks);
   const error = useLibraryStore((s) => s.error);
   const problem = useLibraryStore((s) => s.problem);
+  // A comment or rating that couldn't be kept says why here too.
+  const notesError = useNotesStore((s) => s.error);
   const notice = useLibraryStore((s) => s.notice);
   const busy = useLibraryStore((s) => s.busy);
   const visible = useLibraryStore((s) => s.visible);
@@ -32,8 +38,10 @@ export function LibraryPanel({ id }: { id: string }) {
   const [dropHover, setDropHover] = useState(false);
   const panel = useRef<HTMLElement>(null);
   /** The button just pressed folds or opens it: the keyboard's place goes to the other one. */
-  const toggled = useRef(false);
-  const toggle = useRef<HTMLButtonElement>(null);
+  const { toggle, fold } = useFold(
+    collapsed,
+    (libraryCollapsed) => void change({ libraryCollapsed }),
+  );
 
   // Listening first, then asking: a change between the two isn't missed.
   useEffect(() => {
@@ -60,12 +68,6 @@ export function LibraryPanel({ id }: { id: string }) {
       }),
     );
   }, []);
-
-  useEffect(() => {
-    if (!toggled.current) return;
-    toggled.current = false;
-    toggle.current?.focus();
-  }, [collapsed]);
 
   /** The keyboard is in the open panel (as far as its own events say). */
   const inside = useRef(false);
@@ -104,27 +106,9 @@ export function LibraryPanel({ id }: { id: string }) {
     useLibraryStore.getState().selectAll();
   };
 
-  const fold = (libraryCollapsed: boolean) => {
-    toggled.current = true;
-    void change({ libraryCollapsed });
-  };
-
   if (collapsed) {
     return (
-      <aside className="library-panel collapsed" id={id} aria-label="Library">
-        <button
-          ref={toggle}
-          type="button"
-          className="library-open"
-          aria-expanded={false}
-          aria-controls={id}
-          aria-label="Show the library"
-          title="Show the library"
-          onClick={() => fold(false)}
-        >
-          <span aria-hidden="true">📚</span> Library
-        </button>
-      </aside>
+      <FoldStrip id={id} name="Library" icon="📚" onOpen={() => fold(false)} button={toggle} />
     );
   }
 
@@ -141,18 +125,7 @@ export function LibraryPanel({ id }: { id: string }) {
     >
       <div className="library-header">
         <h2>Library</h2>
-        <button
-          ref={toggle}
-          type="button"
-          className="library-fold"
-          aria-expanded={true}
-          aria-controls={id}
-          aria-label="Hide the library"
-          title="Hide the library, to give the milonga room"
-          onClick={() => fold(true)}
-        >
-          «
-        </button>
+        <FoldButton id={id} name="Library" side="left" onFold={() => fold(true)} button={toggle} />
       </div>
       <div className="library-tab-header">
         <h3 className="library-tab-title">
@@ -166,7 +139,11 @@ export function LibraryPanel({ id }: { id: string }) {
           )}
         </h3>
         <div className="library-actions">
-          <ColumnPicker />
+          <ColumnPicker
+            set={LIBRARY_COLUMNS}
+            label="Library columns"
+            title="Which columns the library shows"
+          />
           <button
             type="button"
             className="library-add"
@@ -182,9 +159,9 @@ export function LibraryPanel({ id }: { id: string }) {
       <p className="library-notice" role="status">
         {notice}
       </p>
-      {(error ?? problem) && (
+      {(error ?? notesError ?? problem) && (
         <p className="library-error" role="alert">
-          {error ?? problem}
+          {error ?? notesError ?? problem}
         </p>
       )}
       {tracks !== null && tracks.length > 0 && <FilterBar />}

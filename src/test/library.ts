@@ -12,6 +12,7 @@ export function makeLibraryTrack(overrides: Partial<LibraryTrack> = {}): Library
     year: 1944,
     genre: "Tango",
     durationMs: 181_000,
+    bitrateKbps: 320,
     missing: false,
     ...overrides,
   };
@@ -27,5 +28,8 @@ export function libraryHandlers(tracks: LibraryTrack[] = []) {
     library_undo: () => nothing,
     library_redo: () => nothing,
     library_focus: () => null,
+    library_notes: () => ({}),
+    library_set_comment: () => null,
+    library_set_rating: () => null,
   };
 }

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import "./popup.css";
 
 /**
  * A popup opened by a button (the library's filter lists, its columns).
@@ -54,8 +55,9 @@ export function usePopup({
       setOpen(false);
       closing.current?.();
     };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    // In the capture phase: a press a row's star keeps to itself still closes it.
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
   }, [open]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {

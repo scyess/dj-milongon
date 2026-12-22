@@ -33,6 +33,7 @@ import { usePlayerStore } from "../player/playerStore";
 import { useLibraryStore } from "./libraryStore";
 import { RowDragLabel } from "./RowDragLabel";
 import { useRowDrag } from "./useRowDrag";
+import { ExtraCell } from "../notes/ExtraCell";
 import { formatDuration } from "../shared/duration";
 import { useSize } from "../shared/useSize";
 import "../shared/trackCells.css";
@@ -145,6 +146,16 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   );
   /** Counts the keys that move the cursor: each brings it into view. */
   const [moves, setMoves] = useState(0);
+  // A rating's change re-sorts the list once the pointer has left it: the
+  // browser's own event (React's stand-in is told of moves within).
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    const left = () => useLibraryStore.getState().resortNow();
+    node.addEventListener("pointerleave", left);
+    return () => node.removeEventListener("pointerleave", left);
+  }, []);
+
   // Another filter: back to the top of what it shows (the scroll event
   // that follows sets `top`).
   const filter = useLibraryStore((s) => s.filter);
@@ -203,6 +214,13 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
       className="library-scroll"
       ref={scroller}
       onScroll={(event) => setTop(event.currentTarget.scrollTop)}
+      // A rating's change re-sorts the list once the keyboard has left it
+      // (the pointer: `pointerleave`, below).
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          useLibraryStore.getState().resortNow();
+        }
+      }}
     >
       <DndContext
         sensors={sensors}
@@ -328,6 +346,12 @@ function Cell({ track, column }: { track: LibraryTrack; column: TrackColumn }) {
       return track.year;
     case "time":
       return formatDuration(track.durationMs);
+    case "album":
+    case "bitRate":
+    case "path":
+    case "rating":
+    case "comments":
+      return <ExtraCell column={column} track={track} />;
     case "preview":
       return (
         <PreviewButton

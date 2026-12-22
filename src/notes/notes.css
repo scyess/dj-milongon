@@ -1,0 +1,64 @@
+/* A track's comments (📄) and rating (★), in a tanda's rows and the library's. */
+
+.rating {
+  display: inline-flex;
+  white-space: nowrap;
+}
+
+.star {
+  padding: 0 1px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.star.on {
+  color: #f59e0b;
+}
+
+.star:hover {
+  color: var(--accent);
+}
+
+.comment-area {
+  position: relative;
+  display: inline-block;
+}
+
+.comment-button {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+/* No comments yet: faint, as an unused 🎧 is. */
+.comment-button.empty {
+  opacity: 0.3;
+}
+
+.comment-button.empty:hover {
+  opacity: 0.8;
+}
+
+.comment-popup {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  z-index: 6;
+  display: block;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--pane-bg);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+.comment-text {
+  width: 260px;
+  font: inherit;
+  white-space: pre-wrap;
+}

@@ -8,6 +8,7 @@ import { onCloseRequested } from "./ipc/window";
 import { libraryHasFocus } from "./library/focus";
 import { useLibraryStore, whenMilongaChanges } from "./library/libraryStore";
 import { WithLibrary } from "./library/WithLibrary";
+import { useNotesStore } from "./notes/notesStore";
 import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
 import { useCortinaFolderStore } from "./milonga/cortinaFolderStore";
@@ -117,6 +118,7 @@ function App() {
 
   useEffect(() => {
     void usePreferencesStore.getState().load();
+    void useNotesStore.getState().load();
   }, []);
 
   // A change to the library that changed the milonga too (tracks removed

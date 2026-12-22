@@ -1,4 +1,5 @@
-import { memo, useId, type KeyboardEvent, type ReactNode } from "react";
+import { FoldButton } from "../shared/FoldStrip";
+import { memo, useId, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useMilongaStore } from "./milongaStore";
 import { CortinaPanel } from "./panel/CortinaPanel";
 import { MilongaSettings } from "./panel/MilongaSettings";
@@ -19,10 +20,16 @@ import { sideTabs, type SideTab } from "./selection";
 export const SidePanel = memo(function SidePanel({
   children,
   id: panelId,
+  onFold,
+  foldButton,
 }: {
   children?: ReactNode;
   /** Its element's id (the border beside it says it resizes it). */
   id?: string;
+  /** Folds it away (», at its top left), to give the milonga room. */
+  onFold?: (collapsed: boolean) => void;
+  /** Its » button, for the keyboard's place once it's open again. */
+  foldButton?: RefObject<HTMLButtonElement | null>;
 }) {
   const view = useMilongaStore((s) => s.view);
   const selection = useMilongaStore((s) => s.selection);
@@ -77,24 +84,35 @@ export const SidePanel = memo(function SidePanel({
 
   return (
     <aside className="side-panel" aria-label="Details" id={panelId}>
-      <div className="side-tabs" role="tablist" aria-label="Sections" onKeyDown={onKeyDown}>
-        {tabs.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            id={tabId(tab.key)}
-            className="side-tab"
-            aria-selected={tab.key === current}
-            aria-controls={`${id}-panel`}
-            tabIndex={tab.key === current ? 0 : -1}
-            // The title, which can be long and cut short, in full.
-            title={tab.key === "item" ? tab.label : undefined}
-            onClick={() => openTab(tab.key)}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div className="side-top">
+        {onFold && foldButton && panelId && (
+          <FoldButton
+            id={panelId}
+            name="Details"
+            side="right"
+            onFold={() => onFold(true)}
+            button={foldButton}
+          />
+        )}
+        <div className="side-tabs" role="tablist" aria-label="Sections" onKeyDown={onKeyDown}>
+          {tabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              id={tabId(tab.key)}
+              className="side-tab"
+              aria-selected={tab.key === current}
+              aria-controls={`${id}-panel`}
+              tabIndex={tab.key === current ? 0 : -1}
+              // The title, which can be long and cut short, in full.
+              title={tab.key === "item" ? tab.label : undefined}
+              onClick={() => openTab(tab.key)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
       <div
         className="side-tab-panel"

@@ -299,6 +299,7 @@ mod tests {
             year,
             genre: Some("Tango".into()),
             duration_ms: Some(180_000),
+            bitrate_kbps: None,
             tag_error: None,
             sources: TagSources::default(),
         }

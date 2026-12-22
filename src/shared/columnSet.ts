@@ -3,7 +3,7 @@ import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { widthVariables, withWidths, type Widths } from "./columnWidths";
 import type { WidthChanges } from "./ColumnResizer";
-import { USUAL_COLUMNS } from "./trackColumns";
+import { DEFAULT_COLUMNS } from "./trackColumns";
 
 /**
  * A table's columns (the tandas', the library's): which preferences keep
@@ -31,18 +31,18 @@ export function saveWidths(set: ColumnSet, changes: WidthChanges) {
   void change({ [set.widthsKey]: withWidths(preferences[set.widthsKey], changes) });
 }
 
-/** Whether `set`'s columns are all shown, in the usual order, at their usual widths. */
+/** Whether `set`'s columns are the usual ones, in the usual order, at their usual widths. */
 export function useColumnsUsual(set: ColumnSet): boolean {
   const order = usePreferencesStore((s) => s.preferences[set.orderKey].join());
   const resized = usePreferencesStore((s) => Object.keys(s.preferences[set.widthsKey]).length);
-  return order === USUAL_COLUMNS.join() && resized === 0;
+  return order === DEFAULT_COLUMNS.join() && resized === 0;
 }
 
-/** Puts `set`'s columns back: all shown, in the usual order and widths. */
+/** Puts `set`'s columns back: the usual ones, in the usual order and widths. */
 export function resetColumns(set: ColumnSet) {
   void usePreferencesStore
     .getState()
-    .change({ [set.orderKey]: [...USUAL_COLUMNS], [set.widthsKey]: {} });
+    .change({ [set.orderKey]: [...DEFAULT_COLUMNS], [set.widthsKey]: {} });
 }
 
 /**

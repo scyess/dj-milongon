@@ -51,6 +51,9 @@ pub struct Preferences {
     /// The library panel is folded away, to give the milonga room.
     #[serde(deserialize_with = "or_default")]
     pub library_collapsed: bool,
+    /// The side panel (the details) is folded away, as the library can be.
+    #[serde(deserialize_with = "or_default")]
+    pub side_panel_collapsed: bool,
     /// The height of a cortina slot's list of the cortina folder's files,
     /// in CSS pixels, once the DJ has dragged it (`None`: the page's own,
     /// up to 40% of the window). Kept between 150 and 2000 (`tidy`).
@@ -123,6 +126,16 @@ pub enum TrackColumn {
     Time,
     /// The 🎧 button.
     Preview,
+    /// From the file's tags.
+    Album,
+    /// The audio's kbps, from the file.
+    BitRate,
+    /// The DJ's stars, 1 to 5 (the app's, by path).
+    Rating,
+    /// 📄: the DJ's comments (the app's, by path).
+    Comments,
+    /// Where the file is: read only.
+    Path,
 }
 
 impl TrackColumn {
@@ -132,12 +145,30 @@ impl TrackColumn {
         !matches!(self, Self::Title | Self::Preview)
     }
 
-    /// Whether a list can be sorted by it: not 🎧.
+    /// Whether a list can be sorted by it: not 🎧, nor the comments.
     pub fn sortable(self) -> bool {
-        self != Self::Preview
+        !matches!(self, Self::Preview | Self::Comments)
     }
 
-    /// Every column, in the usual order ("Reset columns").
+    /// Every column, in the usual order: the list to show them from, and
+    /// where one shown goes among the others (the page's `showColumn`).
+    pub const ALL: [TrackColumn; 12] = [
+        TrackColumn::Title,
+        TrackColumn::Orchestra,
+        TrackColumn::Singer,
+        TrackColumn::Album,
+        TrackColumn::Year,
+        TrackColumn::Genre,
+        TrackColumn::Time,
+        TrackColumn::BitRate,
+        TrackColumn::Rating,
+        TrackColumn::Comments,
+        TrackColumn::Path,
+        TrackColumn::Preview,
+    ];
+
+    /// The columns shown to start with, and after "Reset columns": those
+    /// before the new ones (milestone 11), which start hidden.
     pub const DEFAULT_ORDER: [TrackColumn; 7] = [
         TrackColumn::Title,
         TrackColumn::Orchestra,
@@ -157,35 +188,9 @@ fn each_once(mut columns: Vec<TrackColumn>) -> Vec<TrackColumn> {
     columns
 }
 
-/// Where `column` goes among `shown`: just after the nearest column before
-/// it in the usual order that's shown (first, if none is). The page's
-/// `showColumn` follows the same rule.
-fn usual_place(shown: &[TrackColumn], column: TrackColumn) -> usize {
-    let at = TrackColumn::DEFAULT_ORDER
-        .iter()
-        .position(|c| *c == column)
-        .unwrap_or(0);
-    TrackColumn::DEFAULT_ORDER[..at]
-        .iter()
-        .rev()
-        .find_map(|before| shown.iter().position(|k| k == before))
-        .map_or(0, |i| i + 1)
-}
-
-/// The tandas' columns: each once, missing ones (a file from before a
-/// column existed) added where the usual order has them.
-fn every_column_once(order: Vec<TrackColumn>) -> Vec<TrackColumn> {
-    let mut kept = each_once(order);
-    for column in TrackColumn::DEFAULT_ORDER {
-        if !kept.contains(&column) {
-            kept.insert(usual_place(&kept, column), column);
-        }
-    }
-    kept
-}
-
-/// The library's columns: each once, the title always (first, if it was
-/// left out); none at all (a hand edit) is the usual ones.
+/// A table's columns shown (a tanda's, the library's): each once, the
+/// title always (first, if it was left out); none at all (a hand edit) is
+/// the usual ones. Others are hidden (the new columns, to start with).
 fn shown_once(shown: Vec<TrackColumn>) -> Vec<TrackColumn> {
     if shown.is_empty() {
         return TrackColumn::DEFAULT_ORDER.to_vec();
@@ -252,6 +257,7 @@ impl Default for Preferences {
             side_panel_width: DEFAULT_SIDE_PANEL_WIDTH,
             library_width: DEFAULT_LIBRARY_WIDTH,
             library_collapsed: false,
+            side_panel_collapsed: false,
             cortina_list_height: None,
             cortina_sort: None,
             track_columns: TrackColumn::DEFAULT_ORDER.to_vec(),
@@ -298,7 +304,7 @@ impl Preferences {
             library_width: self
                 .library_width
                 .clamp(MIN_SIDE_PANEL_WIDTH, MAX_SIDE_PANEL_WIDTH),
-            track_columns: every_column_once(self.track_columns),
+            track_columns: shown_once(self.track_columns),
             track_column_widths: own_widths(self.track_column_widths),
             library_sort: self
                 .library_sort
@@ -420,6 +426,7 @@ mod tests {
         let older: Preferences = serde_json::from_str(r#"{"defaultFadeMs": 3000}"#).unwrap();
         assert_eq!(older.library_width, 380);
         assert!(!older.library_collapsed);
+        assert!(!older.side_panel_collapsed);
         let width = |library_width| {
             Preferences {
                 library_width,
@@ -463,14 +470,12 @@ mod tests {
         );
         // One a later version added: dropped, the DJ's others kept.
         let later: Preferences = serde_json::from_str(
-            r#"{"libraryColumns": ["year", "rating", "title"], "trackColumns": ["time", "rating"]}"#,
+            r#"{"libraryColumns": ["year", "bpm", "rating"], "trackColumns": ["time", "bpm"]}"#,
         )
         .unwrap();
         let later = later.tidy();
-        assert_eq!(later.library_columns, [Year, Title]);
-        // The tandas' keep Time, and get the rest back in their usual places.
-        assert!(later.track_columns.contains(&Time));
-        assert_eq!(later.track_columns.len(), TrackColumn::DEFAULT_ORDER.len());
+        assert_eq!(later.library_columns, [Title, Year, Rating]);
+        assert_eq!(later.track_columns, [Title, Time]);
 
         let sorted = Preferences {
             library_column_widths: BTreeMap::from([(Title, 300), (Year, 5), (Singer, 140)]),
@@ -583,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn the_track_columns_are_in_the_usual_order_until_moved_and_always_each_once() {
+    fn the_tandas_columns_are_those_shown_the_new_ones_hidden_to_start_with() {
         use TrackColumn::*;
         assert_eq!(
             Preferences::default().track_columns,
@@ -597,21 +602,13 @@ mod tests {
             .tidy()
             .track_columns
         };
-        let moved = vec![Time, Title, Preview, Orchestra, Singer, Year, Genre];
+        let moved = vec![Time, Title, Rating, Path, Year];
         assert_eq!(columns(moved.clone()), moved);
-        // Repeats go; missing ones come back after the column they follow.
-        assert_eq!(
-            columns(vec![Time, Title, Time, Genre]),
-            [Time, Preview, Title, Orchestra, Singer, Year, Genre]
-        );
+        // Repeats go; the title is always shown; none is the usual ones.
+        assert_eq!(columns(vec![Time, Time, Genre]), [Title, Time, Genre]);
         assert_eq!(columns(vec![]), TrackColumn::DEFAULT_ORDER);
-        assert_eq!(
-            columns(vec![Genre, Year]),
-            [Title, Orchestra, Singer, Genre, Time, Preview, Year],
-            "Title first: nothing before it in the usual order"
-        );
-        // A file from before: the usual order. An unknown column: the
-        // usual order, keeping the other preferences.
+        // A file from before: the usual ones (the new columns hidden). An
+        // unknown column: dropped, keeping the other preferences.
         let older: Preferences = serde_json::from_str(r#"{"defaultFadeMs": 5000}"#).unwrap();
         assert_eq!(older.track_columns, TrackColumn::DEFAULT_ORDER);
         let later: Preferences =
@@ -621,6 +618,53 @@ mod tests {
             (later.track_columns, later.default_fade_ms),
             (TrackColumn::DEFAULT_ORDER.to_vec(), 5000)
         );
+        // The new columns: sortable but the comments; their own widths.
+        assert!(Rating.sortable() && Path.sortable() && !Comments.sortable());
+        assert!(BitRate.has_own_width() && !Preview.has_own_width());
+        // Every column is in ALL (a match the compiler checks: a new column
+        // not listed here fails to build).
+        for column in TrackColumn::ALL {
+            match column {
+                Title | Orchestra | Singer | Album | Year | Genre | Time | BitRate | Rating
+                | Comments | Path | Preview => {}
+            }
+        }
+        assert_eq!(TrackColumn::ALL.len(), 12);
+        let all: std::collections::BTreeSet<_> = TrackColumn::ALL.into_iter().collect();
+        assert_eq!(all.len(), 12, "each once");
+    }
+
+    /// The page's lists (`src/shared/trackColumns.ts`) are written by hand:
+    /// they must be Rust's, in the same order.
+    #[test]
+    fn the_pages_column_lists_are_rusts() {
+        let page = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/shared/trackColumns.ts"),
+        )
+        .unwrap();
+        let list = |name: &str| -> Vec<String> {
+            let start = page.find(&format!("export const {name}")).unwrap();
+            let body = &page[start..];
+            let body = &body[body.find("= [").unwrap() + 3..body.find("];").unwrap()];
+            body.split(',')
+                .map(|item| item.trim().trim_matches('"').to_owned())
+                .filter(|item| !item.is_empty())
+                .collect()
+        };
+        let names = |columns: &[TrackColumn]| -> Vec<String> {
+            columns
+                .iter()
+                .map(|c| {
+                    serde_json::to_value(c)
+                        .unwrap()
+                        .as_str()
+                        .unwrap()
+                        .to_owned()
+                })
+                .collect()
+        };
+        assert_eq!(list("ALL_COLUMNS"), names(&TrackColumn::ALL));
+        assert_eq!(list("DEFAULT_COLUMNS"), names(&TrackColumn::DEFAULT_ORDER));
     }
 
     #[test]

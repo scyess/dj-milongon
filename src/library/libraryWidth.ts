@@ -5,17 +5,17 @@
  */
 
 import { DEFAULT_PREFERENCES } from "../settings/preferencesStore";
-import { DIVIDER, panelColumn, type PanelLimits } from "../shared/panelWidth";
+import { DIVIDER, FOLD_STRIP, panelColumn, type PanelLimits } from "../shared/panelWidth";
 
 export const LIBRARY_LIMITS: PanelLimits = {
   usual: DEFAULT_PREFERENCES.libraryWidth,
   min: 220,
-  maxShare: 0.45,
+  maxShare: 0.7,
 };
 
 /** The main window's columns: the library (or its folded strip), its border, the milonga. */
 export function libraryColumns(width: number, collapsed: boolean): string {
   return collapsed
-    ? "auto minmax(0, 1fr)"
+    ? `${FOLD_STRIP}px minmax(0, 1fr)`
     : `${panelColumn(width, LIBRARY_LIMITS)} ${DIVIDER}px minmax(0, 1fr)`;
 }

@@ -294,9 +294,10 @@
   border-radius: 6px;
   flex-shrink: 0;
   /*
-   * As wide as the track list at its narrowest (720px, plus the border), so
-   * in a narrow pane the header scrolls with the table: the tanda's time
-   * stays over the Time column.
+   * As wide as the track list's own least width (720px, plus the border),
+   * so in a narrow pane the header scrolls with the table: the tanda's
+   * time stays over the Time column. (With many columns shown, the list
+   * may need more: its title column then narrows.)
    */
   min-width: 722px;
 }
@@ -590,18 +591,31 @@
   gap: 8px;
 }
 
-/* The side panel's tabs: kept at its top edge while it scrolls (the
-   negative margins and top undo its padding). */
-.side-tabs {
+/* The side panel's top row: » (folding it away), then its tabs. Kept at
+   its top edge while it scrolls (the negative margins and top undo its
+   padding). */
+.side-top {
   position: sticky;
   top: -10px;
   z-index: 1;
   display: flex;
-  gap: 2px;
+  align-items: flex-end;
+  gap: 4px;
   margin: -10px -12px 0;
-  padding: 8px 12px 0;
+  padding: 8px 12px 0 4px;
   border-bottom: 1px solid var(--border);
   background: var(--pane-bg);
+}
+
+.side-top > .fold-button {
+  align-self: center;
+}
+
+.side-tabs {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
 }
 
 .side-tab {

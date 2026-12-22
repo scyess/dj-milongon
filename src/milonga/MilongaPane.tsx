@@ -7,12 +7,14 @@ import { useMilongaStore } from "./milongaStore";
 import { MilongaList } from "./MilongaList";
 import { MilongaTitle } from "./MilongaTitle";
 import { usePreferencesStore } from "../settings/preferencesStore";
-import { ResetColumns } from "../shared/ResetColumns";
+import { ColumnPicker } from "../shared/ColumnPicker";
 import { TANDA_COLUMNS } from "./tandaColumns";
 import { ClearEmptyTandas } from "./ClearEmptyTandas";
 import { RepairButton } from "./RepairButton";
 import { SideDivider } from "./SideDivider";
 import { SidePanel } from "./SidePanel";
+import { FoldStrip } from "../shared/FoldStrip";
+import { useFold } from "../shared/useFold";
 import { sideColumns } from "./sideWidth";
 import "./milonga.css";
 import { useReveal } from "./useReveal";
@@ -53,6 +55,11 @@ export function MilongaPane({
   /** The side panel's width while its border is dragged. */
   const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
   const sideWidth = draggedWidth ?? savedWidth;
+  const sideCollapsed = usePreferencesStore((s) => s.preferences.sidePanelCollapsed);
+  const { toggle: sideToggle, fold: foldSide } = useFold(
+    sideCollapsed,
+    (sidePanelCollapsed) => void usePreferencesStore.getState().change({ sidePanelCollapsed }),
+  );
   /** The encoded drop target under the cursor while dragging, or null. */
   const [hover, setHover] = useState<string | null>(null);
 
@@ -140,17 +147,20 @@ export function MilongaPane({
 
   return (
     <section className={`pane milonga-pane${dragging ? " dragging" : ""}`} aria-label="Milonga">
-      <div className="milonga-toolbar" style={{ gridTemplateColumns: sideColumns(sideWidth) }}>
+      <div
+        className="milonga-toolbar"
+        style={{ gridTemplateColumns: sideColumns(sideWidth, sideCollapsed) }}
+      >
         <div className="milonga-toolbar-main">
           <MilongaTitle view={view} />
           {byTitle}
           <div className="milonga-toolbar-end">
             <RepairButton />
             <ClearEmptyTandas />
-            <ResetColumns
+            <ColumnPicker
               set={TANDA_COLUMNS}
-              className="reset-columns"
-              title="Drag a column's header in any tanda to move it, or its right edge to resize it, in every tanda and every milonga. This puts them back in their usual order and widths."
+              label="Tanda columns"
+              title="Which columns the tandas show, in every milonga (drag a header to move its column, its right edge to resize it)"
             />
           </div>
         </div>
@@ -167,7 +177,10 @@ export function MilongaPane({
       {notice && (
         // At the right of the list's column, by the buttons that give most
         // notices ("Repair milonga", "Clear empty tandas").
-        <div className="milonga-notice-row" style={{ gridTemplateColumns: sideColumns(sideWidth) }}>
+        <div
+          className="milonga-notice-row"
+          style={{ gridTemplateColumns: sideColumns(sideWidth, sideCollapsed) }}
+        >
           <p className="milonga-notice">{notice}</p>
         </div>
       )}
@@ -180,7 +193,7 @@ export function MilongaPane({
       <div
         className="milonga-body"
         ref={body}
-        style={{ gridTemplateColumns: sideColumns(sideWidth) }}
+        style={{ gridTemplateColumns: sideColumns(sideWidth, sideCollapsed) }}
       >
         {view && tandas.length > 0 ? (
           <MilongaList view={view} hover={hover} />
@@ -192,13 +205,31 @@ export function MilongaPane({
             Drag tracks or folders from Finder here to start a tanda.
           </p>
         )}
-        <SideDivider
-          body={body}
-          width={sideWidth}
-          onDrag={setDraggedWidth}
-          controls={sidePanelId}
-        />
-        <SidePanel id={sidePanelId}>{belowDetails}</SidePanel>
+        {sideCollapsed ? (
+          <>
+            {/* The border's place, empty: the strip in the panel's. */}
+            <span aria-hidden="true" />
+            <FoldStrip
+              id={sidePanelId}
+              name="Details"
+              icon="📋"
+              onOpen={() => foldSide(false)}
+              button={sideToggle}
+            />
+          </>
+        ) : (
+          <>
+            <SideDivider
+              body={body}
+              width={sideWidth}
+              onDrag={setDraggedWidth}
+              controls={sidePanelId}
+            />
+            <SidePanel id={sidePanelId} onFold={foldSide} foldButton={sideToggle}>
+              {belowDetails}
+            </SidePanel>
+          </>
+        )}
       </div>
     </section>
   );

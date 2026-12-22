@@ -38,6 +38,10 @@ pub struct Track {
     pub year: Option<i32>,
     pub genre: Option<String>,
     pub duration_ms: Option<u32>,
+    /// The audio's bit rate, in kbps, from the file (never stored in a
+    /// milonga, nor overridden).
+    #[serde(default)]
+    pub bitrate_kbps: Option<u32>,
     /// Set when the file could not be parsed. The track is still listed so the
     /// DJ can see it, but it is probably not playable.
     pub tag_error: Option<String>,
