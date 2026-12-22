@@ -1,0 +1,162 @@
+/* The Playlist Library, on the milonga's left. */
+
+.library-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 0 0 12px;
+  overflow: hidden;
+  background: var(--pane-bg);
+}
+
+.library-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 4px;
+}
+
+.library-header h2 {
+  margin: 0;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.library-fold {
+  padding: 0 8px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+/* Folded away: a strip with the button that opens it again. */
+.library-panel.collapsed {
+  padding: 8px 4px;
+  align-items: center;
+}
+
+/* The border with the milonga (shared/panelDivider.css), on the pane's
+   colour. */
+.library-divider {
+  background: var(--pane-bg);
+}
+
+.library-open {
+  writing-mode: vertical-rl;
+  padding: 8px 2px;
+  white-space: nowrap;
+}
+
+.library-tab-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.library-count {
+  font-weight: normal;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A line that comes and goes ("Added 14 tracks to the library."): always
+   there, so a screen reader hears it, taking no room while empty. */
+.library-notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.library-notice:empty {
+  height: 0;
+  overflow: hidden;
+}
+
+.library-error {
+  margin: 0;
+  color: var(--error);
+}
+
+.library-empty {
+  margin: 8px 12px 0 0;
+  color: var(--muted);
+}
+
+.library-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+/* Every row the same height (LibraryTracks' ROW_HEIGHT): only the rows in
+   view are made, and spacers stand for the rest. */
+.library-tracks {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.library-tracks th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--pane-bg);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.library-tracks td {
+  height: 26px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* By each row's place in the whole list, not among the rows made. */
+.library-tracks tr.row-alt td {
+  background: var(--row-alt);
+}
+
+.library-tracks .track-missing td {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.library-tracks .library-spacer td {
+  height: auto;
+  padding: 0;
+}
+
+.library-tracks .col-orchestra {
+  width: 26%;
+}
+.library-tracks .col-singer {
+  width: 20%;
+}
+.library-tracks .col-year {
+  width: 52px;
+}
+.library-tracks .col-genre {
+  width: 64px;
+}
+.library-tracks .col-duration {
+  width: 52px;
+  text-align: right;
+}

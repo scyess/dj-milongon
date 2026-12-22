@@ -14,6 +14,7 @@ import { REVEAL_ITEM } from "./reveal";
 import { RowRepairButton } from "./RepairButton";
 import { clickMode } from "./clickMode";
 import { isRowSelected } from "./rows";
+import "../shared/trackCells.css";
 
 type Props = {
   cortina: TrackView | null;

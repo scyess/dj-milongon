@@ -43,6 +43,14 @@ pub struct Preferences {
     /// without losing the other preferences.
     #[serde(deserialize_with = "width_or_default")]
     pub side_panel_width: u32,
+    /// The library panel's width, on the milonga's left, in CSS pixels:
+    /// kept as the side panel's is. A value that can't be read is the
+    /// default, without losing the other preferences.
+    #[serde(deserialize_with = "library_width_or_default")]
+    pub library_width: u32,
+    /// The library panel is folded away, to give the milonga room.
+    #[serde(deserialize_with = "or_default")]
+    pub library_collapsed: bool,
     /// The height of a cortina slot's list of the cortina folder's files,
     /// in CSS pixels, once the DJ has dragged it (`None`: the page's own,
     /// up to 40% of the window). Kept between 150 and 2000 (`tidy`).
@@ -149,6 +157,8 @@ pub enum CortinaColumn {
 
 /// The side panel's width to start with.
 const DEFAULT_SIDE_PANEL_WIDTH: u32 = 300;
+/// The library panel's width to start with.
+const DEFAULT_LIBRARY_WIDTH: u32 = 380;
 /// The widths a settings file can ask for (a hand edit); the page narrows
 /// it to fit the window anyway.
 const MIN_SIDE_PANEL_WIDTH: u32 = 200;
@@ -181,6 +191,8 @@ impl Default for Preferences {
             cortina_folder: None,
             appearance: Appearance::System,
             side_panel_width: DEFAULT_SIDE_PANEL_WIDTH,
+            library_width: DEFAULT_LIBRARY_WIDTH,
+            library_collapsed: false,
             cortina_list_height: None,
             cortina_sort: None,
             track_columns: TrackColumn::DEFAULT_ORDER.to_vec(),
@@ -219,6 +231,9 @@ impl Preferences {
             cortina_folder: self.cortina_folder.filter(|f| !f.trim().is_empty()),
             side_panel_width: self
                 .side_panel_width
+                .clamp(MIN_SIDE_PANEL_WIDTH, MAX_SIDE_PANEL_WIDTH),
+            library_width: self
+                .library_width
                 .clamp(MIN_SIDE_PANEL_WIDTH, MAX_SIDE_PANEL_WIDTH),
             track_columns: every_column_once(&self.track_columns),
             track_column_widths: self
@@ -261,6 +276,12 @@ fn widths_or_drop<'de, D: Deserializer<'de>>(
 fn width_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or(DEFAULT_SIDE_PANEL_WIDTH))
+}
+
+/// The library panel's width, or its default if it can't be read.
+fn library_width_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or(DEFAULT_LIBRARY_WIDTH))
 }
 
 #[cfg(test)]
@@ -319,6 +340,28 @@ mod tests {
         assert_eq!(width(450), 450);
         assert_eq!(width(10), 200);
         assert_eq!(width(90_000), 4000);
+    }
+
+    #[test]
+    fn the_library_panel_is_380_wide_and_open_to_start_with_and_kept_sensible() {
+        let older: Preferences = serde_json::from_str(r#"{"defaultFadeMs": 3000}"#).unwrap();
+        assert_eq!(older.library_width, 380);
+        assert!(!older.library_collapsed);
+        let width = |library_width| {
+            Preferences {
+                library_width,
+                ..Preferences::default()
+            }
+            .tidy()
+            .library_width
+        };
+        assert_eq!(width(450), 450);
+        assert_eq!(width(10), 200);
+        assert_eq!(width(90_000), 4000);
+        let edited: Preferences =
+            serde_json::from_str(r#"{"libraryWidth": "wide", "libraryCollapsed": 3}"#).unwrap();
+        assert_eq!(edited.library_width, 380);
+        assert!(!edited.library_collapsed);
     }
 
     #[test]

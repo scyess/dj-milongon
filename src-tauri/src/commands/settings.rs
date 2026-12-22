@@ -114,6 +114,9 @@ pub async fn tag_mapping_set<R: Runtime>(
         session.use_files(&asked, read);
         // The display shows tags too.
         milonga_changed(&handle, state, &session)?;
+        drop(session);
+        // And the library's: every file read again, in the background.
+        super::library::check_library(&handle);
         Ok(mapping)
     })
     .await

@@ -12,6 +12,7 @@ pub mod tags;
 pub mod write;
 
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -42,6 +43,35 @@ pub struct Track {
     pub tag_error: Option<String>,
     /// The tag each field was read from.
     pub sources: TagSources,
+}
+
+/// A file's size and when it was last changed, taken just *before* its tags
+/// are read: if either differs later, the file changed since, and its tags
+/// are read again (the library keeps it with each track).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stamp {
+    /// Milliseconds since 1970 (0 if the system doesn't say).
+    pub modified_ms: u64,
+    pub size: u64,
+}
+
+impl Stamp {
+    /// The file's stamp, or `None` if there's no file at `path`.
+    pub fn of(path: &Path) -> Option<Stamp> {
+        let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |since| {
+                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+            });
+        Some(Stamp {
+            modified_ms,
+            size: meta.len(),
+        })
+    }
 }
 
 /// The result of reading dropped files and folders.
@@ -130,6 +160,18 @@ fn add_file(result: &mut DroppedTracks, file: &Path, mapping: &TagMapping) {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_files_stamp_is_its_size_and_time_and_none_without_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        fs::write(&path, b"not really audio").unwrap();
+        let stamp = Stamp::of(&path).unwrap();
+        assert_eq!(stamp.size, 16);
+        assert!(stamp.modified_ms > 0);
+        assert_eq!(Stamp::of(&dir.path().join("gone.mp3")), None);
+        assert_eq!(Stamp::of(dir.path()), None, "a folder isn't a file");
+    }
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))

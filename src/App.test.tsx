@@ -10,6 +10,7 @@ import { fakeBackend, makeTanda, makeView, sameItems } from "./test/milonga";
 import { displayHandlers } from "./test/display";
 import { playerHandlers } from "./test/player";
 import { settingsHandlers } from "./test/settings";
+import { libraryHandlers } from "./test/library";
 
 // Native drag and drop and window events need a real Tauri window.
 vi.mock("./ipc/fileDrop", () => ({
@@ -40,6 +41,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => makeView(),
@@ -55,6 +57,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => saturday,
@@ -79,6 +82,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "1.2.3",
       recovery_offer: () => null,
       milonga_view: () => makeView(),
@@ -93,6 +97,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => ({ ...saturday, dirty: true }),
@@ -113,6 +118,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => saturday,
@@ -150,6 +156,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => saturday,
@@ -178,6 +185,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => saturday,
@@ -205,6 +213,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => saturday,
@@ -241,6 +250,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => saturday,
@@ -325,6 +335,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => saturday,
@@ -340,6 +351,7 @@ describe("App", () => {
       ...playerHandlers(),
       ...displayHandlers(),
       ...settingsHandlers(),
+      ...libraryHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () => ({ ...saturday, dirty: true }),

@@ -41,6 +41,16 @@ appearance: Appearance,
  */
 sidePanelWidth: number, 
 /**
+ * The library panel's width, on the milonga's left, in CSS pixels:
+ * kept as the side panel's is. A value that can't be read is the
+ * default, without losing the other preferences.
+ */
+libraryWidth: number, 
+/**
+ * The library panel is folded away, to give the milonga room.
+ */
+libraryCollapsed: boolean, 
+/**
  * The height of a cortina slot's list of the cortina folder's files,
  * in CSS pixels, once the DJ has dragged it (`None`: the page's own,
  * up to 40% of the window). Kept between 150 and 2000 (`tidy`).

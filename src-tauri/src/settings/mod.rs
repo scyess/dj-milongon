@@ -262,6 +262,8 @@ mod tests {
                 cortina_folder: Some("/Music/Cortinas".into()),
                 appearance: Appearance::Light,
                 side_panel_width: 420,
+                library_width: 500,
+                library_collapsed: true,
                 cortina_list_height: Some(500),
                 cortina_sort: Some(CortinaSort {
                     by: CortinaColumn::Time,

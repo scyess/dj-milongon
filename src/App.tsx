@@ -5,6 +5,7 @@ import { getAppVersion } from "./ipc/commands";
 import type { FileMenu } from "./ipc/bindings/FileMenu";
 import { onEditMenu, onFileMenu } from "./ipc/milonga";
 import { onCloseRequested } from "./ipc/window";
+import { WithLibrary } from "./library/WithLibrary";
 import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
 import { useCortinaFolderStore } from "./milonga/cortinaFolderStore";
@@ -91,8 +92,8 @@ function tagsReread() {
 }
 
 /**
- * Main window shell. The milonga fills the window, with the player bar
- * below; tracks are dragged in from Finder (there is no separate library).
+ * Main window shell: the library on the left (it folds away), the milonga
+ * beside it, the player bar below. Tracks are dragged in from Finder too.
  */
 function App() {
   const [version, setVersion] = useState<string | null>(null);
@@ -160,7 +161,7 @@ function App() {
         {version && <span className="app-version">v{version}</span>}
       </header>
       <ProblemBanner behind={behind} />
-      <main className="app-panes">
+      <WithLibrary>
         <MilongaPane
           byTitle={<DisplayButton />}
           belowDetails={
@@ -173,7 +174,7 @@ function App() {
             />
           }
         />
-      </main>
+      </WithLibrary>
       <PlayerBar view={view} startAt={playStart(selection)} />
       <SettingsDialog file={selectedFile(view, selection)} onTagsReread={tagsReread} />
       <AboutDialog />

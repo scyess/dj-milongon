@@ -5,6 +5,7 @@
 
 pub mod display;
 pub mod error;
+pub mod library;
 pub mod menu;
 pub mod milonga;
 pub mod playback;
@@ -24,6 +25,8 @@ use ts_rs::TS;
 use crate::display::{
     DisplayFeed, DisplaySetup, DisplayView, Screen, look_at, screen_choice, screen_names,
 };
+use crate::library::store::LibraryStore;
+use crate::library::{Learned, Library, LibraryView};
 use crate::milonga::look::DisplayLook;
 use crate::milonga::model::{DEFAULT_FADE_MS, Milonga};
 use crate::playback::deck::{DeckEvent, OutputId};

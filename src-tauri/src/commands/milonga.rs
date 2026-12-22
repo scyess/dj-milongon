@@ -2,6 +2,7 @@
 //! drop, write tags) and the recovery copy of unsaved changes.
 
 use super::display::{close_display, follow_display};
+use super::library::{milonga_into_library, renew_in_library};
 use super::menu::{refresh_menu, show_undo_redo};
 use super::state::Swap;
 use super::*;
@@ -292,7 +293,9 @@ pub async fn milonga_write_tags<R: Runtime>(
     blocking(app, move |state| {
         // In the lock order: the mapping (settings) is copied after the session.
         let mut session = state.session()?;
-        session.write_tags(at, &state.tag_mapping()?)?;
+        if let Some(path) = session.write_tags(at, &state.tag_mapping()?)? {
+            renew_in_library(&handle, state, &session, &path);
+        }
         // What the file now says can differ from the edit (a field cleared
         // may come from a later tag), and the display shows it too.
         milonga_changed(&handle, state, &session)?;
@@ -342,6 +345,7 @@ pub(super) fn milonga_changed<R: Runtime>(
 ) -> Result<(), CommandError> {
     // Unsaved changes are kept for after a crash (written later, off the lock).
     state.recovery().changed(session.unsaved());
+    milonga_into_library(app, state, session);
     show_undo_redo(app, session.undo_redo());
     let mut player = state.player()?;
     player.refresh(session.milonga());

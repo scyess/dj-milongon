@@ -351,6 +351,29 @@ fn the_dancers_display_gets_what_to_show() {
 }
 
 #[test]
+fn a_track_dropped_into_the_milonga_joins_the_library_kept_for_the_next_start() {
+    let app = TestApp::start();
+    let main = app.main();
+    let library = events(&main, "library");
+    assert_eq!(
+        invoke(&main, "library_view", json!({})).unwrap()["tracks"],
+        json!([])
+    );
+    let track = app.track("tagged.flac");
+    drop_tracks(&main, &[&track]);
+    assert_eq!(next(&library), json!({ "added": 1 }));
+    let view = invoke(&main, "library_view", json!({})).unwrap();
+    assert_eq!(view["tracks"][0]["path"], json!(track));
+    assert_eq!(view["tracks"][0]["missing"], false);
+
+    // Written a moment later: now, for the test. The next start reads it.
+    app.state().library().flush();
+    let file = std::fs::read_to_string(app.dir.path().join("data/library.json")).unwrap();
+    let file: Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(file["tracks"][0]["track"]["path"], json!(track));
+}
+
+#[test]
 fn a_preference_is_saved_for_the_next_start() {
     let app = TestApp::start();
     let main = app.main();

@@ -15,6 +15,7 @@ import { REVEAL_ITEM } from "./reveal";
 import { RowRepairButton } from "./RepairButton";
 import { clickMode } from "./clickMode";
 import { isRowSelected } from "./rows";
+import "../shared/trackCells.css";
 
 /**
  * A track's row in its tanda: the number (▶ while it plays), then its cells

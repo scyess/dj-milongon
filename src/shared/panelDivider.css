@@ -1,0 +1,33 @@
+/* The border between the milonga and a panel beside it (PanelDivider). */
+
+/* A strip of its own, so a double-click on it lands on nothing else: a
+   faint grip in its middle, the accent line on hover, focus or drag. */
+.panel-divider {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.panel-divider::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 2px;
+  height: 28px;
+  margin-top: -14px;
+  border-left: 2px dotted var(--border);
+}
+
+.panel-divider:hover::after,
+.panel-divider:focus-visible::after,
+.panel-divider:active::after {
+  top: 0;
+  height: 100%;
+  margin-top: 0;
+  border-left: 2px solid var(--accent);
+}
+
+.panel-divider:focus-visible {
+  outline: none;
+}

@@ -98,6 +98,7 @@
 We will need a way to manage a general playlist of songs. These aren’t part of a milonga, but are specific to the app. Songs can be added to the milonga from the Playlist Library just as they can from a file store. This will make it easier for a DJ to work from one window without having to drag from the system file selection.
 
 * The list should be on the left side of the milonga and include two tabs: Tracks and Tandas. The list should be collapsible and expandable to make space for the milonga pane as the user wishes.
+* The Library panel on the left can be popped out into a separate window. Tracks can still be dragged back and forth between the library window and the milonga in the main window. Closing the pop-out window replaces the library panel on the left of the main window.
 * **Tracks Tab**  
   This tab is the list of individual tracks for easy reference by a user when building tandas or adding cortinas.  
   * Users can drag files to the Playlist Library the same way they can to the milonga window.  
@@ -110,9 +111,10 @@ We will need a way to manage a general playlist of songs. These aren’t part of
     * If a user attempts to remove a track from the library that's in the open milonga, they get a chicken test warning them "Removing this track will remove it from the milonga. Proceed?"
 * **Tandas Tab**  
   This tab contains sets of tracks previously organized into Tandas by the user.  
-  * Tandas are displayed by Tanda name, orchestra, and genre.  
-  * Users can drag tandas from the Tandas tab into the milonga tab to add the tanda to the milonga. The user can place it after or before any tanda or cortina they like, but this always creates a new tanda. It will create slots for cortinas as necessary.  
-  * Users can also save tandas in their milongas to the Tandas library. They can do this in the Tanda tab with a button called “Save to Library”. The user should get a pop-up confirming the tanda name, orchestra, and genre before saving.  
+  * Tandas are displayed by Tanda name, orchestra, and genre.
+    * They can also be expanded to see the names of the tracks in the tanda
+  * Users can drag tandas from the Tandas tab into the milonga tab to add the tanda to the milonga. The user can place it after or before any tanda or cortina they like, but this always creates a new tanda. It will create slots for cortinas as necessary.
+  * Users can also save tandas in their milongas to the Tandas library. They can do this in the Tanda tab with a button called "💾→📚" with tooltip text “Save to Library”. The user should get a pop-up confirming the tanda name, orchestra, and genre before saving.  
   * Tandas data is stored at the application level, but in a separate YML file with a .tandas extension. The tandas in the file should share the tanda contract with the milonga. When building this, make sure to extract and reuse as much code as possible following SOLID design principles.  
 * Let’s add some new columns to the tandas and the library. These columns will not be visible by default in the tanda. We will need to give the user the ability to add/remove columns from tandas. The users’ column choices and options will be stored in the .milonga file at the milonga level (not per tanda). Below are the columns:  
   * **Comments:** This column will contain nothing but a 📄that the user can click on. When it opens, the user can see and edit comments about a track. The comments will be stored at the application level, not in a milonga, so all milongas that include that track will see the same comments.  
@@ -120,7 +122,6 @@ We will need a way to manage a general playlist of songs. These aren’t part of
   * **Bit Rate:** Display only value of kbps of the audio data of the track, pulled from the track itself (not stored)  
   * **Album**: Metadata pulled from the track about the album the track came from.  
   * **File Path and Name:** Read-only field of the location of the file. Probably will need to be initially sized smaller than the value for space reasons. Let’s default it to 250 pixel width.
-* The Library panel on the left can be popped out into a separate window. Tracks and tandas can still be dragged back and forth between the library window and the milonga in the main window. Closing the pop-out window replaces the library panel on the left of the main window.
 
 ## New Feature: Import/Export
 

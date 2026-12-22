@@ -1,0 +1,370 @@
+//! The Playlist Library (milestone 11): every track the DJ may choose
+//! from, kept by the app, not by any milonga (there's only the one).
+//!
+//! - Each track's tags are kept with it (in `library.json`: [`file`]), and
+//!   read again only once its file has changed ([`check`]).
+//! - Every file of the open milonga that exists is in it: after each change
+//!   to the milonga, those it lacks are added ([`Library::add_known`]),
+//!   with the tags the milonga already holds.
+//! - [`store`] keeps it for the app, saving it a moment after each change.
+
+pub mod check;
+pub mod file;
+pub mod store;
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+pub use crate::tracks::Stamp;
+use crate::tracks::Track;
+use crate::tracks::tags::TagMapping;
+
+/// One track in the library: its tags, and its file's stamp when they were
+/// read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub track: Track,
+    #[serde(default)]
+    pub stamp: Option<Stamp>,
+    /// Its file wasn't there when last looked for. Not saved: looked at
+    /// anew at each start.
+    #[serde(skip)]
+    pub missing: bool,
+}
+
+/// The library: its tracks by path, and the tag mapping their tags were
+/// read with.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Library {
+    entries: BTreeMap<String, Entry>,
+    mapping: TagMapping,
+}
+
+/// A track as the Tracks tab lists it.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryTrack {
+    pub path: String,
+    pub title: String,
+    pub orchestra: Option<String>,
+    pub singer: Option<String>,
+    pub album: Option<String>,
+    pub year: Option<i32>,
+    pub genre: Option<String>,
+    pub duration_ms: Option<u32>,
+    /// Its file wasn't there when last looked for.
+    pub missing: bool,
+}
+
+/// The library, for the page.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LibraryView {
+    /// In path order.
+    pub tracks: Vec<LibraryTrack>,
+    /// Why changes to it aren't being saved, if they aren't (its file
+    /// couldn't be read: see [`store::LibraryStore::use_file`]).
+    #[ts(optional = nullable)]
+    pub problem: Option<String>,
+}
+
+/// What taking the open milonga's files changed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Learned {
+    /// Tracks added.
+    pub added: usize,
+    /// What the page shows.
+    pub shown: bool,
+    /// What's saved: the file is written again.
+    pub saved: bool,
+}
+
+impl Library {
+    /// A library of `entries` (each kept by its track's path; a repeat
+    /// replaces the one before), read with `mapping`.
+    pub fn new(entries: impl IntoIterator<Item = Entry>, mapping: TagMapping) -> Self {
+        Self {
+            entries: entries
+                .into_iter()
+                .map(|entry| (entry.track.path.clone(), entry))
+                .collect(),
+            mapping,
+        }
+    }
+
+    /// Takes the open milonga's files (`files`: each with its tags, read
+    /// with `mapping`, and its stamp from just before), which must all be
+    /// in it: those it lacks are added, and one it has as missing is there
+    /// again (the milonga just read it: a drive plugged back in).
+    ///
+    /// An empty library takes `mapping` as its own. Tags read with another
+    /// mapping than its own are kept without their stamp, so they're read
+    /// again at the next look ([`check`]); so are a dropped file's, whose
+    /// stamp isn't known.
+    pub fn add_known<'a>(
+        &mut self,
+        files: impl IntoIterator<Item = (&'a str, &'a Track, Option<Stamp>)>,
+        mapping: &TagMapping,
+    ) -> Learned {
+        if self.entries.is_empty() {
+            self.mapping = mapping.clone();
+        }
+        let own_mapping = *mapping == self.mapping;
+        let mut learned = Learned::default();
+        for (path, track, stamp) in files {
+            let stamp = stamp.filter(|_| own_mapping);
+            match self.entries.get_mut(path) {
+                None => {
+                    let entry = Entry {
+                        track: track.clone(),
+                        stamp,
+                        missing: false,
+                    };
+                    self.entries.insert(path.to_owned(), entry);
+                    learned.added += 1;
+                }
+                Some(entry) if entry.missing => {
+                    entry.missing = false;
+                    learned.shown = true;
+                    // Changed while it was away (or not known): the
+                    // milonga's tags are newer.
+                    if stamp.is_none() || entry.stamp != stamp {
+                        entry.track = track.clone();
+                        entry.stamp = stamp;
+                        learned.saved = true;
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        if learned.added > 0 {
+            learned.shown = true;
+            learned.saved = true;
+        }
+        learned
+    }
+
+    /// The tags just read again for the file at `path` (after "Write
+    /// changes back to original file"), with `mapping`, and its stamp from
+    /// just before, if it's in the library. Whether it is.
+    pub fn renew(
+        &mut self,
+        path: &str,
+        track: &Track,
+        stamp: Option<Stamp>,
+        mapping: &TagMapping,
+    ) -> bool {
+        let own_mapping = *mapping == self.mapping;
+        let Some(entry) = self.entries.get_mut(path) else {
+            return false;
+        };
+        entry.track = track.clone();
+        entry.stamp = stamp.filter(|_| own_mapping);
+        entry.missing = false;
+        true
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn contains(&self, path: &str) -> bool {
+        self.entries.contains_key(path)
+    }
+
+    /// Its tracks, in path order.
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.values()
+    }
+
+    /// The tag mapping its tags were read with.
+    pub fn mapping(&self) -> &TagMapping {
+        &self.mapping
+    }
+
+    pub fn view(&self) -> LibraryView {
+        LibraryView {
+            tracks: self
+                .entries
+                .values()
+                .map(|Entry { track, missing, .. }| LibraryTrack {
+                    path: track.path.clone(),
+                    title: track.title.clone(),
+                    orchestra: track.orchestra.clone(),
+                    singer: track.singer.clone(),
+                    album: track.album.clone(),
+                    year: track.year,
+                    genre: track.genre.clone(),
+                    duration_ms: track.duration_ms,
+                    missing: *missing,
+                })
+                .collect(),
+            problem: None,
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::tracks::tags::TagSources;
+
+    /// A track at `path`, titled `title`.
+    pub fn track(path: &str, title: &str) -> Track {
+        Track {
+            path: path.to_owned(),
+            title: title.to_owned(),
+            orchestra: Some("Osvaldo Pugliese".into()),
+            singer: None,
+            album: None,
+            year: Some(1944),
+            genre: Some("Tango".into()),
+            duration_ms: Some(180_000),
+            tag_error: None,
+            sources: TagSources::default(),
+        }
+    }
+
+    /// A file that exists in `dir`: its path.
+    pub fn file(dir: &tempfile::TempDir, name: &str) -> String {
+        let path = dir.path().join(name);
+        std::fs::write(&path, b"not really audio").unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    const STAMP: Stamp = Stamp {
+        modified_ms: 1_700_000_000_000,
+        size: 4_000_000,
+    };
+
+    /// Another mapping than the default.
+    pub fn custom_mapping() -> TagMapping {
+        let mut mapping = TagMapping::default();
+        mapping.title.clear();
+        mapping
+    }
+
+    fn titles(library: &Library) -> Vec<(String, Option<Stamp>, bool)> {
+        (library.entries())
+            .map(|e| (e.track.title.clone(), e.stamp, e.missing))
+            .collect()
+    }
+
+    #[test]
+    fn the_milongas_files_it_lacks_are_added_once_with_their_stamps() {
+        let tracks = [track("/m/a.mp3", "A"), track("/m/b.mp3", "B")];
+        let mut library = Library::default();
+        let known = || tracks.iter().map(|t| (t.path.as_str(), t, Some(STAMP)));
+        let mapping = TagMapping::default();
+
+        let learned = library.add_known(known(), &mapping);
+        assert_eq!(
+            learned,
+            Learned {
+                added: 2,
+                shown: true,
+                saved: true
+            }
+        );
+        // Again (the same milonga, changed): nothing new.
+        assert_eq!(library.add_known(known(), &mapping), Learned::default());
+
+        let view = library.view();
+        let shown: Vec<&str> = view.tracks.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(shown, ["A", "B"], "in path order");
+        assert!(!view.tracks[0].missing);
+        assert_eq!(view.tracks[0].year, Some(1944));
+        assert_eq!(view.problem, None);
+        assert_eq!(library.entries().next().unwrap().stamp, Some(STAMP));
+    }
+
+    #[test]
+    fn tags_read_with_another_mapping_are_read_again_at_the_next_look() {
+        let a = track("/m/a.mp3", "A");
+        let b = track("/m/b.mp3", "B");
+        // Empty: it takes the milonga's mapping, whatever it is.
+        let mut library = Library::default();
+        library.add_known([(a.path.as_str(), &a, Some(STAMP))], &custom_mapping());
+        assert_eq!(library.mapping(), &custom_mapping());
+        assert_eq!(library.entries().next().unwrap().stamp, Some(STAMP));
+        // The DJ goes back to the usual mapping: every file is read again.
+        assert!(library.to_check(&TagMapping::default()).reads_all());
+
+        // Read with another one than its own: kept without their stamp.
+        library.add_known([(b.path.as_str(), &b, Some(STAMP))], &TagMapping::default());
+        assert_eq!(library.mapping(), &custom_mapping());
+        assert_eq!(library.entries().nth(1).unwrap().stamp, None);
+    }
+
+    #[test]
+    fn a_missing_file_the_milonga_finds_is_there_again_with_its_newer_tags() {
+        let mut library = Library::new(
+            ["/m/a.mp3", "/m/b.mp3"].map(|path| Entry {
+                track: track(path, "As read"),
+                stamp: Some(STAMP),
+                missing: true,
+            }),
+            TagMapping::default(),
+        );
+        let (a, b) = (track("/m/a.mp3", "A"), track("/m/b.mp3", "B"));
+        let changed = Stamp { size: 1, ..STAMP };
+
+        // The same file: its own tags kept, only shown as there.
+        let mapping = TagMapping::default();
+        let learned = library.add_known([("/m/a.mp3", &a, Some(STAMP))], &mapping);
+        assert_eq!(
+            learned,
+            Learned {
+                added: 0,
+                shown: true,
+                saved: false
+            }
+        );
+        // Changed while away: the milonga's tags, newer, are taken.
+        let learned = library.add_known([("/m/b.mp3", &b, Some(changed))], &mapping);
+        assert!(learned.shown && learned.saved);
+        assert_eq!(
+            titles(&library),
+            [
+                ("As read".into(), Some(STAMP), false),
+                ("B".into(), Some(changed), false)
+            ]
+        );
+    }
+
+    #[test]
+    fn tags_read_again_after_a_write_back_replace_its_own() {
+        let mut library = Library::new(
+            [Entry {
+                track: track("/m/a.mp3", "Old"),
+                stamp: None,
+                missing: true,
+            }],
+            TagMapping::default(),
+        );
+        let mapping = TagMapping::default();
+        assert!(library.renew("/m/a.mp3", &track("/m/a.mp3", "New"), Some(STAMP), &mapping));
+        assert_eq!(titles(&library), [("New".into(), Some(STAMP), false)]);
+        // Read with another mapping: read again at the next look.
+        library.renew(
+            "/m/a.mp3",
+            &track("/m/a.mp3", "New"),
+            Some(STAMP),
+            &custom_mapping(),
+        );
+        assert_eq!(library.entries().next().unwrap().stamp, None);
+        // One it hasn't: not added.
+        let other = track("/elsewhere.mp3", "X");
+        assert!(!library.renew("/elsewhere.mp3", &other, Some(STAMP), &mapping));
+        assert_eq!(library.len(), 1);
+    }
+}

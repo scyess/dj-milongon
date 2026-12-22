@@ -348,7 +348,7 @@ fn save_via_copy(
 /// Renames `copy` over `path`. On Windows, a moment after the copy was
 /// closed, an antivirus scan or the search indexer may still have it open:
 /// tried a few times.
-fn replace_file(copy: &Path, path: &Path) -> io::Result<()> {
+pub(crate) fn replace_file(copy: &Path, path: &Path) -> io::Result<()> {
     #[cfg(windows)]
     for _ in 0..4 {
         match std::fs::rename(copy, path) {
@@ -364,7 +364,7 @@ fn replace_file(copy: &Path, path: &Path) -> io::Result<()> {
 /// Makes the rename itself last through a power loss, as far as the system
 /// allows (best effort: the write is done either way). macOS and Linux
 /// only: NTFS journals the rename.
-fn sync_folder(path: &Path) {
+pub(crate) fn sync_folder(path: &Path) {
     #[cfg(unix)]
     if let Some(folder) = path.parent() {
         let _ = File::open(folder).and_then(|folder| folder.sync_all());

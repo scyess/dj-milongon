@@ -50,7 +50,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
   - Every header field (orchestra, singer, years, style, genre, in that order) shows only when the tanda has it.
   - Its look (background color, an image fitted inside it and how far it fades into that color, font, main text and highlight colors) is saved in the milonga file, set in the side panel's Display section (which also opens the display, as does the 🖥️ by the milonga's name). A tanda or cortina slot can have its own look, used while it plays (its tab's Display section: "Use Milonga Display" unchecked); between items the display keeps the last item's look, and when stopped shows the milonga's. The fonts are bundled, so they work offline.
 - **Preview:** a second audio output (headphones), independent of the main output.
-- **No library:** tracks are dragged from Finder (files or folders) straight onto the milonga. There is no separate track library or index.
+- **Playlist Library** (milestone 11, in progress): one for the app, not anyone's or any milonga's; on the milonga's left (it folds away to a strip, and is resized by its border). Its Tracks tab lists every track the DJ may choose from, with each track's tags kept in `library.json` (the app's data folder) and read again only once its file changed (looked at again at each start, and after the tag mapping changes). Every file of the open milonga that exists is in it: opening a milonga, dropping tracks into it, undo and redo add those it lacks ("Added N tracks to the library.", for a few seconds); tags read with another tag mapping than the library's are read again at its next look. Tracks are also still dragged from Finder (files or folders) straight onto the milonga.
 - **Track references:** absolute file paths. Missing files are flagged and can't be played. "Repair milonga" (tooltip "Try to find missing files"), or a missing row's "Repair" after its MISSING tag (only that row), looks for them by name in a folder the DJ chooses and its subfolders, preferring the file whose folders best match the old path (`tracks/find.rs`).
 
 ## Architecture
@@ -58,7 +58,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
 ```
 src-tauri/src/
   lib.rs                Tauri setup: plugins, windows, registering the commands
-  commands/             the commands the page calls: thin Tauri wiring (mod, milonga, playback, settings, display, menu: left out of
+  commands/             the commands the page calls: thin Tauri wiring (mod, milonga, library, playback, settings, display, menu: left out of
                         the coverage minimum; integration tests cover the key joins) around state.rs (AppState: the locks and the rules that
                         don't need Tauri) and error.rs (CommandError), which have unit tests and count toward coverage
   tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping),
@@ -70,6 +70,13 @@ src-tauri/src/
                         display's look), file.rs (only place that reads/writes .milonga files).
                         Plain data: depends on nothing else
   metadata/derive.rs    PURE functions: tanda/display derivation + override layering
+  library/              the Playlist Library: mod.rs (its tracks by path, each with its tags and its file's stamp, `tracks::Stamp`, taken
+                        before the tags are read; taking the open milonga's files, a missing one found there again), check.rs (looking at
+                        its files again, the slow part without a lock; a newer check stops an older one), file.rs (only place that reads
+                        or writes library.json: flushed to the disk, then renamed into place; one damaged is set aside, one partly read
+                        is copied aside, one from a newer app or unreadable for now is left alone and not saved), store.rs (LibraryStore:
+                        its lock, its folder's lock against a second copy of the app, and the thread that writes it a moment after each
+                        change and as the app exits)
   session.rs            the open milonga + MilongaView (uses milonga, metadata, tracks, recovery); session/: edit.rs (the edits,
                         applying them, undo and redo), history.rs (the copies of the milonga undo keeps, in memory), focus.rs (where
                         each change shows, for the page to take the DJ there), repair.rs ("Try to find missing files": which are
@@ -96,7 +103,11 @@ src-tauri/src/
 src/
   ipc/                  typed wrappers over invoke(); components never call invoke() directly
   shared/               helpers used by several features (useDragResize.ts and resize.ts: what every resize handle shares, the
-                        dragging, clamping and arrow keys; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings, About and the display's dialog (`useModal`: open, close, the focus given back); ProblemBanner.tsx: the warning when something went wrong inside the app; textField.ts: ⌘Z in a text field is its typing's; platform.ts: ⌘ on a Mac, Ctrl elsewhere; listening.ts: listening to Rust, stoppable even before it's ready)
+                        dragging, clamping and arrow keys; PanelDivider.tsx and panelWidth.ts: the border of a panel beside the milonga, the
+                        side panel's and the library's; trackCells.css: the title cell and MISSING tag every track table shares; useSize.ts: an element's size; modal.ts and ModalDialog.tsx: the modal windows, Settings, About and the display's dialog (`useModal`: open, close, the focus given back); ProblemBanner.tsx: the warning when something went wrong inside the app; textField.ts: ⌘Z in a text field is its typing's; platform.ts: ⌘ on a Mac, Ctrl elsewhere; listening.ts: listening to Rust, stoppable even before it's ready)
+  library/              the library panel (WithLibrary.tsx: the main window's panes, the library beside the milonga; LibraryPanel.tsx:
+                        folding, the Tracks tab; LibraryTracks.tsx: its list, making only the rows in view; libraryStore.ts;
+                        LibraryDivider.tsx and libraryWidth.ts: its border and the window's columns)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
   milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; SideDivider.tsx and sideWidth.ts: the border that resizes it; panel/: one file per tab's view
@@ -111,9 +122,9 @@ src/
 Rules:
 
 - Domain logic lives in pure Rust modules with unit tests. The UI renders and sends user actions to Rust; it doesn't reimplement derivation rules. Nor does it work out where an edit moved things: each tanda, track and cortina slot has an id while the app runs (`ItemId`, in the view, never saved), and the side panel's selection follows its item by id (`selectionAfter`), as playback does.
-- The playback engine owns audio state and **sends events** (`playback`, `preview`, and `output-back` when a lost device is back) to the main window. The display window gets only `display`, which Rust sends when what it shows changes, and `display-look`. It loads the background image through the asset protocol, which Rust opens for the milonga's images only, file by file (the main window's previews use it too).
-- The audio thread never waits on a lock: controllers talk to decks only through channels. Locks in `AppState` are taken in one order: session, player, preview, outputs, settings, display. Never hold one while waiting on the main thread (building a menu, a window call that answers from it): the main thread's handlers take them too (the menu's takes settings). The Edit menu's own small lock (`UndoMenu`, in menu.rs) and the silence cache's (`SilenceCache`, playback/silence.rs: the files measured ahead for "Minimum gap") are outside that order: each is never held while taking another, reading a file or waiting on anything.
-- No dependency cycles between modules. Rust layers, bottom up: `tracks`, `milonga`, `problems` → `metadata`, `recovery` → `playback`, `session` → `display`, `settings` → `monitor_names` → `commands`. In the UI, `milonga/` may use `player/` and `display/`'s `LookEditor` (the look controls, for a tanda's or cortina's own look), never the reverse; `App` wires them together.
+- The playback engine owns audio state and **sends events** (`playback`, `preview`, and `output-back` when a lost device is back) to the main window, as the library sends `library` when it changes. The display window gets only `display`, which Rust sends when what it shows changes, and `display-look`. It loads the background image through the asset protocol, which Rust opens for the milonga's images only, file by file (the main window's previews use it too).
+- The audio thread never waits on a lock: controllers talk to decks only through channels. Locks in `AppState` are taken in one order: session, library, player, preview, outputs, settings, display. Never hold one while waiting on the main thread (building a menu, a window call that answers from it): the main thread's handlers take them too (the menu's takes settings). The Edit menu's own small lock (`UndoMenu`, in menu.rs) and the silence cache's (`SilenceCache`, playback/silence.rs: the files measured ahead for "Minimum gap") are outside that order: each is never held while taking another, reading a file or waiting on anything.
+- No dependency cycles between modules. Rust layers, bottom up: `tracks`, `milonga`, `problems` → `metadata`, `recovery`, `library` → `playback`, `session` → `display`, `settings` → `monitor_names` → `commands` (the library and the open milonga meet only there). In the UI, `milonga/` may use `player/` and `display/`'s `LookEditor` (the look controls, for a tanda's or cortina's own look), never the reverse; `library/` uses neither, nor they it; `App` wires them together.
 - Each window may call only the app commands its capability allows (`src-tauri/capabilities/`; the display window gets just the five it uses). A new command goes in a file of `commands/`, in `generate_handler!` (`lib.rs`, by its full path: `commands::<file>::<name>`), in `COMMANDS` (`command_names.rs`, read by `build.rs`), and in the capability of each window that calls it (`allow-<command>`, dashes for underscores); otherwise Tauri refuses it. `tests/permissions.rs` checks they agree. When removing or renaming one, also delete `src-tauri/permissions/autogenerated/` (the build never removes old files there, so a stale one can hide a mistake until a fresh clone).
 - Both windows have a content policy (`app.security.csp` in `tauri.conf.json`): the pages may load and run only the app's own files, images also through the asset protocol (the background image), and connect only to Rust (IPC). No inline scripts or styles (React's style props are fine), no `data:` (Vite inlines no assets: `assetsInlineLimit: 0`), nothing from outside. It applies only to built apps: `tauri dev` loads the pages straight from Vite, without it. So check a change that loads something new on `npm run tauri build -- --debug` (it keeps the Web Inspector). `tests/content_policy.rs` keeps it from loosening.
 - A failure the DJ isn't shown at once (a best-effort step, a deck event that couldn't be handled) is recorded with `state.problems().record(operation, reason)`, not printed or dropped: `problems.log` is what's left to look at after an event. Never record a track's path or a device's name.
@@ -160,8 +171,8 @@ Phase 2 (`docs/DJ Milongón Phase 2.md`), one milestone per section:
 
 8. Bug fixes and missed requirements ✅ (one postponed)
 9. Small utility changes ✅
-10. Small new features (in progress)
-11. Playlist Library
+10. Small new features ✅ (one shelved)
+11. Playlist Library (in progress)
 12. Import and export
 13. Sound visualization and modulation
 

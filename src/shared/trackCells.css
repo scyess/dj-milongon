@@ -1,0 +1,31 @@
+/* What the app's track tables share (a tanda's, the library's): the title
+   cell, whose text gives way (…) to the marks after it, and the MISSING
+   tag. */
+
+.title-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title-cell > :not(.title-text) {
+  flex: none;
+}
+
+.badge-missing {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--error);
+  color: var(--pane-bg);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  text-transform: uppercase;
+}

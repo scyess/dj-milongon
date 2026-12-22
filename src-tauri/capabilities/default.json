@@ -26,6 +26,7 @@
     "allow-milonga-write-tags",
     "allow-milonga-repair",
     "allow-repair-folder",
+    "allow-library-view",
     "allow-preferences",
     "allow-preferences-set",
     "allow-audio-volumes",

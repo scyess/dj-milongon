@@ -26,6 +26,7 @@ pub const COMMANDS: &[&str] = &[
     "milonga_write_tags",
     "milonga_repair",
     "repair_folder",
+    "library_view",
     "preferences",
     "preferences_set",
     "audio_volumes",

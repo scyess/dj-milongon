@@ -23,9 +23,9 @@ use crate::milonga::model::{
     EditError, ItemId, Milonga, OwnLook, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
 };
 use crate::recovery::Snapshot;
-use crate::tracks::Track;
 use crate::tracks::tags::{TagMapping, TagSources, read_track};
 use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
+use crate::tracks::{Stamp, Track};
 
 mod edit;
 mod focus;
@@ -181,6 +181,9 @@ pub enum SessionError {
 struct FileInfo {
     track: Track,
     missing: bool,
+    /// Its stamp just before its tags were read (`None`: not known, as for
+    /// a dropped file, read by `tracks::read_dropped`).
+    stamp: Option<Stamp>,
 }
 
 /// The tags of some files, read with [`read_files`] (the slow part, done
@@ -364,6 +367,7 @@ impl Session {
             let info = FileInfo {
                 track,
                 missing: false,
+                stamp: None,
             };
             self.keep_file(path, info);
         }
@@ -392,6 +396,23 @@ impl Session {
             session: self.id,
             version: self.version,
         }
+    }
+
+    /// The milonga's files that were there when last read, with their tags
+    /// and stamps (each as often as it's used): those the library must have.
+    pub fn existing_files(&self) -> impl Iterator<Item = (&str, &Track, Option<Stamp>)> {
+        self.milonga.paths().filter_map(|path| {
+            let info = self.files.get(path).filter(|info| !info.missing)?;
+            Some((path, &info.track, info.stamp))
+        })
+    }
+
+    /// The tags and stamp of the file at `path`, if the milonga has read it
+    /// and it was there.
+    pub fn existing_file(&self, path: &str) -> Option<(&Track, Option<Stamp>)> {
+        (self.files.get(path))
+            .filter(|info| !info.missing)
+            .map(|info| (&info.track, info.stamp))
     }
 
     /// Whether the milonga refers to the file at `path`.
@@ -431,12 +452,18 @@ impl Session {
     /// singer clears the tags down to the one it was read from, and the
     /// singer may then come from a later tag (see `tracks::write`). A blank
     /// title isn't written, so its override stays.
-    pub fn write_tags(&mut self, at: TrackPos, mapping: &TagMapping) -> Result<(), SessionError> {
+    ///
+    /// The file written, if any (none: no override to write).
+    pub fn write_tags(
+        &mut self,
+        at: TrackPos,
+        mapping: &TagMapping,
+    ) -> Result<Option<String>, SessionError> {
         let (tanda, index) = at.get();
         let track = self.milonga.track(tanda, index)?.clone();
         let writes = writes_for(&track.overrides);
         if writes.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let path = Path::new(&track.path);
         if !path.is_file() {
@@ -449,7 +476,7 @@ impl Session {
         self.keep_file(track.path.clone(), reread);
         self.milonga.set_track_overrides(tanda, index, remaining)?;
         self.dirty = true;
-        Ok(())
+        Ok(Some(track.path))
     }
 
     pub fn milonga(&self) -> &Milonga {
@@ -571,6 +598,7 @@ impl Session {
         self.files.get(path).cloned().unwrap_or_else(|| FileInfo {
             track: placeholder_track(Path::new(path)),
             missing: true,
+            stamp: None,
         })
     }
 }
@@ -631,17 +659,20 @@ fn remaining_overrides(overrides: &TrackOverrides, written: &[FieldWrite]) -> Tr
     }
 }
 
+/// A file's tags, its stamp taken first (a change while they're read is
+/// then seen as one later).
 fn read_file(path: &Path, mapping: &TagMapping) -> FileInfo {
-    if path.is_file() {
-        FileInfo {
+    match Stamp::of(path) {
+        Some(stamp) => FileInfo {
             track: read_track(path, mapping),
             missing: false,
-        }
-    } else {
-        FileInfo {
+            stamp: Some(stamp),
+        },
+        None => FileInfo {
             track: placeholder_track(path),
             missing: true,
-        }
+            stamp: None,
+        },
     }
 }
 
@@ -1965,6 +1996,26 @@ mod tests {
         assert_eq!(there.view().fade_ms, 4500);
         there.save(None).unwrap();
         assert_eq!(file::load(&path).unwrap().fade_ms(), 4500);
+    }
+
+    #[test]
+    fn the_files_the_library_must_have_are_those_there_when_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let there = dir.path().join("there.mp3").to_string_lossy().into_owned();
+        std::fs::write(&there, b"").unwrap();
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![
+            TrackRef::new(there.clone()),
+            TrackRef::new("/gone/Vals.mp3"),
+            TrackRef::new(there.clone()),
+        ]));
+        let session = Session::recovered(milonga, None, &TagMapping::default());
+        let files: Vec<&str> = session.existing_files().map(|(path, ..)| path).collect();
+        assert_eq!(files, [there.as_str(), there.as_str()]);
+        let (track, stamp) = session.existing_file(&there).unwrap();
+        assert_eq!(track.title, "there");
+        assert_eq!(stamp, Stamp::of(Path::new(&there)));
+        assert!(session.existing_file("/gone/Vals.mp3").is_none());
     }
 
     #[test]

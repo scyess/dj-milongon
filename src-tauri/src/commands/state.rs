@@ -9,11 +9,13 @@ use crate::playback::silence::SilenceMeter;
 /// App-wide state, registered with Tauri in `lib.rs` and looked up by commands.
 ///
 /// Locks are always taken in this order, so two threads can never wait on
-/// each other: session, player, preview, outputs, settings, display.
+/// each other: session, library, player, preview, outputs, settings, display.
 pub struct AppState {
     // A Mutex, like a `synchronized` block guarding the field. Unlike Java,
     // the data is *inside* the lock, so it can't be touched without locking.
     session: Mutex<Session>,
+    /// The Playlist Library, its lock and its file.
+    library: LibraryStore,
     player: Mutex<Player>,
     preview: Mutex<Preview>,
     outputs: Mutex<Outputs>,
@@ -75,10 +77,16 @@ impl AppState {
         let (outputs, events) = Outputs::new(parts.outputs);
         let problems = ProblemLog::start();
         let recovery = RecoveryCopy::start(problems.clone(), recovery::QUIET, recovery::MAX_WAIT);
+        let library = LibraryStore::start(
+            problems.clone(),
+            crate::library::store::QUIET,
+            crate::library::store::MAX_WAIT,
+        );
         let state = Self {
             // A placeholder: `use_settings` replaces it with one that has
             // the DJ's default fade time, before the window can ask for it.
             session: Mutex::new(Session::with_fade_ms(DEFAULT_FADE_MS)),
+            library,
             player: Mutex::new(Player::new(parts.player_files, parts.silence)),
             preview: Mutex::new(Preview::new(parts.preview_files)),
             outputs: Mutex::new(outputs),
@@ -126,6 +134,11 @@ impl AppState {
         self.session.lock().map_err(|_| CommandError::Poisoned)
     }
 
+    /// The library, locked.
+    pub(super) fn library_locked(&self) -> Result<MutexGuard<'_, Library>, CommandError> {
+        self.library.lock().ok_or(CommandError::Poisoned)
+    }
+
     pub(super) fn player(&self) -> Result<MutexGuard<'_, Player>, CommandError> {
         self.player.lock().map_err(|_| CommandError::Poisoned)
     }
@@ -154,6 +167,69 @@ impl AppState {
     /// The copy of unsaved changes, for after a crash.
     pub fn recovery(&self) -> &RecoveryCopy {
         &self.recovery
+    }
+
+    /// The Playlist Library, and its file.
+    pub fn library(&self) -> &LibraryStore {
+        &self.library
+    }
+
+    /// The open milonga (`session`, locked by the caller) changed: the
+    /// library takes its files (every one that exists must be in it). What
+    /// that changed.
+    pub(super) fn library_learns(&self, session: &Session) -> Result<Learned, CommandError> {
+        // Settings before the library is locked: they come after it.
+        let mapping = self.tag_mapping()?;
+        let learned = (self.library_locked()?).add_known(session.existing_files(), &mapping);
+        if learned.saved {
+            self.library.changed();
+        }
+        Ok(learned)
+    }
+
+    /// The file at `path` had its tags written and read again by the open
+    /// milonga (`session`, locked by the caller): the library takes them.
+    /// Whether it had the file.
+    pub(super) fn library_renews(
+        &self,
+        session: &Session,
+        path: &str,
+    ) -> Result<bool, CommandError> {
+        let Some((track, stamp)) = session.existing_file(path) else {
+            return Ok(false);
+        };
+        let mapping = self.tag_mapping()?;
+        let renewed = self.library_locked()?.renew(path, track, stamp, &mapping);
+        if renewed {
+            self.library.changed();
+        }
+        Ok(renewed)
+    }
+
+    /// Looks at the library's files again: those gone are flagged, those
+    /// changed (or all, for a new tag mapping) read again, with no lock
+    /// held meanwhile. A newer check stops this one. Whether what the page
+    /// shows changed.
+    pub(super) fn check_library(&self) -> Result<bool, CommandError> {
+        let mine = self.library.begin_check();
+        let asked = {
+            let mapping = self.tag_mapping()?;
+            self.library_locked()?.to_check(&mapping)
+        };
+        if asked.is_empty() {
+            return Ok(false);
+        }
+        let stop = || !self.library.is_latest_check(mine);
+        let Some(checked) = crate::library::check::check(asked, stop) else {
+            return Ok(false);
+        };
+        // Read before the library is locked: settings come after it.
+        let mapping = self.tag_mapping()?;
+        let applied = self.library_locked()?.use_checked(checked, &mapping);
+        if applied.saved {
+            self.library.changed();
+        }
+        Ok(applied.shown)
     }
 
     /// Puts `milonga` in place of the open one (`session`, locked by the
@@ -321,6 +397,65 @@ mod tests {
     }
 
     #[test]
+    fn the_milongas_files_that_exist_join_the_library_and_gone_ones_are_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        let there = dir.path().join("there.mp3").to_string_lossy().into_owned();
+        std::fs::write(&there, b"").unwrap();
+        let state = state();
+        state.library().use_file(dir.path().join("library.json"));
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![
+            TrackRef::new(there.clone()),
+            TrackRef::new("/gone/Vals.mp3"),
+        ]));
+        let session = Session::recovered(milonga, None, &TagMapping::default());
+        assert_eq!(state.library_learns(&session).unwrap().added, 1);
+        assert_eq!(
+            state.library_learns(&session).unwrap(),
+            Learned::default(),
+            "already in it"
+        );
+        state.library().flush();
+        assert!(dir.path().join("library.json").exists());
+
+        // Looked at again: nothing changed, then the file is gone.
+        assert!(!state.check_library().unwrap());
+        std::fs::remove_file(&there).unwrap();
+        assert!(state.check_library().unwrap());
+        assert!(state.library_locked().unwrap().view().tracks[0].missing);
+        // Back (a drive plugged in again) and opened in a milonga: there again.
+        std::fs::write(&there, b"").unwrap();
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new(there.clone())]));
+        let session = Session::recovered(milonga, None, &TagMapping::default());
+        assert!(state.library_learns(&session).unwrap().shown);
+        assert!(!state.library_locked().unwrap().view().tracks[0].missing);
+        // An empty library has nothing to look at.
+        let empty = self::state();
+        assert!(!empty.check_library().unwrap());
+    }
+
+    #[test]
+    fn tags_written_back_reach_the_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let there = dir.path().join("there.mp3").to_string_lossy().into_owned();
+        std::fs::write(&there, b"").unwrap();
+        let state = state();
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new(there.clone())]));
+        let session = Session::recovered(milonga, None, &TagMapping::default());
+        // Not in the library yet: nothing to renew.
+        assert!(!state.library_renews(&session, &there).unwrap());
+        state.library_learns(&session).unwrap();
+        assert!(state.library_renews(&session, &there).unwrap());
+        assert!(
+            !state
+                .library_renews(&session, "/not/in/the/milonga.mp3")
+                .unwrap()
+        );
+    }
+
+    #[test]
     fn playback_views_say_once_the_app_fell_behind() {
         let state = state();
         let session = state.session().unwrap();
@@ -348,6 +483,7 @@ mod tests {
             let _ = scope
                 .spawn(|| {
                     let _session = state.session.lock();
+                    let _library = state.library.lock();
                     let _player = state.player.lock();
                     let _preview = state.preview.lock();
                     let _outputs = state.outputs.lock();
@@ -358,6 +494,10 @@ mod tests {
                 .join();
         });
         assert!(matches!(state.session(), Err(CommandError::Poisoned)));
+        assert!(matches!(
+            state.library_locked(),
+            Err(CommandError::Poisoned)
+        ));
         assert!(matches!(state.player(), Err(CommandError::Poisoned)));
         assert!(matches!(state.preview(), Err(CommandError::Poisoned)));
         assert!(matches!(state.outputs(), Err(CommandError::Poisoned)));

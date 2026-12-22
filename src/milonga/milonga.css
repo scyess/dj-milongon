@@ -465,35 +465,6 @@
   font-style: italic;
 }
 
-/* A track's title cell: the title shrinks (…), the marks after it don't. */
-.title-cell {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.title-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.title-cell > :not(.title-text) {
-  flex: none;
-}
-
-.badge-missing {
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: var(--error);
-  color: var(--pane-bg);
-  font-size: 10px;
-  font-style: normal;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
 /* Column widths; the title takes whatever is left. */
 .track-list .col-index {
   width: 32px;
@@ -575,38 +546,6 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 10px 300px;
-}
-
-/* A strip of its own, so a double-click on it lands on nothing else: a
-   faint grip in its middle, the accent line on hover, focus or drag. */
-.side-divider {
-  position: relative;
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.side-divider::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 3px;
-  width: 2px;
-  height: 28px;
-  margin-top: -14px;
-  border-left: 2px dotted var(--border);
-}
-
-.side-divider:hover::after,
-.side-divider:focus-visible::after,
-.side-divider:active::after {
-  top: 0;
-  height: 100%;
-  margin-top: 0;
-  border-left: 2px solid var(--accent);
-}
-
-.side-divider:focus-visible {
-  outline: none;
 }
 
 .milonga-body > .milonga-scroll,

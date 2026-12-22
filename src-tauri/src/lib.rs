@@ -1,9 +1,10 @@
 //! DJ Milongón core. Tauri commands (in `commands`) stay thin; domain logic
-//! lives in the other modules (tracks, milonga, metadata, session, playback,
-//! display, settings).
+//! lives in the other modules (tracks, milonga, metadata, library, session,
+//! playback, display, settings).
 
 pub mod commands;
 pub mod display;
+pub mod library;
 pub mod metadata;
 pub mod milonga;
 pub mod monitor_names;
@@ -25,7 +26,8 @@ use tauri::{Emitter, Manager, Runtime};
 pub struct Folders {
     /// The problem log.
     pub logs: PathBuf,
-    /// The recovery copies of unsaved changes (in `recovery/`).
+    /// The recovery copies of unsaved changes (in `recovery/`), and the
+    /// library (`library.json`).
     pub data: PathBuf,
     /// The settings.
     pub config: PathBuf,
@@ -97,6 +99,9 @@ pub fn app<R: Runtime>(
                     .record("copying the settings from the earlier folder", err);
             }
             state.use_settings(settings::settings_path(&folders.config))?;
+            // The library, then its files looked at again (in the background).
+            state.library().use_file(folders.data.join("library.json"));
+            commands::library::check_library(app.handle());
             commands::settings::apply_saved_appearance(app.handle());
             commands::run_event_loops(app.handle(), events);
             more_setup(app.handle())?;
@@ -129,6 +134,7 @@ pub fn app<R: Runtime>(
             commands::milonga::milonga_write_tags,
             commands::milonga::milonga_repair,
             commands::milonga::repair_folder,
+            commands::library::library_view,
             commands::playback::playback_view,
             commands::playback::playback_play_from,
             commands::playback::playback_transport,
@@ -197,9 +203,12 @@ pub fn run() {
         .run(|app, event| {
             // Quitting (⌘Q closes the main window first, which asks about
             // unsaved changes; the Dock's Quit, or logging out, doesn't): a
-            // change still waiting to be copied is written now.
+            // change still waiting to be copied is written now, and the
+            // library's.
             if let tauri::RunEvent::Exit = event {
-                app.state::<AppState>().recovery().flush();
+                let state = app.state::<AppState>();
+                state.recovery().flush();
+                state.library().flush();
             }
         });
 }

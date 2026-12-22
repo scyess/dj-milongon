@@ -12,6 +12,7 @@ import { displayHandlers } from "../test/display";
 import { DEVICES, makePlayback, nowPlaying, playerHandlers } from "../test/player";
 import { settingsHandlers } from "../test/settings";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
+import { libraryHandlers } from "../test/library";
 import {
   initialPlayerState,
   updateKeptStore,
@@ -46,6 +47,7 @@ async function setup(handlers: Handlers = {}) {
     ...playerHandlers(),
     ...displayHandlers(),
     ...settingsHandlers(),
+    ...libraryHandlers(),
     ...handlers,
   });
   render(<App />);
