@@ -1,3 +1,4 @@
+import { useSavedTandasStore } from "./savedTandasStore";
 import { setLibraryFocus } from "../ipc/library";
 
 /**
@@ -10,6 +11,15 @@ export const LIBRARY_ATTRIBUTE = "data-library";
 /** Whether the keyboard is in the library's panel. */
 export function libraryHasFocus(): boolean {
   return document.activeElement?.closest(`[${LIBRARY_ATTRIBUTE}]`) != null;
+}
+
+/**
+ * Whether ⌘Z and the Edit menu's Undo are the library's in the main
+ * window: the keyboard in its panel, on its Tracks tab (its undo is its
+ * tracks' adds and removes; on the Tandas tab, the milonga's).
+ */
+export function libraryTakesUndo(): boolean {
+  return libraryHasFocus() && useSavedTandasStore.getState().tab === "tracks";
 }
 
 /** What Rust was last told, and how many times it's been told. */

@@ -421,7 +421,7 @@ fn tracks_are_added_to_the_library_removed_from_it_and_with_the_milonga_put_back
     let undone = invoke(&main, "library_undo", json!({})).unwrap();
     assert_eq!(
         undone,
-        json!({ "action": "Remove from Library", "kept": 0, "milongaChanged": true })
+        json!({ "action": "Remove from Library", "kept": 0, "milongaChanged": true, "notesChanged": false })
     );
     let library = invoke(&main, "library_view", json!({})).unwrap();
     assert_eq!(library["tracks"].as_array().unwrap().len(), 2);
@@ -523,6 +523,61 @@ fn a_tanda_saved_to_the_library_goes_into_the_milonga_again_linked() {
             .unwrap()
             .contains("isn't in the library")
     );
+}
+
+#[test]
+fn the_library_pops_out_into_its_own_window_and_drags_a_saved_tanda_back() {
+    let app = TestApp::start();
+    let main = app.main();
+    let popped = events(&main, "library-window");
+    invoke(&main, "library_window_open", json!({})).unwrap();
+    assert_eq!(next(&popped), json!(true));
+    assert_eq!(
+        invoke(&main, "library_window_is_open", json!({})),
+        Ok(json!(true))
+    );
+    let library = app.app.get_webview_window("library").unwrap();
+    // Both windows hear of the library.
+    let (here, there) = (events(&main, "library"), events(&library, "library"));
+    let track = app.track("tagged.flac");
+    let view = drop_tracks(&main, &[&track]);
+    assert_eq!(
+        (next(&here), next(&there)),
+        (json!({ "added": 1 }), json!({ "added": 1 }))
+    );
+
+    // The filter set in one window: the other hears it, and asks for it.
+    let filtered = events(&library, "library-filter");
+    let filter =
+        json!({ "orchestra": ["Osvaldo Pugliese"], "singer": [], "genre": [], "years": "" });
+    invoke(&main, "library_filter_set", json!({ "filter": filter })).unwrap();
+    assert_eq!(next(&filtered), filter);
+    assert_eq!(invoke(&library, "library_filter", json!({})), Ok(filter));
+
+    // A tanda saved, then dragged from the library's window: its file,
+    // dropped on the milonga, goes in as the saved tanda.
+    let saving = json!({
+        "tanda": view["tandas"][0]["id"], "name": "Pugliese 44",
+        "orchestra": null, "genre": null, "replace": false,
+    });
+    invoke(&main, "tanda_to_library", saving).unwrap();
+    let id = invoke(&library, "saved_tandas", json!({})).unwrap()[0]["id"].clone();
+    let file = invoke(&library, "saved_tanda_drag_file", json!({ "id": id })).unwrap();
+    let dropped = invoke(
+        &main,
+        "milonga_drop",
+        json!({ "paths": [file], "target": { "kind": "newTanda" } }),
+    )
+    .unwrap();
+    assert_eq!(dropped["added"], 1);
+    let tandas = dropped["view"]["tandas"].as_array().unwrap();
+    assert_eq!(tandas.len(), 2);
+    assert_eq!(tandas[1]["libraryLink"]["name"], "Pugliese 44");
+
+    // Closed from its own "Back" button: allowed to it. (Tauri's test
+    // runtime neither closes a window nor reports it destroyed, which is
+    // how the main window hears of it.)
+    invoke(&library, "library_window_close", json!({})).unwrap();
 }
 
 #[test]

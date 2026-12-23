@@ -121,6 +121,75 @@ impl SavedTandas {
     }
 }
 
+/// A saved tanda dragged out of the library's own window: the system's
+/// drag carries files only, so it's a small file naming it (`<name>.savedtanda`,
+/// its id inside), which the milonga takes as the saved tanda.
+pub const DRAG_EXTENSION: &str = "savedtanda";
+
+/// A dragged saved tanda's file's first line.
+const DRAG_HEADER: &str = "DJ Milongón saved tanda";
+
+/// The text of a dragged saved tanda's file.
+pub fn drag_text(id: &str) -> String {
+    format!("{DRAG_HEADER}\n{id}\n")
+}
+
+/// A dragged saved tanda's file's name: its name, without what a file
+/// name can't hold (nor a name Windows keeps for itself, "Con" or "Aux").
+pub fn drag_file_name(name: &str) -> String {
+    let kept: String = (name.chars())
+        .filter(|c| c.is_alphanumeric() || " -_.,'()".contains(*c))
+        .take(60)
+        .collect();
+    let kept = kept.trim().trim_matches('.');
+    let reserved = |stem: &str| {
+        let stem = stem.to_ascii_uppercase();
+        ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.as_bytes()[3].is_ascii_digit())
+    };
+    let stem = if kept.is_empty() || reserved(kept) {
+        "Saved tanda"
+    } else {
+        kept
+    };
+    format!("{stem}.{DRAG_EXTENSION}")
+}
+
+/// Whether `id` is one this app makes (`new_id`: hex digits and a dash),
+/// and so safe as a folder's name: one from a hand-edited file may not be.
+pub fn plain_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+/// The saved tanda dropped files name: one file, a dragged saved tanda's.
+pub fn dropped_id(paths: &[impl AsRef<Path>]) -> Option<String> {
+    match paths {
+        [path] => dragged_id(path.as_ref()),
+        _ => None,
+    }
+}
+
+/// The saved tanda a dropped file names, if it's one (by its extension and
+/// first line; only its first kilobyte is read).
+pub fn dragged_id(path: &Path) -> Option<String> {
+    use std::io::Read;
+    if path.extension().is_none_or(|e| e != DRAG_EXTENSION) {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(1024)
+        .read_to_string(&mut text)
+        .ok()?;
+    let mut lines = text.lines();
+    (lines.next()? == DRAG_HEADER)
+        .then(|| lines.next().map(str::trim).filter(|id| !id.is_empty()))?
+        .map(str::to_owned)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +234,33 @@ mod tests {
         assert!(saved.remove(&id));
         assert!(!saved.remove(&id));
         assert_eq!(saved.all().len(), 1);
+    }
+
+    #[test]
+    fn a_dragged_saved_tanda_is_a_small_file_naming_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = drag_file_name("Pugliese 44: Morán/Chanel?");
+        assert_eq!(name, "Pugliese 44 MoránChanel.savedtanda");
+        assert_eq!(drag_file_name(" ../ "), "Saved tanda.savedtanda");
+        assert_eq!(drag_file_name("Con"), "Saved tanda.savedtanda");
+        assert_eq!(drag_file_name("com1"), "Saved tanda.savedtanda");
+        assert_eq!(drag_file_name("Comet"), "Comet.savedtanda");
+        assert!(plain_id(&new_id()));
+        assert!(!plain_id("../x") && !plain_id("/Users/x") && !plain_id(""));
+        let path = dir.path().join(&name);
+        std::fs::write(&path, drag_text("19a2b-0")).unwrap();
+        assert_eq!(dragged_id(&path).as_deref(), Some("19a2b-0"));
+        // Dropped alone: it; with other files, they're files.
+        assert_eq!(dropped_id(&[&path]).as_deref(), Some("19a2b-0"));
+        assert_eq!(dropped_id(&[&path, &path]), None);
+        // Another file of that extension, or one of another: not one.
+        let other = dir.path().join("x.savedtanda");
+        std::fs::write(&other, "something else\n19a2b-0\n").unwrap();
+        assert_eq!(dragged_id(&other), None);
+        let audio = dir.path().join("x.mp3");
+        std::fs::write(&audio, drag_text("19a2b-0")).unwrap();
+        assert_eq!(dragged_id(&audio), None);
+        assert_eq!(dragged_id(&dir.path().join("gone.savedtanda")), None);
     }
 
     #[test]

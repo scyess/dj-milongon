@@ -69,6 +69,7 @@ pub fn app<R: Runtime>(
 ) -> tauri::Builder<R> {
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_drag::init())
         // Managed before the app starts, for `setup` and every command. Tauri
         // creates the windows, then runs `setup` at once on the main thread,
         // before a page can call anything (its calls arrive on that thread):
@@ -101,6 +102,7 @@ pub fn app<R: Runtime>(
             state.use_settings(settings::settings_path(&folders.config))?;
             // The library, then its files looked at again (in the background).
             state.library().use_file(folders.data.join("library.json"));
+            commands::library_window::use_drag_folder(&state, &folders.data);
             // The open milonga's tandas are compared with the saved ones.
             state.sync_saved_tandas()?;
             commands::library::check_library(app.handle());
@@ -145,10 +147,16 @@ pub fn app<R: Runtime>(
             commands::library::library_notes,
             commands::library::library_set_comment,
             commands::library::library_set_rating,
+            commands::library::library_filter,
+            commands::library::library_filter_set,
             commands::tandas::saved_tandas,
             commands::tandas::tanda_to_library,
             commands::tandas::saved_tanda_remove,
             commands::tandas::milonga_insert_saved,
+            commands::library_window::library_window_is_open,
+            commands::library_window::library_window_open,
+            commands::library_window::library_window_close,
+            commands::library_window::saved_tanda_drag_file,
             commands::playback::playback_view,
             commands::playback::playback_play_from,
             commands::playback::playback_transport,
@@ -168,13 +176,19 @@ pub fn app<R: Runtime>(
             commands::display::display_look,
         ])
         .on_window_event(|window, event| {
+            commands::library_window::window_event(window, event);
             if let tauri::WindowEvent::Destroyed = event {
                 let app = window.app_handle();
                 if window.label() == commands::DISPLAY_WINDOW {
                     let _ = app.emit_to(commands::MAIN_WINDOW, commands::DISPLAY_OPEN_EVENT, false);
-                } else if let Some(display) = app.get_webview_window(commands::DISPLAY_WINDOW) {
-                    // The main window closed: the display goes with it, so the app quits.
-                    let _ = display.destroy();
+                } else if window.label() == commands::MAIN_WINDOW {
+                    // The main window closed: the display and the library's
+                    // own window go with it, so the app quits.
+                    for other in [commands::DISPLAY_WINDOW, commands::LIBRARY_WINDOW] {
+                        if let Some(other) = app.get_webview_window(other) {
+                            let _ = other.destroy();
+                        }
+                    }
                 }
             }
         })

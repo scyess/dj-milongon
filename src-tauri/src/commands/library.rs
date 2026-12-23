@@ -8,6 +8,7 @@ use super::library_state::{LibraryAdded, LibraryRemoval, LibraryUndone};
 use super::menu::show_undo_redo;
 use super::milonga::milonga_changed;
 use super::*;
+use crate::library::LibraryFilter;
 use crate::library::history::Way;
 use crate::library::notes::Note;
 use std::collections::BTreeMap;
@@ -15,6 +16,10 @@ use std::collections::BTreeMap;
 /// The event telling the main window the library changed (it asks for the
 /// library again), with how many tracks the open milonga added to it.
 pub const LIBRARY_EVENT: &str = "library";
+
+/// Sent to the other window showing the library when the comments or
+/// ratings changed in one: it asks for them again.
+pub const NOTES_EVENT: &str = "notes";
 
 /// What changed in the library.
 #[derive(Debug, Clone, Serialize, TS)]
@@ -46,7 +51,7 @@ pub(super) fn milonga_into_library<R: Runtime>(
     session: &Session,
 ) {
     match state.library_learns(session) {
-        Ok(Learned { added, shown, .. }) if shown => emit(
+        Ok(Learned { added, shown, .. }) if shown => emit_pages(
             app,
             LIBRARY_EVENT,
             &LibraryChanged {
@@ -70,7 +75,7 @@ pub(super) fn renew_in_library<R: Runtime>(
     path: &str,
 ) {
     match state.library_renews(session, path) {
-        Ok(true) => emit(app, LIBRARY_EVENT, &LibraryChanged { added: 0 }),
+        Ok(true) => emit_pages(app, LIBRARY_EVENT, &LibraryChanged { added: 0 }),
         Ok(false) => {}
         Err(err) => state
             .problems()
@@ -88,7 +93,7 @@ pub fn check_library<R: Runtime>(app: &AppHandle<R>) {
         .spawn(move || {
             let state = worker.state::<AppState>();
             match state.check_library() {
-                Ok(true) => emit(&worker, LIBRARY_EVENT, &LibraryChanged { added: 0 }),
+                Ok(true) => emit_pages(&worker, LIBRARY_EVENT, &LibraryChanged { added: 0 }),
                 Ok(false) => {}
                 Err(err) => state
                     .problems()
@@ -124,6 +129,7 @@ pub async fn library_add<R: Runtime>(
 #[tauri::command]
 pub async fn library_remove<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
     paths: Vec<String>,
     proceed: bool,
 ) -> Result<LibraryRemoval, CommandError> {
@@ -134,6 +140,7 @@ pub async fn library_remove<R: Runtime>(
         match removal {
             LibraryRemoval::Done { from_milonga, .. } if from_milonga > 0 => {
                 milonga_changed(&handle, state, &session)?;
+                library_window::tell_main(&handle, window.label());
             }
             _ => show_undo_redo(&handle, state.undo_labels(&session)),
         }
@@ -144,26 +151,39 @@ pub async fn library_remove<R: Runtime>(
 
 /// Takes back the library's last change (⌘Z while the keyboard is in it).
 #[tauri::command]
-pub async fn library_undo<R: Runtime>(app: AppHandle<R>) -> Result<LibraryUndone, CommandError> {
-    library_history(app, Way::Undo).await
+pub async fn library_undo<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+) -> Result<LibraryUndone, CommandError> {
+    library_history(app, window, Way::Undo).await
 }
 
 /// Makes the library's last undone change again (⇧⌘Z while the keyboard is in it).
 #[tauri::command]
-pub async fn library_redo<R: Runtime>(app: AppHandle<R>) -> Result<LibraryUndone, CommandError> {
-    library_history(app, Way::Redo).await
+pub async fn library_redo<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+) -> Result<LibraryUndone, CommandError> {
+    library_history(app, window, Way::Redo).await
 }
 
 async fn library_history<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
     way: Way,
 ) -> Result<LibraryUndone, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         let mut session = state.session()?;
         let done = state.library_step(&mut session, way)?;
+        // A comment's change undone or redone: the other window's comments
+        // are asked for again.
+        if done.notes_changed {
+            emit_others(&handle, Some(window.label()), NOTES_EVENT, &());
+        }
         if done.milonga_changed {
             milonga_changed(&handle, state, &session)?;
+            library_window::tell_main(&handle, window.label());
         } else {
             show_undo_redo(&handle, state.undo_labels(&session));
         }
@@ -197,6 +217,33 @@ fn show_history<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result<(), 
     Ok(())
 }
 
+/// Sent to the other window showing the library when its filter changed in
+/// one: the filter now.
+pub const LIBRARY_FILTER_EVENT: &str = "library-filter";
+
+/// What the Tracks tab's filter asks for (the same in both windows showing
+/// the library, for this run).
+#[tauri::command]
+pub async fn library_filter<R: Runtime>(app: AppHandle<R>) -> Result<LibraryFilter, CommandError> {
+    blocking(app, |state| Ok(state.library_locked()?.filter().clone())).await
+}
+
+/// The Tracks tab's filter changed: kept, and the other window told.
+#[tauri::command]
+pub async fn library_filter_set<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+    filter: LibraryFilter,
+) -> Result<(), CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        emit_others(&handle, Some(window.label()), LIBRARY_FILTER_EVENT, &filter);
+        state.library_locked()?.set_filter(filter);
+        Ok(())
+    })
+    .await
+}
+
 /// Every track's comments and ratings, by path (the app's).
 #[tauri::command]
 pub async fn library_notes<R: Runtime>(
@@ -212,6 +259,7 @@ pub async fn library_notes<R: Runtime>(
 #[tauri::command]
 pub async fn library_set_comment<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
     path: String,
     comment: Option<String>,
 ) -> Result<(), CommandError> {
@@ -219,6 +267,7 @@ pub async fn library_set_comment<R: Runtime>(
     blocking(app, move |state| {
         if state.set_comment(&path, comment)? {
             show_history(&handle, state)?;
+            emit_others(&handle, Some(window.label()), NOTES_EVENT, &());
         }
         Ok(())
     })
@@ -229,8 +278,15 @@ pub async fn library_set_comment<R: Runtime>(
 #[tauri::command]
 pub async fn library_set_rating<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
     path: String,
     rating: Option<u8>,
 ) -> Result<(), CommandError> {
-    blocking(app, move |state| state.set_rating(&path, rating)).await
+    let handle = app.clone();
+    blocking(app, move |state| {
+        state.set_rating(&path, rating)?;
+        emit_others(&handle, Some(window.label()), NOTES_EVENT, &());
+        Ok(())
+    })
+    .await
 }

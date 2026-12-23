@@ -381,3 +381,26 @@ body.dragging-tracks * {
 .library-tab-actions {
   justify-content: flex-end;
 }
+
+/* ⧉ (into its own window) beside « (fold away). */
+.library-header-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.library-pop-out {
+  padding: 0 8px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+/* The library's own window: the panel fills it. */
+.library-window {
+  height: 100vh;
+  display: flex;
+}
+
+.library-window .library-panel {
+  flex: 1;
+  padding-bottom: 8px;
+}

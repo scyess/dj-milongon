@@ -7,6 +7,7 @@ pub mod display;
 pub mod error;
 pub mod library;
 mod library_state;
+pub mod library_window;
 pub mod menu;
 pub mod milonga;
 pub mod playback;
@@ -95,6 +96,14 @@ pub const MAIN_WINDOW: &str = "main";
 /// The display window's label (Tauri's name for a window).
 pub const DISPLAY_WINDOW: &str = "display";
 
+/// The library's own window's label (the library popped out of the main
+/// window, milestone 11).
+pub const LIBRARY_WINDOW: &str = "library";
+
+/// The windows showing the library (the main window, and its own when
+/// popped out): what each hears of it.
+const PAGES: [&str; 2] = [MAIN_WINDOW, LIBRARY_WINDOW];
+
 /// Runs `work` on a blocking thread pool, so disk work never stalls Tauri's
 /// async runtime (which also serves the UI).
 async fn blocking<R: Runtime, T, F>(app: AppHandle<R>, work: F) -> Result<T, CommandError>
@@ -125,6 +134,28 @@ fn emit<R: Runtime, T: Serialize>(app: &AppHandle<R>, event: &str, payload: &T) 
     // Fails only if the window is gone, e.g. while the app quits. Sent by
     // reference: no copy of the view each time.
     let _ = app.emit_to(MAIN_WINDOW, event, payload);
+}
+
+/// Sends an event to the windows showing the library (the main window,
+/// and the library's own if open): the library, its saved tandas, the
+/// headphones' preview.
+fn emit_pages<R: Runtime, T: Serialize>(app: &AppHandle<R>, event: &str, payload: &T) {
+    emit_others(app, None, event, payload);
+}
+
+/// Sends an event to the windows showing the library but `from` (the
+/// window whose change it was, which knows already).
+fn emit_others<R: Runtime, T: Serialize>(
+    app: &AppHandle<R>,
+    from: Option<&str>,
+    event: &str,
+    payload: &T,
+) {
+    for page in PAGES.iter().filter(|page| Some(**page) != from) {
+        if app.get_webview_window(page).is_some() {
+            let _ = app.emit_to(*page, event, payload);
+        }
+    }
 }
 
 fn window_error(err: tauri::Error) -> CommandError {

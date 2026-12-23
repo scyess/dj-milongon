@@ -4,6 +4,7 @@ import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import type { Point } from "../ipc/fileDrop";
 import { clickMode } from "../shared/clickMode";
 import { pageDrag, type PageDragged } from "../shared/pageDrag";
+import { dragOut, isOwnWindow } from "./ownWindow";
 import { useLibraryStore } from "./libraryStore";
 
 /** How far the pointer must move before a press on a row is a drag (as in a tanda). */
@@ -57,7 +58,8 @@ export function tracksDrag(track: LibraryTrack): DragStart {
  * cortina slot, a new tanda, as files from Finder), or a saved tanda
  * (always a new tanda): pressed on a row and moved a few pixels,
  * the drag starts; where it's let go, the milonga takes them (through
- * `pageDrag`). Escape, letting go outside the window, or losing the button
+ * `pageDrag`; from the library's own window, by the system's drag:
+ * `ownWindow.ts`). Escape, letting go outside the window, or losing the button
  * (a menu, a touch turned scroll, another app) cancels it. A press that
  * doesn't move stays a click; the click that ends a drag is ignored.
  */
@@ -97,6 +99,14 @@ export function useRowDrag() {
       const taken = start.start();
       pressed.current = null;
       if (!taken) return;
+      if (isOwnWindow()) {
+        // The library's own window: the system's drag, to the main window.
+        justDragged.current = true;
+        void dragOut(taken.dragged, taken.label).then((error) => {
+          if (error) useLibraryStore.setState({ error });
+        });
+        return;
+      }
       document.body.classList.add("dragging-tracks");
       // Text selected before the drag began (those first pixels) goes.
       window.getSelection()?.removeAllRanges();

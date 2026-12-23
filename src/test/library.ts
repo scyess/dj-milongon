@@ -20,7 +20,7 @@ export function makeLibraryTrack(overrides: Partial<LibraryTrack> = {}): Library
 
 /** Answers the library's commands, for a library of `tracks` (none by default): nothing changes. */
 export function libraryHandlers(tracks: LibraryTrack[] = []) {
-  const nothing = { action: null, kept: 0, milongaChanged: false };
+  const nothing = { action: null, kept: 0, milongaChanged: false, notesChanged: false };
   return {
     library_view: () => ({ tracks }),
     library_add: () => ({ added: 0, already: 0, skipped: 0 }),
@@ -32,5 +32,8 @@ export function libraryHandlers(tracks: LibraryTrack[] = []) {
     library_set_comment: () => null,
     library_set_rating: () => null,
     saved_tandas: () => [],
+    library_filter: () => ({ orchestra: [], singer: [], genre: [], years: "" }),
+    library_filter_set: () => null,
+    library_window_is_open: () => false,
   };
 }

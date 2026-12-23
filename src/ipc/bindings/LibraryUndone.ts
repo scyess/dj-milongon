@@ -16,4 +16,9 @@ kept: number,
 /**
  * The milonga changed too (its rows put back, or taken out again).
  */
-milongaChanged: boolean, };
+milongaChanged: boolean, 
+/**
+ * A comment changed (the step was a comment's): the other window
+ * showing the library asks for the comments again.
+ */
+notesChanged: boolean, };

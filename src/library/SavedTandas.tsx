@@ -1,6 +1,7 @@
 import type { PointerEvent } from "react";
 import type { SavedTandaView } from "../ipc/bindings/SavedTandaView";
 import { describeTime } from "../shared/duration";
+import { prepareTandaDrag } from "./ownWindow";
 import { RowDragLabel } from "./RowDragLabel";
 import { useSavedTandasStore } from "./savedTandasStore";
 import { useRowDrag, type DragStart } from "./useRowDrag";
@@ -57,6 +58,7 @@ export function SavedTandas() {
                 onPointerDown={(event: PointerEvent<HTMLElement>) => {
                   const on = event.target instanceof Element ? event.target : null;
                   if (!on?.closest(".saved-tanda-remove")) {
+                    prepareTandaDrag(tanda.id);
                     press(savedTandaDrag(tanda))(event);
                   }
                 }}

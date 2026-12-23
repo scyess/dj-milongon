@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isTextField, undoOrRedo } from "./textField";
+import { historyKey, isTextField, undoOrRedo } from "./textField";
 
 describe("text fields", () => {
   afterEach(() => {
@@ -39,5 +39,30 @@ describe("text fields", () => {
     document.getElementById("name")!.focus();
     undoOrRedo("undo", milonga);
     expect(milonga).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("historyKey", () => {
+  const key = (key: string, more = {}) => ({
+    key,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...more,
+  });
+
+  it("reads ⌘Z and ⇧⌘Z on a Mac, and Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y elsewhere", () => {
+    expect(historyKey(key("z", { metaKey: true }), true)).toBe("undo");
+    expect(historyKey(key("Z", { metaKey: true, shiftKey: true }), true)).toBe("redo");
+    expect(historyKey(key("z", { ctrlKey: true }), false)).toBe("undo");
+    expect(historyKey(key("y", { ctrlKey: true }), false)).toBe("redo");
+  });
+
+  it("leaves other keys alone, and Ctrl+Y on a Mac (a text field's paste)", () => {
+    expect(historyKey(key("y", { ctrlKey: true }), true)).toBeNull();
+    expect(historyKey(key("z"), true)).toBeNull();
+    expect(historyKey(key("z", { metaKey: true, altKey: true }), true)).toBeNull();
+    expect(historyKey(key("s", { metaKey: true }), true)).toBeNull();
   });
 });

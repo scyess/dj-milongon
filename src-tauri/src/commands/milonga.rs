@@ -6,6 +6,7 @@ use super::library::{milonga_into_library, renew_in_library};
 use super::menu::{refresh_menu, show_undo_redo};
 use super::state::Swap;
 use super::*;
+use crate::library::saved::dropped_id;
 use crate::milonga::model::{ItemId, PathMove};
 use crate::session::{Focus, read_files};
 use crate::tracks::find::{Found, find_missing, written_name};
@@ -236,6 +237,11 @@ pub async fn milonga_repair<R: Runtime>(
                 .record("copying comments to a repaired file", err);
         }
         milonga_changed(&handle, state, &session)?;
+        if repaired > 0 {
+            // Their comments and ratings at the new paths, in the library's
+            // own window too.
+            emit_others(&handle, Some(MAIN_WINDOW), library::NOTES_EVENT, &());
+        }
         let names = |paths: Vec<String>| paths.iter().map(|p| written_name(p)).collect();
         Ok(Repaired {
             view: session.view(),
@@ -323,6 +329,18 @@ pub async fn milonga_drop<R: Runtime>(
     let handle = app.clone();
     blocking(app, move |state| {
         let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+        // A saved tanda dragged from the library's own window: it goes in
+        // as itself, a new tanda.
+        if let Some(id) = dropped_id(&paths) {
+            let (view, added) = tandas::insert_saved(&handle, state, &id, target)?;
+            let added = u32::try_from(added).unwrap_or(u32::MAX);
+            return Ok(DropResult {
+                view,
+                added,
+                skipped: 0,
+                unused: 0,
+            });
+        }
         // Reading tags is the slow part; done before taking the lock.
         let (dropped, mut session) =
             state.read_then_lock(|mapping| read_dropped(&paths, mapping))?;

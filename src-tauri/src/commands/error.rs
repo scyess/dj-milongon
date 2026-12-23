@@ -20,6 +20,10 @@ pub enum CommandError {
     NoSavedTanda,
     #[error("the library's saved tandas can't be saved now (the library says why)")]
     TandasNotSaved,
+    #[error("the tanda couldn't be made ready to drag: {0}")]
+    DragFile(std::io::Error),
+    #[error("internal error: no folder for dragged tandas")]
+    NoDragFolder,
     #[error("that folder isn't there any more")]
     NoFolder,
     #[error("there are no unsaved changes to restore")]

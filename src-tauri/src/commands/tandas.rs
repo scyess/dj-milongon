@@ -45,7 +45,7 @@ pub async fn tanda_to_library<R: Runtime>(
         let saving = state.save_tanda(&mut session, tanda, &as_saved, replace)?;
         if matches!(saving, TandaSaving::Done { .. }) {
             milonga_changed(&handle, state, &session)?;
-            emit(&handle, SAVED_TANDAS_EVENT, &());
+            emit_pages(&handle, SAVED_TANDAS_EVENT, &());
         }
         Ok(saving)
     })
@@ -57,20 +57,22 @@ pub async fn tanda_to_library<R: Runtime>(
 #[tauri::command]
 pub async fn saved_tanda_remove<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
     id: String,
 ) -> Result<(), CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         let mut session = state.session()?;
         state.remove_saved(&mut session, &id)?;
-        emit(&handle, SAVED_TANDAS_EVENT, &());
+        emit_pages(&handle, SAVED_TANDAS_EVENT, &());
+        library_window::tell_main(&handle, window.label());
         Ok(())
     })
     .await
 }
 
 /// Puts a saved tanda in the milonga as a new tanda, where it was dropped
-/// (`target`). Its files' tags are read with no lock held.
+/// (`target`), dragged within the main window.
 #[tauri::command]
 pub async fn milonga_insert_saved<R: Runtime>(
     app: AppHandle<R>,
@@ -79,13 +81,26 @@ pub async fn milonga_insert_saved<R: Runtime>(
 ) -> Result<MilongaView, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
-        let tanda = state.saved_tanda(&id)?;
-        let paths: Vec<&str> = tanda.tracks.iter().map(|t| t.path.as_str()).collect();
-        let (read, mut session) =
-            state.read_then_lock(|mapping| read_files(paths.iter().copied(), mapping))?;
-        session.insert_saved(&tanda, &id, target, read)?;
-        milonga_changed(&handle, state, &session)?;
-        Ok(session.view())
+        insert_saved(&handle, state, &id, target).map(|(view, _)| view)
     })
     .await
+}
+
+/// Puts the saved tanda `id` in the milonga as a new tanda at `target`
+/// (dragged within the main window, or from the library's own window as
+/// its file): the milonga now, and how many tracks it brought. Its files'
+/// tags are read with no lock held.
+pub(super) fn insert_saved<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+    id: &str,
+    target: DropTarget,
+) -> Result<(MilongaView, usize), CommandError> {
+    let tanda = state.saved_tanda(id)?;
+    let paths: Vec<&str> = tanda.tracks.iter().map(|t| t.path.as_str()).collect();
+    let (read, mut session) =
+        state.read_then_lock(|mapping| read_files(paths.iter().copied(), mapping))?;
+    session.insert_saved(&tanda, id, target, read)?;
+    milonga_changed(app, state, &session)?;
+    Ok((session.view(), tanda.tracks.len()))
 }

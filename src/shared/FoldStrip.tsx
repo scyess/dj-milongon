@@ -11,6 +11,8 @@ export function FoldStrip({
   icon,
   onOpen,
   button,
+  action,
+  note,
 }: {
   /** The panel's id (the strip takes it while it's folded). */
   id: string;
@@ -18,9 +20,13 @@ export function FoldStrip({
   name: string;
   icon: string;
   onOpen: () => void;
-  button: RefObject<HTMLButtonElement | null>;
+  button?: RefObject<HTMLButtonElement | null>;
+  /** What its button does, if not "Show the <name>". */
+  action?: string;
+  /** Something gone wrong to say (its button failed), under it. */
+  note?: string | null;
 }) {
-  const label = `Show the ${name.toLowerCase()}`;
+  const label = action ?? `Show the ${name.toLowerCase()}`;
   return (
     <aside className="fold-strip" id={id} aria-label={name}>
       <button
@@ -35,6 +41,11 @@ export function FoldStrip({
       >
         <span aria-hidden="true">{icon}</span> {name}
       </button>
+      {note && (
+        <p className="fold-note" role="alert">
+          {note}
+        </p>
+      )}
     </aside>
   );
 }

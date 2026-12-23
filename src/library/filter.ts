@@ -1,4 +1,5 @@
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
+import type { LibraryFilter } from "../ipc/bindings/LibraryFilter";
 
 /**
  * The Tracks tab's filter (the owner's rules, 2026-12-21): orchestras,
@@ -13,11 +14,9 @@ export type FilterField = "orchestra" | "singer" | "genre";
 
 export const FILTER_FIELDS: readonly FilterField[] = ["orchestra", "singer", "genre"];
 
-/** What's picked in each list, and the years typed. */
-export type LibraryFilter = Record<FilterField, string[]> & {
-  /** "1942", "1938–1945", "1940–" or "–1945" (a hyphen works too); blank: any. */
-  years: string;
-};
+// What's picked in each list, and the years typed: Rust's type, which
+// keeps it for the run, the same in the main window and the library's own.
+export type { LibraryFilter };
 
 export const NO_FILTER: LibraryFilter = { orchestra: [], singer: [], genre: [], years: "" };
 
@@ -196,4 +195,15 @@ export function spellingOf(tracks: LibraryTrack[], field: FilterField, value: st
   return spellings.size === 0
     ? value
     : spelling(spellings, new Intl.Collator(undefined, { sensitivity: "base" }));
+}
+
+/** Whether two filters ask for the same. */
+export function sameFilter(a: LibraryFilter, b: LibraryFilter): boolean {
+  return (
+    a.years === b.years &&
+    FILTER_FIELDS.every(
+      (field) =>
+        a[field].length === b[field].length && a[field].every((value, i) => value === b[field][i]),
+    )
+  );
 }

@@ -8,7 +8,8 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react()],
 
-  // Two pages: the main window, and the display window for the dancers.
+  // Three pages: the main window, the display window for the dancers, and
+  // the library's own window (popped out of the main window).
   build: {
     // No module-preload polyfill: the app's webviews support preloading,
     // and it would put Vite's own code in the app, which
@@ -19,7 +20,7 @@ export default defineConfig(() => ({
     // only the app's own files.
     assetsInlineLimit: 0,
     rollupOptions: {
-      input: { main: "index.html", display: "display.html" },
+      input: { main: "index.html", display: "display.html", library: "library.html" },
     },
   },
 

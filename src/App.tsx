@@ -5,8 +5,10 @@ import { getAppVersion } from "./ipc/commands";
 import type { FileMenu } from "./ipc/bindings/FileMenu";
 import { onEditMenu, onFileMenu } from "./ipc/milonga";
 import { onCloseRequested } from "./ipc/window";
-import { libraryHasFocus } from "./library/focus";
+import { libraryTakesUndo } from "./library/focus";
 import { useLibraryStore, whenMilongaChanges } from "./library/libraryStore";
+import { useOtherWindow } from "./library/useOtherWindow";
+import { onMilongaChanged } from "./ipc/libraryWindow";
 import { WithLibrary } from "./library/WithLibrary";
 import { useNotesStore } from "./notes/notesStore";
 import { MilongaPane } from "./milonga/MilongaPane";
@@ -16,8 +18,7 @@ import { playStart, selectedFile } from "./milonga/selection";
 import { PlayerBar } from "./player/PlayerBar";
 import { modalOpen } from "./shared/modal";
 import { listening } from "./shared/listening";
-import { MAC } from "./shared/platform";
-import { undoOrRedo } from "./shared/textField";
+import { historyKey, undoOrRedo } from "./shared/textField";
 import { usePreferencesStore } from "./settings/preferencesStore";
 import { AboutDialog } from "./about/AboutDialog";
 import { usePlayerStore } from "./player/playerStore";
@@ -35,25 +36,24 @@ import "./App.css";
 function history(kind: "undo" | "redo") {
   undoOrRedo(kind, () => {
     if (modalOpen()) return;
-    // The library's own, while the keyboard is in it (the owner's rule).
-    if (libraryHasFocus()) void useLibraryStore.getState()[kind]();
+    // The library's own, while the keyboard is in its Tracks tab (the
+    // owner's rule).
+    if (libraryTakesUndo()) void useLibraryStore.getState()[kind]();
     else void useMilongaStore.getState()[kind]();
   });
 }
 
 /** ⌘N / ⌘O / ⌘S / ⇧⌘S, ⌘Z / ⇧⌘Z (Ctrl on Windows, and Ctrl+Y). */
 function handleShortcut(event: KeyboardEvent) {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-  const key = event.key.toLowerCase();
-  // On a Mac, Ctrl+Y isn't Redo: in a text field it pastes what Ctrl+K cut.
-  const redoY = key === "y" && event.ctrlKey && !event.metaKey && !MAC;
-  const kind = key === "z" ? (event.shiftKey ? "redo" : "undo") : redoY ? "redo" : null;
+  const kind = historyKey(event);
   if (kind) {
     // The page takes the keys before the menu.
     event.preventDefault();
     history(kind);
     return;
   }
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+  const key = event.key.toLowerCase();
   // Never behind the Settings window.
   if (modalOpen()) return;
   const store = useMilongaStore.getState();
@@ -122,10 +122,16 @@ function App() {
   }, []);
 
   // A change to the library that changed the milonga too (tracks removed
-  // from both, or put back): the milonga is shown as it is now.
+  // from both, or put back): the milonga is shown as it is now. Made in the
+  // library's own window, Rust says so.
   useEffect(() => {
-    whenMilongaChanges(() => void useMilongaStore.getState().reread());
+    const reread = () => void useMilongaStore.getState().reread();
+    whenMilongaChanges(reread);
+    return listening(onMilongaChanged(reread));
   }, []);
+
+  // Comments, ratings and preferences changed in the library's own window.
+  useOtherWindow();
 
   // Unsaved changes an earlier run left (a crash, a forced quit): offered
   // back once, at startup (after the milonga pane has loaded the milonga).

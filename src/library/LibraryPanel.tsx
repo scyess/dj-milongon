@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { onFileDrop } from "../ipc/fileDrop";
-import { onLibraryChanged } from "../ipc/library";
+import { onLibraryChanged, onLibraryFilter } from "../ipc/library";
 import { classNames } from "../shared/classNames";
 import { OWN_DROP_ATTRIBUTE, OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
 import { usePreferencesStore } from "../settings/preferencesStore";
-import { listening } from "../shared/listening";
+import { listening, listenThenAsk } from "../shared/listening";
 import { ColumnPicker } from "../shared/ColumnPicker";
 import { LIBRARY_COLUMNS } from "./columns";
 import { FilterBar } from "./FilterBar";
@@ -19,6 +19,8 @@ import { useLibraryStore } from "./libraryStore";
 import { useNotesStore } from "../notes/notesStore";
 import { onSavedTandasChanged } from "../ipc/tandas";
 import { SavedTandas } from "./SavedTandas";
+import { useLibraryWindowStore } from "./libraryWindowStore";
+import { isOwnDrag, isOwnWindow } from "./ownWindow";
 import { useSavedTandasStore, type LibraryTab } from "./savedTandasStore";
 import "./library.css";
 
@@ -30,8 +32,10 @@ const TABS: [LibraryTab, string][] = [
 
 /**
  * The Playlist Library, on the milonga's left: the DJ's tracks (every
- * track of a milonga opened or dropped into joins it). It folds away to a
- * strip, to give the milonga room, and opens again from it.
+ * track of a milonga opened or dropped into joins it), and its saved
+ * tandas. It folds away to a strip, to give the milonga room, and opens
+ * again from it; or it pops out into a window of its own (⧉), which it then
+ * fills (`isOwnWindow`), with a button back instead of «.
  */
 export function LibraryPanel({ id }: { id: string }) {
   const collapsed = usePreferencesStore((s) => s.preferences.libraryCollapsed);
@@ -47,6 +51,9 @@ export function LibraryPanel({ id }: { id: string }) {
   const tab = useSavedTandasStore((s) => s.tab);
   const saved = useSavedTandasStore((s) => s.tandas);
   const savedError = useSavedTandasStore((s) => s.error);
+  const windowError = useLibraryWindowStore((s) => s.error);
+  /** In the library's own window (popped out), not the main window's panel. */
+  const own = isOwnWindow();
   /** Files from Finder are being dragged over it. */
   const [dropHover, setDropHover] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -65,16 +72,16 @@ export function LibraryPanel({ id }: { id: string }) {
       void store().changed(added);
       loadSaved();
     });
-    const load = () => void store().load();
-    void started.then(load, load);
-    const savedStarted = onSavedTandasChanged(loadSaved);
-    void savedStarted.then(loadSaved, loadSaved);
-    const stop = listening(started);
-    const stopSaved = listening(savedStarted);
-    return () => {
-      stop();
-      stopSaved();
-    };
+    const stops = [
+      listenThenAsk(started, () => void store().load()),
+      listenThenAsk(onSavedTandasChanged(loadSaved), loadSaved),
+      // The filter, as the other window showing the library has it.
+      listenThenAsk(
+        onLibraryFilter((filter) => store().adoptFilter(filter)),
+        () => void store().loadFilter(),
+      ),
+    ];
+    return () => stops.forEach((stop) => stop());
   }, []);
 
   // Files and folders dropped from Finder onto it are added (the milonga
@@ -84,11 +91,13 @@ export function LibraryPanel({ id }: { id: string }) {
       panel.current?.contains(document.elementFromPoint(point.x, point.y)) ?? false;
     return listening(
       onFileDrop({
-        onOver: (point) => setDropHover(over(point)),
+        // Its own drag (in its own window) passing over it isn't a drop to take.
+        onOver: (point) => setDropHover(over(point) && !isOwnDrag()),
         onLeave: () => setDropHover(false),
         onDrop: (paths, point) => {
           setDropHover(false);
-          if (over(point)) void useLibraryStore.getState().add(paths);
+          // Its own drag let go over itself (in its own window) isn't a drop.
+          if (over(point) && !isOwnDrag()) void useLibraryStore.getState().add(paths);
         },
       }),
     );
@@ -109,19 +118,31 @@ export function LibraryPanel({ id }: { id: string }) {
   // list emptied, the panel folded) gives no blur.
   // Only on the Tracks tab: ⌘Z and the Edit menu are the library's undo
   // there (its tracks added and removed); on the Tandas tab, the milonga's.
+  // In its own window, Rust follows that window's keyboard instead: its
+  // Undo is always the library's there.
   const onTracks = tab === "tracks";
-  useEffect(() => tellFocus(onTracks && libraryHasFocus()));
+  const tell = (focused: boolean) => {
+    if (!own) tellFocus(focused);
+  };
+  useEffect(() => tell(onTracks && libraryHasFocus()));
+  // Popped out (or gone), the main window's panel no longer has the keyboard.
+  useEffect(
+    () => () => {
+      if (!isOwnWindow()) tellFocus(false);
+    },
+    [],
+  );
 
   const onFocus = () => {
     inside.current = true;
-    tellFocus(onTracks);
+    tell(onTracks);
   };
 
   /** The keyboard moved: Rust's Edit menu follows (told only of a change). */
   const onBlur = (event: FocusEvent<HTMLElement>) => {
     const to = event.relatedTarget;
     inside.current = to instanceof Node && event.currentTarget.contains(to);
-    tellFocus(onTracks && inside.current);
+    tell(onTracks && inside.current);
   };
 
   /** ⌘A anywhere in it (its buttons too) selects its tracks, not the page's text. */
@@ -145,7 +166,7 @@ export function LibraryPanel({ id }: { id: string }) {
     tandas: saved === null ? "" : saved.length.toLocaleString(),
   };
 
-  if (collapsed) {
+  if (collapsed && !own) {
     return (
       <FoldStrip id={id} name="Library" icon="📚" onOpen={() => fold(false)} button={toggle} />
     );
@@ -164,7 +185,35 @@ export function LibraryPanel({ id }: { id: string }) {
     >
       <div className="library-header">
         <h2>Library</h2>
-        <FoldButton id={id} name="Library" side="left" onFold={() => fold(true)} button={toggle} />
+        {own ? (
+          <button
+            type="button"
+            className="library-dock"
+            title="Put the library back in the main window (as closing this window does)"
+            onClick={() => void useLibraryWindowStore.getState().dock()}
+          >
+            ⇤ Back to the main window
+          </button>
+        ) : (
+          <span className="library-header-buttons">
+            <button
+              type="button"
+              className="library-pop-out"
+              aria-label="Open the library in its own window"
+              title="Open the library in its own window (on another screen, say)"
+              onClick={() => void useLibraryWindowStore.getState().popOut()}
+            >
+              ⧉
+            </button>
+            <FoldButton
+              id={id}
+              name="Library"
+              side="left"
+              onFold={() => fold(true)}
+              button={toggle}
+            />
+          </span>
+        )}
       </div>
       <div
         className="library-tabs"
@@ -194,9 +243,9 @@ export function LibraryPanel({ id }: { id: string }) {
           </button>
         ))}
       </div>
-      {(error ?? notesError ?? savedError ?? problem) && (
+      {(error ?? notesError ?? savedError ?? windowError ?? problem) && (
         <p className="library-error" role="alert">
-          {error ?? notesError ?? savedError ?? problem}
+          {error ?? notesError ?? savedError ?? windowError ?? problem}
         </p>
       )}
       {tab === "tracks" ? (

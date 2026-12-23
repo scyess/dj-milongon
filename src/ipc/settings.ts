@@ -77,3 +77,13 @@ export function showProblemLog(): Promise<void> {
   // (Not `emitTo("main", …)`: Tauri's test mocks don't support it.)
   return emit("open-settings", "problem-log" satisfies SettingsSection);
 }
+
+/**
+ * The preferences changed in the other window showing the library (its
+ * columns, the appearance...): the new ones.
+ */
+export function onPreferencesChanged(
+  handler: (preferences: Preferences) => void,
+): Promise<UnlistenFn> {
+  return listen<Preferences>("preferences", (event) => handler(event.payload));
+}

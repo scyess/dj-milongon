@@ -1,3 +1,4 @@
+import { listenThenAsk } from "../shared/listening";
 import { create, type StateCreator } from "zustand";
 import type { AudioDevicesView } from "../ipc/bindings/AudioDevicesView";
 import type { OutputRole } from "../ipc/bindings/OutputRole";
@@ -22,6 +23,11 @@ export type PlayerState = {
 
   /** Fetches the current state and subscribes to updates. Returns the unsubscribe. */
   start: () => Promise<() => void>;
+  /**
+   * Follows only the headphones' preview (the library's own window, whose
+   * 🎧 is all it plays): asks for it, and listens. Returns how to stop.
+   */
+  followPreview: () => () => void;
   /** Asks Rust for the state of both outputs (their devices and volumes too). */
   refresh: () => Promise<void>;
   /**
@@ -125,6 +131,16 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
       }
       await get().refresh();
       return () => unlisten.forEach((fn) => fn());
+    },
+
+    followPreview: () => {
+      const started = ipc.onPreview((preview) => set({ preview }));
+      const ask = () =>
+        void ipc.getPreview().then(
+          (preview) => set({ preview }),
+          (err: unknown) => set({ error: message(err) }),
+        );
+      return listenThenAsk(started, ask);
     },
 
     refresh: async () => {

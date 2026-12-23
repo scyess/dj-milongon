@@ -11,6 +11,7 @@ import {
   parseYears,
   spellingOf,
   type LibraryFilter,
+  sameFilter,
 } from "./filter";
 
 const TRACKS = [
@@ -166,5 +167,15 @@ describe("the library's filter", () => {
     expect(narrow(singers, "ODES").map((c) => c.value)).toEqual(["Alberto Podestá"]);
     expect(narrow(singers, "  ")).toHaveLength(4);
     expect(fold("Ñandú Pérez")).toBe("nandu perez");
+  });
+});
+
+describe("sameFilter", () => {
+  it("compares every list, in order, and the years", () => {
+    const filter = { orchestra: ["A"], singer: [], genre: ["Tango"], years: "1942" };
+    expect(sameFilter(filter, { ...filter, orchestra: ["A"] })).toBe(true);
+    expect(sameFilter(filter, { ...filter, orchestra: ["A", "B"] })).toBe(false);
+    expect(sameFilter(filter, { ...filter, genre: ["Vals"] })).toBe(false);
+    expect(sameFilter(filter, { ...filter, years: "1943" })).toBe(false);
   });
 });

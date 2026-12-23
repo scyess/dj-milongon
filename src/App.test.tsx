@@ -218,7 +218,12 @@ describe("App", () => {
       recovery_offer: () => null,
       milonga_view: () => saturday,
       milonga_undo: () => ({ view: saturday, action: null }),
-      library_undo: () => ({ action: "Add to Library", kept: 0, milongaChanged: false }),
+      library_undo: () => ({
+        action: "Add to Library",
+        kept: 0,
+        milongaChanged: false,
+        notesChanged: false,
+      }),
     });
     render(<App />);
     (await screen.findByRole("grid", { name: "Tracks" })).focus();
@@ -227,6 +232,50 @@ describe("App", () => {
     await act(() => emit("edit-menu", "redo"));
     await waitFor(() => expect(calls.some((c) => c.cmd === "library_redo")).toBe(true));
     expect(calls.some((c) => c.cmd === "milonga_undo" || c.cmd === "milonga_redo")).toBe(false);
+  });
+
+  it("gives ⌘Z to the milonga on the library's Tandas tab", async () => {
+    const user = userEvent.setup();
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      ...libraryHandlers([makeLibraryTrack()]),
+      app_version: () => "0.0.0",
+      recovery_offer: () => null,
+      milonga_view: () => saturday,
+      milonga_undo: () => ({ view: saturday, action: "Add Saved Tanda" }),
+    });
+    render(<App />);
+    await screen.findByRole("grid", { name: "Tracks" });
+    await user.click(screen.getByRole("tab", { name: /^Tandas/ }));
+    await user.keyboard("{Meta>}z{/Meta}");
+    await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_undo")).toBe(true));
+    expect(calls.some((c) => c.cmd === "library_undo")).toBe(false);
+  });
+
+  it("asks for the milonga again when the library's own window changed it", async () => {
+    let view = saturday;
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      ...libraryHandlers(),
+      app_version: () => "0.0.0",
+      recovery_offer: () => null,
+      milonga_view: () => view,
+    });
+    render(<App />);
+    await screen.findByRole("region", { name: "Tanda 1" });
+    const asked = calls.filter((c) => c.cmd === "milonga_view").length;
+    view = makeView({ name: "Saturday", path: "/m/Saturday.milonga", tandas: [] });
+    await act(() => emit("milonga-changed"));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "milonga_view").length).toBe(asked + 1),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Tanda 1" })).not.toBeInTheDocument(),
+    );
   });
 
   it("undoes and redoes with the keys and the Edit menu, saying what", async () => {

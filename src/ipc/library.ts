@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import type { LibraryAdded } from "./bindings/LibraryAdded";
 import type { LibraryChanged } from "./bindings/LibraryChanged";
+import type { LibraryFilter } from "./bindings/LibraryFilter";
 import type { LibraryRemoval } from "./bindings/LibraryRemoval";
 import type { LibraryUndone } from "./bindings/LibraryUndone";
 import type { LibraryView } from "./bindings/LibraryView";
@@ -79,4 +80,19 @@ export function confirmRemoval(count: number, inMilonga: number): Promise<boolea
     okLabel: "Remove",
     cancelLabel: "Cancel",
   });
+}
+
+/** What the Tracks tab's filter asks for (the same in both windows showing the library, for this run). */
+export function getLibraryFilter(): Promise<LibraryFilter> {
+  return invoke<LibraryFilter>("library_filter");
+}
+
+/** The Tracks tab's filter changed here: Rust keeps it, and tells the other window. */
+export function setLibraryFilter(filter: LibraryFilter): Promise<void> {
+  return invoke<void>("library_filter_set", { filter });
+}
+
+/** The filter changed in the other window showing the library. */
+export function onLibraryFilter(handler: (filter: LibraryFilter) => void): Promise<UnlistenFn> {
+  return listen<LibraryFilter>("library-filter", (event) => handler(event.payload));
 }

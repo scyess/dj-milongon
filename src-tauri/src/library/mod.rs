@@ -56,6 +56,22 @@ pub struct Library {
     notes: notes::Notes,
     /// Its saved tandas (the Tandas tab; saved in a file of their own).
     saved: saved::SavedTandas,
+    /// What its Tracks tab's filter asks for, the same in the main window
+    /// and the library's own: for this run only (not saved).
+    filter: LibraryFilter,
+}
+
+/// What the Tracks tab's filter asks for: what's picked in each list (any
+/// of them matching), and the years typed. The page applies it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LibraryFilter {
+    pub orchestra: Vec<String>,
+    pub singer: Vec<String>,
+    pub genre: Vec<String>,
+    /// "1942", "1938–1945", "1940–" or "–1945" (a hyphen works too);
+    /// blank: any.
+    pub years: String,
 }
 
 /// A track as the Tracks tab lists it.
@@ -113,7 +129,18 @@ impl Library {
             history: history::History::default(),
             notes: notes::Notes::default(),
             saved: saved::SavedTandas::default(),
+            filter: LibraryFilter::default(),
         }
+    }
+
+    /// What its Tracks tab's filter asks for now.
+    pub fn filter(&self) -> &LibraryFilter {
+        &self.filter
+    }
+
+    /// The filter changed (in either window showing the library).
+    pub fn set_filter(&mut self, filter: LibraryFilter) {
+        self.filter = filter;
     }
 
     /// Its saved tandas.
@@ -314,6 +341,19 @@ impl ReadPaths {
 pub(crate) mod tests {
     use super::*;
     use crate::tracks::tags::TagSources;
+
+    #[test]
+    fn its_filter_is_kept_for_the_run_and_starts_empty() {
+        let mut library = Library::default();
+        assert_eq!(library.filter(), &LibraryFilter::default());
+        let filter = LibraryFilter {
+            orchestra: vec!["Osvaldo Pugliese".into()],
+            years: "1943–1945".into(),
+            ..LibraryFilter::default()
+        };
+        library.set_filter(filter.clone());
+        assert_eq!(library.filter(), &filter);
+    }
 
     /// A track at `path`, titled `title`.
     pub fn track(path: &str, title: &str) -> Track {

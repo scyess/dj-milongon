@@ -40,6 +40,11 @@ export type PreferencesState = {
   change: (change: Partial<Preferences>) => Promise<void>;
   /** Asks for the cortina folder (Rust's dialog) and shows what Rust kept. */
   chooseCortinaFolder: () => Promise<void>;
+  /**
+   * The preferences as the other window showing the library changed them
+   * (each window sends them whole: the next change here starts from these).
+   */
+  adopt: (preferences: Preferences) => void;
 };
 
 export const initialPreferencesState = {
@@ -62,6 +67,12 @@ export const usePreferencesStore = create<PreferencesState>()((set, get) => {
       } catch (err) {
         set({ error: message(err) });
       }
+    },
+
+    adopt: (preferences) => {
+      // An answer to a change sent before is older than these.
+      latest += 1;
+      set({ preferences });
     },
 
     change: (change) => {

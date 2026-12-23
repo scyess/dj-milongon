@@ -6,7 +6,7 @@ import * as ipc from "../ipc/library";
 import type { ClickMode } from "../shared/clickMode";
 import { message } from "../shared/message";
 import { usePreferencesStore } from "../settings/preferencesStore";
-import { applyFilter, filtering, NO_FILTER, type LibraryFilter } from "./filter";
+import { applyFilter, filtering, NO_FILTER, sameFilter, type LibraryFilter } from "./filter";
 import { useNotesStore } from "../notes/notesStore";
 import { sameSort } from "../shared/sort";
 import { sortTracks, type LibrarySort } from "./sort";
@@ -87,9 +87,16 @@ export type LibraryState = {
   resortWaiting: boolean;
   /** Shows the list in the sort's order now, if a rating's change waits (the pointer left it). */
   resortNow: () => void;
-  /** Changes some of the filter; the selection keeps only tracks still shown. */
+  /**
+   * Changes some of the filter; the selection keeps only tracks still
+   * shown. Rust keeps it, the same in the other window showing the library.
+   */
   setFilter: (change: Partial<LibraryFilter>) => void;
   clearFilter: () => void;
+  /** Asks Rust for the filter (a window opening takes the other's). */
+  loadFilter: () => Promise<void>;
+  /** The filter as the other window showing the library changed it. */
+  adoptFilter: (filter: LibraryFilter) => void;
   /** The selected tracks, by path (only ones shown). */
   selected: string[];
   /** The track Shift-clicks (and Shift-arrows) count from. */
@@ -164,6 +171,19 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
       sorted = { tracks, sort, ratings, result: sortTracks(tracks, sort, notes.notes) };
     }
     return sorted.result;
+  };
+
+  /** The filter's changes on their way to Rust, one after the other (so it keeps the last). */
+  let sharing: Promise<void> = Promise.resolve();
+
+  /** Shows what `filter` shows, and has Rust keep it if it's new. */
+  const filterBy = (filter: LibraryFilter) => {
+    const changed = !sameFilter(filter, get().filter);
+    set(show(get().tracks ?? [], filter));
+    if (!changed) return;
+    sharing = sharing
+      .then(() => ipc.setLibraryFilter(filter))
+      .catch((err: unknown) => set({ error: message(err) }));
   };
 
   /**
@@ -241,9 +261,19 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
       set({ resortWaiting: false, ...show(get().tracks ?? [], get().filter) });
     },
 
-    setFilter: (change) => set(show(get().tracks ?? [], { ...get().filter, ...change })),
+    setFilter: (change) => filterBy({ ...get().filter, ...change }),
 
-    clearFilter: () => set(show(get().tracks ?? [], NO_FILTER)),
+    clearFilter: () => filterBy(NO_FILTER),
+
+    loadFilter: async () => {
+      try {
+        get().adoptFilter(await ipc.getLibraryFilter());
+      } catch (err) {
+        set({ error: message(err) });
+      }
+    },
+
+    adoptFilter: (filter) => set(show(get().tracks ?? [], filter)),
 
     click: (path, mode) => {
       const { selected, anchor } = get();

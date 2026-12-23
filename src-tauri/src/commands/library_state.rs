@@ -51,6 +51,9 @@ pub struct LibraryUndone {
     pub kept: u32,
     /// The milonga changed too (its rows put back, or taken out again).
     pub milonga_changed: bool,
+    /// A comment changed (the step was a comment's): the other window
+    /// showing the library asks for the comments again.
+    pub notes_changed: bool,
 }
 
 fn count(n: usize) -> u32 {
@@ -197,6 +200,7 @@ impl AppState {
         }
         Ok(LibraryUndone {
             action: done.as_ref().map(|done| done.action.to_owned()),
+            notes_changed: done.as_ref().is_some_and(|done| done.notes),
             kept: done.map_or(0, |done| count(done.kept)),
             milonga_changed,
         })
@@ -251,15 +255,24 @@ impl AppState {
         true
     }
 
+    /// The library's own window gained the keyboard (or lost it, or
+    /// closed): Edit → Undo and Redo are the library's while it has it.
+    /// Whether that's new.
+    pub(super) fn set_library_window_focused(&self, focused: bool) -> bool {
+        self.library_window_focused.swap(focused, Ordering::SeqCst) != focused
+    }
+
     /// What Edit → Undo and Redo would do now: the library's while the
-    /// keyboard is in it, else the open milonga's (`session`, locked by the
-    /// caller). Never fails: if the library can't be looked at (a crash
+    /// keyboard is in it (in the main window's library, or the library's own
+    /// window), else the open milonga's (`session`, locked by the caller). Never fails: if the library can't be looked at (a crash
     /// left it locked), it's recorded and the milonga's are shown.
     pub(super) fn undo_labels(
         &self,
         session: &Session,
     ) -> (Option<&'static str>, Option<&'static str>) {
-        if !self.library_focused.load(Ordering::Relaxed) {
+        if !self.library_focused.load(Ordering::Relaxed)
+            && !self.library_window_focused.load(Ordering::Relaxed)
+        {
             return session.undo_redo();
         }
         match self.library_locked() {
@@ -382,7 +395,8 @@ mod tests {
             LibraryUndone {
                 action: Some("Add to Library".into()),
                 kept: 1,
-                milonga_changed: false
+                milonga_changed: false,
+                notes_changed: false
             }
         );
         assert_eq!(
@@ -394,6 +408,12 @@ mod tests {
         assert_eq!(in_library(&state), [a, b]);
         // The keyboard back in the milonga: the menu is the milonga's.
         assert!(state.set_library_focused(false, 3));
+        // The library's own window with the keyboard: its again, until it
+        // loses it.
+        assert!(state.set_library_window_focused(true));
+        assert!(!state.set_library_window_focused(true));
+        assert_eq!(state.undo_labels(&session).0, Some("Add to Library"));
+        assert!(state.set_library_window_focused(false));
         // An older message, arriving late: ignored.
         assert!(!state.set_library_focused(true, 2));
         assert_eq!(state.undo_labels(&session), (None, None));
@@ -495,6 +515,10 @@ mod tests {
 
         let undone = state.library_step(&mut session, Way::Undo).unwrap();
         assert_eq!(undone.action.as_deref(), Some("Edit Comment"));
+        assert!(
+            undone.notes_changed,
+            "the other window asks for the comments again"
+        );
         let old = note("/old/a.mp3").unwrap();
         assert_eq!((old.comment, old.rating), (None, Some(4)));
     }

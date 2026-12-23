@@ -32,8 +32,9 @@ const CLEAR_RECENT_MENU_ID: &str = "clear-recent";
 const UNDO_MENU_ID: &str = "undo";
 const REDO_MENU_ID: &str = "redo";
 
-/// The event asking the main window to undo or redo ([`EditMenu`]): in a
-/// text field being typed in, its typing; otherwise the milonga's change.
+/// The event asking the window with the keyboard to undo or redo
+/// ([`EditMenu`]): in a text field being typed in, its typing; otherwise
+/// the milonga's change, or the library's (in its own window, or its panel).
 const EDIT_MENU_EVENT: &str = "edit-menu";
 
 /// An Edit menu item, for the page to do.
@@ -231,19 +232,25 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
                 let _ = app.emit_to(MAIN_WINDOW, FILE_MENU_EVENT, action);
             }
             UNDO_MENU_ID | REDO_MENU_ID => {
-                // Only for the main window itself. With a Save or Open panel
-                // up (a sheet on it, macOS), ⌘Z is the panel's typing, whose
-                // Undo this menu took the system's place of: never the
-                // milonga's change behind it.
-                if !main.is_focused().unwrap_or(false) {
+                // For the window with the keyboard: the main window, or the
+                // library's own (its undo). With a Save or Open panel up (a
+                // sheet on the main window, macOS), ⌘Z is the panel's
+                // typing, whose Undo this menu took the system's place of:
+                // never the milonga's change behind it.
+                let library = app.get_webview_window(LIBRARY_WINDOW);
+                let to = if library.is_some_and(|w| w.is_focused().unwrap_or(false)) {
+                    LIBRARY_WINDOW
+                } else if main.is_focused().unwrap_or(false) {
+                    MAIN_WINDOW
+                } else {
                     return;
-                }
+                };
                 let action = if id == UNDO_MENU_ID {
                     EditMenu::Undo
                 } else {
                     EditMenu::Redo
                 };
-                let _ = app.emit_to(MAIN_WINDOW, EDIT_MENU_EVENT, action);
+                let _ = app.emit_to(to, EDIT_MENU_EVENT, action);
             }
             CLEAR_RECENT_MENU_ID => {
                 let state = app.state::<AppState>();

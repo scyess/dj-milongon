@@ -24,6 +24,37 @@ const DISPLAY_PERMISSIONS: &[&str] = &[
     "allow-display-leave-fullscreen",
 ];
 
+/// What the library's own window may do: listen for the library and the
+/// preview, ask its questions and choose folders, drag files out by the
+/// system's drag, and call the commands its panel uses.
+const LIBRARY_PERMISSIONS: &[&str] = &[
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:webview:allow-internal-toggle-devtools",
+    "dialog:allow-open",
+    "dialog:allow-message",
+    "drag:allow-start-drag",
+    "allow-library-view",
+    "allow-library-add",
+    "allow-library-remove",
+    "allow-library-undo",
+    "allow-library-redo",
+    "allow-library-notes",
+    "allow-library-set-comment",
+    "allow-library-set-rating",
+    "allow-library-filter",
+    "allow-library-filter-set",
+    "allow-saved-tandas",
+    "allow-saved-tanda-remove",
+    "allow-saved-tanda-drag-file",
+    "allow-library-window-close",
+    "allow-preview-view",
+    "allow-preview-play",
+    "allow-preview-control",
+    "allow-preferences",
+    "allow-preferences-set",
+];
+
 fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap()
 }
@@ -225,9 +256,12 @@ fn invoked() -> BTreeSet<String> {
                 rest
             };
             // Prettier may break the line after `(`.
+            // A plugin's own command (`plugin:drag|start_drag`) is the
+            // plugin's, allowed by its own permission: not an app command.
             if let Some(call) = rest.trim_start().strip_prefix('(')
                 && let Some(quoted) = call.trim_start().strip_prefix('"')
                 && let Some(name) = quoted.split('"').next()
+                && !name.starts_with("plugin:")
             {
                 names.insert(name.to_owned());
             }
@@ -287,4 +321,15 @@ fn the_display_window_may_do_only_what_it_needs() {
         .map(ToString::to_string)
         .collect();
     assert_eq!(granted("display"), own);
+}
+
+#[test]
+fn the_library_window_may_do_only_what_its_panel_needs() {
+    let own: BTreeSet<String> = LIBRARY_PERMISSIONS
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(granted("library"), own);
+    // Every one of its commands is an app command.
+    assert!(commands_in(&granted("library")).is_subset(&declared()));
 }

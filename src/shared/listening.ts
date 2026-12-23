@@ -25,3 +25,13 @@ export function listening(started: Promise<() => void>): () => void {
     stop = undefined;
   };
 }
+
+/**
+ * Listens, then asks (once listening, or once it failed to): what Rust
+ * has now, without missing a change between the two. Returns how to stop
+ * listening, as {@link listening}.
+ */
+export function listenThenAsk(started: Promise<() => void>, ask: () => void): () => void {
+  void started.then(ask, ask);
+  return listening(started);
+}

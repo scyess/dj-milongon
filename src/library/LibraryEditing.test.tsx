@@ -374,8 +374,18 @@ describe("the library's own undo", () => {
     const milonga = vi.fn();
     whenMilongaChanges(milonga);
     const calls = setup({
-      library_undo: () => ({ action: "Remove from Library", kept: 0, milongaChanged: true }),
-      library_redo: () => ({ action: "Add to Library", kept: 0, milongaChanged: false }),
+      library_undo: () => ({
+        action: "Remove from Library",
+        kept: 0,
+        milongaChanged: true,
+        notesChanged: false,
+      }),
+      library_redo: () => ({
+        action: "Add to Library",
+        kept: 0,
+        milongaChanged: false,
+        notesChanged: false,
+      }),
     });
     await screen.findByText("Recuerdo");
     const before = calls.filter((c) => c.cmd === "library_notes").length;
@@ -388,7 +398,12 @@ describe("the library's own undo", () => {
     expect(notice()).toHaveTextContent("Redone: Add to Library.");
     expect(milonga).toHaveBeenCalledOnce();
     expect(
-      describeStep("Undone", { action: "Add to Library", kept: 2, milongaChanged: false }),
+      describeStep("Undone", {
+        action: "Add to Library",
+        kept: 2,
+        milongaChanged: false,
+        notesChanged: false,
+      }),
     ).toBe("Undone: Add to Library. 2 tracks stayed: the milonga has them.");
   });
 

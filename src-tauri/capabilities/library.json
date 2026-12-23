@@ -1,0 +1,33 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "library",
+  "description": "The library's own window (popped out of the main window): listening for the library and the preview, its questions and folder choice, the system drag of files out of it, and the commands its panel uses. Not core:default, which would also let it replace the app menu.",
+  "windows": ["library"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:webview:allow-internal-toggle-devtools",
+    "dialog:allow-open",
+    "dialog:allow-message",
+    "drag:allow-start-drag",
+    "allow-library-view",
+    "allow-library-add",
+    "allow-library-remove",
+    "allow-library-undo",
+    "allow-library-redo",
+    "allow-library-notes",
+    "allow-library-set-comment",
+    "allow-library-set-rating",
+    "allow-library-filter",
+    "allow-library-filter-set",
+    "allow-saved-tandas",
+    "allow-saved-tanda-remove",
+    "allow-saved-tanda-drag-file",
+    "allow-library-window-close",
+    "allow-preview-view",
+    "allow-preview-play",
+    "allow-preview-control",
+    "allow-preferences",
+    "allow-preferences-set"
+  ]
+}

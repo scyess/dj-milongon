@@ -25,10 +25,15 @@ pub async fn preferences<R: Runtime>(app: AppHandle<R>) -> Result<Preferences, C
     blocking(app, |state| Ok(state.settings()?.get().preferences.clone())).await
 }
 
+/// Sent to the other window showing the library when the preferences
+/// changed in one (its columns, the appearance...): the new preferences.
+pub const PREFERENCES_EVENT: &str = "preferences";
+
 /// Changes the DJ's preferences, and remembers them for the next launch.
 #[tauri::command]
 pub async fn preferences_set<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
     preferences: Preferences,
 ) -> Result<Preferences, CommandError> {
     let preferences = preferences.tidy();
@@ -50,7 +55,16 @@ pub async fn preferences_set<R: Runtime>(
     if kept.appearance != before {
         apply_appearance(&handle, kept.appearance);
     }
+    preferences_changed(&handle, window.label(), &kept);
     Ok(kept)
+}
+
+/// The preferences changed (by the window `from`): the other window
+/// showing the library keeps them too. Each window sends them whole, so
+/// neither may hold ones older than the other's: every command that
+/// changes them tells it so, through here.
+fn preferences_changed<R: Runtime>(app: &AppHandle<R>, from: &str, kept: &Preferences) {
+    emit_others(app, Some(from), PREFERENCES_EVENT, kept);
 }
 
 /// At startup: the appearance the DJ chose last time.
@@ -73,12 +87,14 @@ pub fn apply_saved_appearance<R: Runtime>(app: &AppHandle<R>) {
 /// title bar and menu. The page sets its own colors from the same choice.
 /// Best effort: the page still changes.
 pub fn apply_appearance<R: Runtime>(app: &AppHandle<R>, appearance: Appearance) {
-    if let Some(main) = app.get_webview_window(MAIN_WINDOW)
-        && let Err(err) = main.set_theme(state::window_theme(appearance))
-    {
-        app.state::<AppState>()
-            .problems()
-            .record("setting the window's appearance", err);
+    for page in PAGES {
+        if let Some(window) = app.get_webview_window(page)
+            && let Err(err) = window.set_theme(state::window_theme(appearance))
+        {
+            app.state::<AppState>()
+                .problems()
+                .record("setting the window's appearance", err);
+        }
     }
 }
 
@@ -165,9 +181,11 @@ pub async fn cortina_folder<R: Runtime>(
 #[tauri::command]
 pub async fn cortina_folder_choose<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
 ) -> Result<Preferences, CommandError> {
     let handle = app.clone();
-    blocking(app, move |state| {
+    let told = app.clone();
+    let kept = blocking(app, move |state| {
         // No lock is held while the dialog waits for the DJ.
         let current = state.settings()?.get().preferences.cortina_folder.clone();
         let mut dialog = handle
@@ -188,5 +206,7 @@ pub async fn cortina_folder_choose<R: Runtime>(
         }
         Ok(settings.get().preferences.clone())
     })
-    .await
+    .await?;
+    preferences_changed(&told, window.label(), &kept);
+    Ok(kept)
 }

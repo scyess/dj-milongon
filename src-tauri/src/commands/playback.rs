@@ -55,7 +55,7 @@ pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
                     return Ok(());
                 }
                 if preview.on_event(event) {
-                    emit(&preview_app, PREVIEW_EVENT, &preview.view());
+                    emit_pages(&preview_app, PREVIEW_EVENT, &preview.view());
                 }
                 Ok::<_, CommandError>(())
             },
@@ -133,7 +133,7 @@ fn reopen_preview<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result<()
     let reopened = state.outputs()?.resume_preview(&mut preview);
     // Failed or not, the preview may have changed (a file that won't load
     // again is dropped).
-    emit(app, PREVIEW_EVENT, &preview.view());
+    emit_pages(app, PREVIEW_EVENT, &preview.view());
     Ok(reopened?)
 }
 
@@ -325,13 +325,18 @@ pub async fn preview_view<R: Runtime>(
 #[tauri::command]
 pub async fn preview_play<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
     path: String,
 ) -> Result<Option<PreviewView>, CommandError> {
+    let handle = app.clone();
     blocking(app, move |state| {
         let mut preview = state.preview()?;
         state.outputs()?.ensure_preview(&mut preview)?;
         preview.play(&path)?;
-        Ok(preview.view())
+        let view = preview.view();
+        // The other window showing a 🎧 (the library's own) follows.
+        emit_others(&handle, Some(window.label()), PREVIEW_EVENT, &view);
+        Ok(view)
     })
     .await
 }
@@ -349,6 +354,7 @@ pub enum PreviewAction {
 #[tauri::command]
 pub async fn preview_control<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
     action: PreviewAction,
 ) -> Result<Option<PreviewView>, CommandError> {
     let handle = app.clone();
@@ -360,7 +366,7 @@ pub async fn preview_control<R: Runtime>(
                 if let Err(err) = state.outputs()?.resume_preview(&mut preview) {
                     // The preview may have changed (a file that won't load
                     // again is dropped): the page shows it as it is.
-                    emit(&handle, PREVIEW_EVENT, &preview.view());
+                    emit_pages(&handle, PREVIEW_EVENT, &preview.view());
                     return Err(err.into());
                 }
                 preview.resume();
@@ -368,7 +374,10 @@ pub async fn preview_control<R: Runtime>(
             PreviewAction::Stop => preview.stop(),
             PreviewAction::Seek { ms } => preview.seek(ms),
         }
-        Ok(preview.view())
+        // Paused or stopped, no deck event says so: the other window follows.
+        let view = preview.view();
+        emit_others(&handle, Some(window.label()), PREVIEW_EVENT, &view);
+        Ok(view)
     })
     .await
 }
@@ -413,7 +422,7 @@ pub async fn audio_set_device<R: Runtime>(
             PLAYBACK_EVENT,
             &state.playback_view(&player, session.milonga()),
         );
-        emit(&handle, PREVIEW_EVENT, &preview.view());
+        emit_pages(&handle, PREVIEW_EVENT, &preview.view());
         Ok(outputs.view())
     })
     .await

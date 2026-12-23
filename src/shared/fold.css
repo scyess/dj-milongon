@@ -23,3 +23,11 @@
   font-size: 15px;
   line-height: 20px;
 }
+
+/* What went wrong with its button, written down the strip as its name is. */
+.fold-note {
+  margin: 8px 0 0;
+  writing-mode: vertical-rl;
+  color: var(--error);
+  font-size: 12px;
+}
