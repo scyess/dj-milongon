@@ -11,6 +11,7 @@ pub mod library_window;
 pub mod menu;
 pub mod milonga;
 pub mod playback;
+mod repair_state;
 pub mod settings;
 pub mod state;
 pub mod tandas;

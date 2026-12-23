@@ -235,6 +235,15 @@ impl Library {
         true
     }
 
+    /// The paths of its tracks whose files are missing, in path order: all
+    /// of them, or only `only` (if it's missing).
+    pub fn missing_paths(&self, only: Option<&str>) -> Vec<String> {
+        (self.entries.iter())
+            .filter(|(path, entry)| entry.missing && only.is_none_or(|only| only == *path))
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -453,6 +462,9 @@ pub(crate) mod tests {
             }),
             TagMapping::default(),
         );
+        assert_eq!(library.missing_paths(None), ["/m/a.mp3", "/m/b.mp3"]);
+        assert_eq!(library.missing_paths(Some("/m/b.mp3")), ["/m/b.mp3"]);
+        assert!(library.missing_paths(Some("/elsewhere.mp3")).is_empty());
         let (a, b) = (track("/m/a.mp3", "A"), track("/m/b.mp3", "B"));
         let changed = Stamp { size: 1, ..STAMP };
 
@@ -470,6 +482,7 @@ pub(crate) mod tests {
         // Changed while away: the milonga's tags, newer, are taken.
         let learned = library.add_known([("/m/b.mp3", &b, Some(changed))], &mapping);
         assert!(learned.shown && learned.saved);
+        assert!(library.missing_paths(None).is_empty(), "both there again");
         assert_eq!(
             titles(&library),
             [

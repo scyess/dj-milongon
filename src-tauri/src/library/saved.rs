@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::file::{LibraryFileError, MAX_FILE_BYTES, read_text};
 use crate::milonga::file::{self as milonga_file, FileError};
-use crate::milonga::model::Tanda;
+use crate::milonga::model::{PathMove, Tanda};
 
 /// A saved tanda: its id, then the tanda as a milonga holds it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,6 +95,27 @@ impl SavedTandas {
         let before = self.tandas.len();
         self.tandas.retain(|saved| saved.id != id);
         self.tandas.len() != before
+    }
+
+    /// Files found moved by "Repair" (`moves`): every saved tanda's track
+    /// at a move's `from` points at its `to`, keeping its edits. Whether
+    /// any did.
+    pub fn repair_paths(&mut self, moves: &[PathMove]) -> bool {
+        let to: HashMap<&str, &str> = (moves.iter())
+            .map(|m| (m.from.as_str(), m.to.as_str()))
+            .collect();
+        let mut changed = false;
+        let tracks = self
+            .tandas
+            .iter_mut()
+            .flat_map(|saved| &mut saved.tanda.tracks);
+        for track in tracks {
+            if let Some(&new) = to.get(track.path.as_str()) {
+                new.clone_into(&mut track.path);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// The file's text.
@@ -203,6 +224,27 @@ mod tests {
             ..TandaOverrides::default()
         };
         tanda
+    }
+
+    #[test]
+    fn files_found_moved_are_followed_by_every_saved_tanda_keeping_its_edits() {
+        let mut saved = SavedTandas::default();
+        let mut first = tanda("Pugliese 44");
+        first.tracks[0].overrides.title = Some("Recuerdo (1944)".into());
+        saved.put("one", first);
+        saved.put("two", tanda("Pugliese 45"));
+        let moves = [PathMove {
+            from: "/m/a.mp3".into(),
+            to: "/new/a.mp3".into(),
+        }];
+        assert!(saved.repair_paths(&moves));
+        for one in saved.all() {
+            let paths: Vec<_> = one.tanda.tracks.iter().map(|t| t.path.as_str()).collect();
+            assert_eq!(paths, ["/new/a.mp3", "/m/b.mp3"]);
+        }
+        let first = &saved.get("one").unwrap().tanda.tracks[0];
+        assert_eq!(first.overrides.title.as_deref(), Some("Recuerdo (1944)"));
+        assert!(!saved.repair_paths(&moves), "none left at the old path");
     }
 
     #[test]

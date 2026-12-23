@@ -4,12 +4,12 @@
 use super::display::{close_display, follow_display};
 use super::library::{milonga_into_library, renew_in_library};
 use super::menu::{refresh_menu, show_undo_redo};
+use super::repair_state::{Followed, Repaired, folder_there};
 use super::state::Swap;
 use super::*;
 use crate::library::saved::dropped_id;
-use crate::milonga::model::{ItemId, PathMove};
-use crate::session::{Focus, read_files};
-use crate::tracks::find::{Found, find_missing, written_name};
+use crate::milonga::model::ItemId;
+use crate::session::Focus;
 
 /// The open milonga.
 #[tauri::command]
@@ -157,27 +157,12 @@ pub struct Undone {
     pub focus: Option<Focus>,
 }
 
-/// What "Try to find missing files" did, for the page's notice. Counted in
-/// files (one used in several rows counts once); named by file name.
-#[derive(Debug, Clone, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct Repaired {
-    pub view: MilongaView,
-    /// The missing files looked for.
-    pub missing: u32,
-    /// Those found, now in the milonga.
-    pub found: u32,
-    /// Those with no file of their name in the folder.
-    pub not_found: Vec<String>,
-    /// Those with several files of their name, none a better match: left alone.
-    pub unclear: Vec<String>,
-}
-
 /// "Try to find missing files": looks for the milonga's missing files (or
 /// only the row `only`'s) in `folder` and its subfolders, and puts those
-/// found in their place, one step to undo. The folder is remembered for
-/// next time. The search and the tags are read with no lock held.
+/// found in their place, one step to undo; their comments and ratings, and
+/// the saved tandas, follow them (`repair_state.rs`). The folder is
+/// remembered for next time. The search and the tags are read with no lock
+/// held.
 #[tauri::command]
 pub async fn milonga_repair<R: Runtime>(
     app: AppHandle<R>,
@@ -186,12 +171,8 @@ pub async fn milonga_repair<R: Runtime>(
 ) -> Result<Repaired, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
-        let root = PathBuf::from(&folder);
-        if !root.is_dir() {
-            return Err(CommandError::NoFolder);
-        }
+        folder_there(&folder)?;
         let asked = state.session()?.to_repair(only);
-        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         if asked.missing.is_empty() {
             // Nothing to look for: no folder searched, none remembered.
             return Ok(Repaired {
@@ -202,56 +183,36 @@ pub async fn milonga_repair<R: Runtime>(
                 unclear: Vec::new(),
             });
         }
-        {
-            let mut settings = state.settings()?;
-            state.remember(&mut settings, "remembering the repair folder", |s| {
-                s.repair_folder = Some(folder);
-            });
-        }
-        let mapping = state.tag_mapping()?;
-        let Found {
-            moves,
-            not_found,
-            unclear,
-        } = find_missing(&asked.missing, &root);
-        let found = |mapping| read_files(moves.iter().map(|(_, to)| to.as_str()), mapping);
-        let mut read = found(&mapping);
-        let mut session = state.session()?;
-        // The DJ changed the tag mapping meanwhile, and its re-read may
-        // already be done: read them again with it (rare, so under the lock).
-        let now = state.tag_mapping()?;
-        if now != mapping {
-            read = found(&now);
-        }
-        // Their comments and ratings follow (kept at the old paths too).
-        let followed = moves.clone();
-        let moves = (moves.into_iter())
-            .map(|(from, to)| PathMove { from, to })
-            .collect();
-        let repaired = session.repair(&asked, moves, only, read)?;
-        if repaired > 0
-            && let Err(err) = state.notes_follow(&followed)
-        {
-            state
-                .problems()
-                .record("copying comments to a repaired file", err);
-        }
+        let (search, mut session) = state.search_then_lock(&folder, &asked.missing)?;
+        let (repaired, followed) = state.milonga_repaired(&mut session, &asked, search, only)?;
         milonga_changed(&handle, state, &session)?;
-        if repaired > 0 {
-            // Their comments and ratings at the new paths, in the library's
-            // own window too.
-            emit_others(&handle, Some(MAIN_WINDOW), library::NOTES_EVENT, &());
-        }
-        let names = |paths: Vec<String>| paths.iter().map(|p| written_name(p)).collect();
-        Ok(Repaired {
-            view: session.view(),
-            missing: count(asked.missing.len()),
-            found: count(repaired),
-            not_found: names(not_found),
-            unclear: names(unclear),
-        })
+        // This window asks for its comments itself.
+        tell_followed(&handle, Some(MAIN_WINDOW), followed);
+        Ok(repaired)
     })
     .await
+}
+
+/// Tells the windows what else changed as files found moved were followed
+/// (the comments: those but `from`, which asks for them itself).
+pub(super) fn tell_followed<R: Runtime>(
+    app: &AppHandle<R>,
+    from: Option<&str>,
+    followed: Followed,
+) {
+    if followed.notes {
+        emit_others(app, from, library::NOTES_EVENT, &());
+    }
+    if followed.saved {
+        emit_pages(app, tandas::SAVED_TANDAS_EVENT, &());
+    }
+    if followed.library {
+        emit_pages(
+            app,
+            library::LIBRARY_EVENT,
+            &library::LibraryChanged { added: 0 },
+        );
+    }
 }
 
 /// Where "Try to find missing files" starts its folder dialog: the folder

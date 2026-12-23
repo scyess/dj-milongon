@@ -5,6 +5,7 @@ import type { LibraryAdded } from "./bindings/LibraryAdded";
 import type { LibraryChanged } from "./bindings/LibraryChanged";
 import type { LibraryFilter } from "./bindings/LibraryFilter";
 import type { LibraryRemoval } from "./bindings/LibraryRemoval";
+import type { LibraryRepaired } from "./bindings/LibraryRepaired";
 import type { LibraryUndone } from "./bindings/LibraryUndone";
 import type { LibraryView } from "./bindings/LibraryView";
 
@@ -34,6 +35,20 @@ export function addToLibrary(paths: string[]): Promise<LibraryAdded> {
  */
 export function removeFromLibrary(paths: string[], proceed: boolean): Promise<LibraryRemoval> {
   return invoke<LibraryRemoval>("library_remove", { paths, proceed });
+}
+
+/**
+ * The library's "Try to find missing files": looks for its missing files
+ * (or only the track at `only`'s) in `folder` and its subfolders. Those
+ * found take the missing ones' place; the open milonga's rows, their
+ * comments and ratings, and the saved tandas follow them. Remembers the
+ * folder.
+ */
+export function repairLibrary(
+  folder: string,
+  only: string | null = null,
+): Promise<LibraryRepaired> {
+  return invoke<LibraryRepaired>("library_repair", { folder, only });
 }
 
 export function undoLibrary(): Promise<LibraryUndone> {

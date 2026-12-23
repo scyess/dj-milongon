@@ -11,7 +11,8 @@ import * as ipc from "../ipc/milonga";
 import * as tandasIpc from "../ipc/tandas";
 import type { TandaToSave } from "../ipc/tandas";
 import { usePlayerStore } from "../player/playerStore";
-import { describeDrop, describeRepair } from "./format";
+import { describeDrop } from "./format";
+import { describeRepair } from "../shared/repairNotice";
 import { countOverrides, overriddenFields } from "./overrides";
 import { allRows, clickRow, rowsOf, selectedIds, type ClickMode } from "./rows";
 import { writePlan } from "./panel/bulk";
@@ -40,12 +41,6 @@ export type MilongaState = {
   busy: boolean;
   /** A note about the last drop, such as skipped files. */
   notice: string | null;
-  /**
-   * A "Repair" running (from its folder dialog until it's done): which
-   * (`all`: "Repair milonga"; else the row's id), and whether it's past the
-   * dialog, searching. Every Repair button is off meanwhile: one at a time.
-   */
-  repairing: { target: ItemId | "all"; searching: boolean } | null;
   error: string | null;
   /** The track or tanda shown in the side panel. */
   selection: Selection;
@@ -180,7 +175,6 @@ export const initialMilongaState = {
   view: null,
   busy: false,
   notice: null,
-  repairing: null,
   error: null,
   selection: null,
   tab: null,

@@ -31,6 +31,7 @@ pub const COMMANDS: &[&str] = &[
     "library_remove",
     "library_undo",
     "library_redo",
+    "library_repair",
     "library_focus",
     "library_notes",
     "library_set_comment",

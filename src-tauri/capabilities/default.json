@@ -31,6 +31,7 @@
     "allow-library-remove",
     "allow-library-undo",
     "allow-library-redo",
+    "allow-library-repair",
     "allow-library-focus",
     "allow-library-notes",
     "allow-library-set-comment",

@@ -79,21 +79,6 @@ export function repairMilonga(folder: string, only: ItemId | null = null): Promi
   return invoke<Repaired>("milonga_repair", { folder, only });
 }
 
-/** The folder "Try to find missing files" last searched, if it's still there. */
-export function getRepairFolder(): Promise<string | null> {
-  return invoke<string | null>("repair_folder");
-}
-
-/** Asks which folder to look for missing files in, starting in `start` (if any). */
-export function pickRepairFolder(start: string | null): Promise<string | null> {
-  return open({
-    title: "Choose a place to look for missing files.",
-    directory: true,
-    multiple: false,
-    defaultPath: start ?? undefined,
-  });
-}
-
 /** "Write changes back to original file": saves a track's overrides into its audio file's tags. */
 export function writeTags(at: TrackPos): Promise<MilongaView> {
   return invoke<MilongaView>("milonga_write_tags", { at });

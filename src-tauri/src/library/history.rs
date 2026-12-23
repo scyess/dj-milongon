@@ -20,6 +20,12 @@ pub const HISTORY_MAX: usize = 64;
 #[derive(Debug, Clone, PartialEq)]
 enum Change {
     Added(Vec<Entry>),
+    /// Files found by "Repair": the entries `added` for them (none for one
+    /// it had already), and the missing entries they `replaced`.
+    Repaired {
+        added: Vec<Entry>,
+        replaced: Vec<Entry>,
+    },
     Removed(Vec<Entry>),
     /// A track's comment, from `before` to `after` (a rating isn't undone).
     Comment {
@@ -33,9 +39,9 @@ enum Change {
 #[derive(Debug, Clone, PartialEq)]
 struct Step {
     change: Change,
-    /// The milonga's own step that took the removed tracks' rows out of it,
-    /// by number: undone (and redone) with this one while it's the
-    /// milonga's latest.
+    /// The milonga's own step that took the removed tracks' rows out of it
+    /// (or repaired its rows with the files found), by number: undone (and
+    /// redone) with this one while it's the milonga's latest.
     milonga: Option<u64>,
 }
 
@@ -44,6 +50,7 @@ impl Step {
     fn action(&self) -> &'static str {
         match self.change {
             Change::Added(_) => "Add to Library",
+            Change::Repaired { .. } => "Repair Missing Files",
             Change::Comment { .. } => "Edit Comment",
             Change::Removed(_) => "Remove from Library",
         }
@@ -102,6 +109,77 @@ impl Library {
     /// be read again at its next look (as in `add_known`). How many were
     /// added.
     pub fn add(&mut self, entries: Vec<Entry>, mapping: &crate::tracks::tags::TagMapping) -> usize {
+        let added = self.insert_new(entries, mapping);
+        let count = added.len();
+        if count > 0 {
+            self.history.record(Change::Added(added), None);
+        }
+        count
+    }
+
+    /// The files "Repair" found for its missing tracks (`found`: each
+    /// missing path, and the found file's entry), in their place: each
+    /// missing entry replaced by the found file's (or just gone, if it has
+    /// that file already); one it no longer has (removed during the
+    /// search) isn't. One step to undo, with the milonga's step that
+    /// repaired its rows too (`milonga`), if one did. How many it repaired.
+    pub fn repair(
+        &mut self,
+        found: Vec<(String, Entry)>,
+        mapping: &crate::tracks::tags::TagMapping,
+        milonga: Option<u64>,
+    ) -> usize {
+        let (added, replaced) = self.replace_found(found, mapping, true);
+        let count = replaced.len();
+        if count > 0 {
+            self.history
+                .record(Change::Repaired { added, replaced }, milonga);
+        }
+        count
+    }
+
+    /// The files the open milonga's "Repair" found (`found`, as for
+    /// [`Library::repair`]), in place of its missing entries: not a step of
+    /// its own undo (the milonga's has it). Whether anything changed.
+    pub fn follow_repair(
+        &mut self,
+        found: Vec<(String, Entry)>,
+        mapping: &crate::tracks::tags::TagMapping,
+    ) -> bool {
+        // The milonga's files must be in it: added even without an entry to replace.
+        let (added, replaced) = self.replace_found(found, mapping, false);
+        !added.is_empty() || !replaced.is_empty()
+    }
+
+    /// Takes out the entries at the missing paths of `found`, and puts in
+    /// the found files' it hasn't (only those replacing one, if
+    /// `replacing`): (those put in, those taken out).
+    fn replace_found(
+        &mut self,
+        found: Vec<(String, Entry)>,
+        mapping: &crate::tracks::tags::TagMapping,
+        replacing: bool,
+    ) -> (Vec<Entry>, Vec<Entry>) {
+        let mut replaced = Vec::new();
+        let mut entries = Vec::new();
+        for (from, entry) in found {
+            match self.entries.remove(&from) {
+                Some(old) => replaced.push(old),
+                None if replacing => continue,
+                None => {}
+            }
+            entries.push(entry);
+        }
+        (self.insert_new(entries, mapping), replaced)
+    }
+
+    /// Puts in those of `entries` it hasn't (as in `add_known`, tags read
+    /// with another mapping than its own lose their stamp): those put in.
+    fn insert_new(
+        &mut self,
+        entries: Vec<Entry>,
+        mapping: &crate::tracks::tags::TagMapping,
+    ) -> Vec<Entry> {
         if self.entries.is_empty() {
             self.mapping = mapping.clone();
         }
@@ -116,11 +194,7 @@ impl Library {
             self.entries.insert(entry.track.path.clone(), entry.clone());
             added.push(entry);
         }
-        let count = added.len();
-        if count > 0 {
-            self.history.record(Change::Added(added), None);
-        }
-        count
+        added
     }
 
     /// Removes the tracks at `paths` it has, as one step to undo; `milonga`
@@ -181,19 +255,25 @@ impl Library {
                     (&step.change, way),
                     (Change::Added(_), Way::Undo) | (Change::Removed(_), Way::Redo)
                 );
-                let mut kept = 0;
-                for entry in entries {
-                    let path = &entry.track.path;
-                    if taking_out {
-                        if in_milonga(path) {
-                            kept += usize::from(self.entries.contains_key(path));
-                        } else {
-                            self.entries.remove(path);
-                        }
-                    } else if !self.entries.contains_key(path) {
-                        self.entries.insert(path.clone(), entry.clone());
-                    }
+                let kept = if taking_out {
+                    self.take_out(entries, &in_milonga)
+                } else {
+                    self.put_back(entries);
+                    0
+                };
+                Stepped {
+                    action,
+                    kept,
+                    notes: false,
                 }
+            }
+            Change::Repaired { added, replaced } => {
+                let (out, back) = match way {
+                    Way::Undo => (added, replaced),
+                    Way::Redo => (replaced, added),
+                };
+                let kept = self.take_out(out, &in_milonga);
+                self.put_back(back);
                 Stepped {
                     action,
                     kept,
@@ -206,6 +286,30 @@ impl Library {
             Way::Redo => self.history.undo.push_back(step),
         }
         Some(done)
+    }
+
+    /// Takes `entries` out, but those the open milonga has (`in_milonga`):
+    /// how many of those stayed.
+    fn take_out(&mut self, entries: &[Entry], in_milonga: impl Fn(&str) -> bool) -> usize {
+        let mut kept = 0;
+        for entry in entries {
+            let path = &entry.track.path;
+            if in_milonga(path) {
+                kept += usize::from(self.entries.contains_key(path));
+            } else {
+                self.entries.remove(path);
+            }
+        }
+        kept
+    }
+
+    /// Puts `entries` back, those it hasn't.
+    fn put_back(&mut self, entries: &[Entry]) {
+        for entry in entries {
+            if !self.entries.contains_key(&entry.track.path) {
+                (self.entries).insert(entry.track.path.clone(), entry.clone());
+            }
+        }
     }
 
     /// Sets `path`'s comment (blank: none), as one step to undo; nothing if
@@ -313,6 +417,53 @@ mod tests {
         // Nothing removed: no step.
         assert_eq!(library.remove(["/gone"], None), 0);
         assert_eq!(library.undo_redo().0, Some("Remove from Library"));
+    }
+
+    #[test]
+    fn files_found_by_repair_replace_the_missing_and_are_undone_with_the_milongas_step() {
+        let mapping = TagMapping::default();
+        let mut gone = entry("/old/a");
+        gone.missing = true;
+        let mut library = Library::new([gone, entry("/old/b"), entry("/new/b")], mapping.clone());
+        let found = vec![
+            ("/old/a".to_owned(), entry("/new/a")),
+            // Found a file it has already: the missing entry just goes.
+            ("/old/b".to_owned(), entry("/new/b")),
+        ];
+        assert_eq!(library.repair(found, &mapping, Some(3)), 2);
+        assert_eq!(paths(&library), ["/new/a", "/new/b"]);
+        assert_eq!(library.undo_redo().0, Some("Repair Missing Files"));
+        assert_eq!(library.milonga_step(Way::Undo), Some(3));
+
+        library.step(Way::Undo, NONE).unwrap();
+        assert_eq!(paths(&library), ["/new/b", "/old/a", "/old/b"]);
+        assert!(library.entry("/old/a").unwrap().missing, "as it was");
+        library.step(Way::Redo, NONE).unwrap();
+        assert_eq!(paths(&library), ["/new/a", "/new/b"]);
+        // Nothing to repair (removed during the search, say): nothing
+        // added, no step.
+        let again = vec![("/old/a".to_owned(), entry("/elsewhere/a"))];
+        assert_eq!(library.repair(again, &mapping, None), 0);
+        assert!(library.entry("/elsewhere/a").is_none());
+        assert_eq!(library.milonga_step(Way::Undo), Some(3));
+
+        // Undone while the milonga still has the file found (its step no
+        // longer its last): it stays, beside the missing one put back.
+        let done = library.step(Way::Undo, |path| path == "/new/a").unwrap();
+        assert_eq!(done.kept, 1);
+        assert_eq!(paths(&library), ["/new/a", "/new/b", "/old/a", "/old/b"]);
+    }
+
+    #[test]
+    fn the_milongas_repair_replaces_the_missing_entry_without_a_step_of_its_own() {
+        let mut library = Library::default();
+        let mapping = TagMapping::default();
+        library.add(vec![entry("/old/a")], &mapping);
+        let found = vec![("/old/a".to_owned(), entry("/new/a"))];
+        assert!(library.follow_repair(found.clone(), &mapping));
+        assert_eq!(paths(&library), ["/new/a"]);
+        assert_eq!(library.undo_redo().0, Some("Add to Library"), "no step");
+        assert!(!library.follow_repair(found, &mapping));
     }
 
     #[test]

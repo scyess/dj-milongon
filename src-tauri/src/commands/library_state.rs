@@ -227,21 +227,6 @@ impl AppState {
         Ok(())
     }
 
-    /// Files found moved by "Repair" (`moves`: from, to): their comments
-    /// and ratings follow to the new paths, kept at the old ones too.
-    pub(super) fn notes_follow(&self, moves: &[(String, String)]) -> Result<(), CommandError> {
-        let mut library = self.library_locked()?;
-        let mut copied = false;
-        for (from, to) in moves {
-            copied |= library.copy_notes(from, to);
-        }
-        drop(library);
-        if copied {
-            self.library().notes_changed();
-        }
-        Ok(())
-    }
-
     /// The keyboard went into the library (or out of it): Edit → Undo and
     /// Redo are its own (or the milonga's) from now. `seq` counts the
     /// page's messages: one arriving after a later one (each runs on a
@@ -491,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn comments_are_undone_with_the_library_ratings_kept_and_both_follow_a_moved_file() {
+    fn comments_are_undone_with_the_library_ratings_kept() {
         let state = AppState::for_tests();
         let mut session = milonga(&[]);
         assert!(
@@ -507,11 +492,7 @@ mod tests {
         state.set_rating("/old/a.mp3", Some(4)).unwrap();
         assert!(state.set_library_focused(true, 1));
         assert_eq!(state.undo_labels(&session).0, Some("Edit Comment"));
-        state
-            .notes_follow(&[("/old/a.mp3".into(), "/new/a.mp3".into())])
-            .unwrap();
         let note = |path: &str| state.library_locked().unwrap().notes().get(path).cloned();
-        assert_eq!(note("/new/a.mp3"), note("/old/a.mp3"));
 
         let undone = state.library_step(&mut session, Way::Undo).unwrap();
         assert_eq!(undone.action.as_deref(), Some("Edit Comment"));

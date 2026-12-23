@@ -1,0 +1,100 @@
+/* The Repair buttons (shared/repair.tsx): the milonga's and the library's. */
+
+/* "Repair milonga" and "Repair library": a spinner over its words while it searches (they stay,
+   unseen, keeping its width and name). */
+.repair-button {
+  position: relative;
+}
+
+.repair-label.busy {
+  opacity: 0;
+}
+
+.repair-button .working {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+/* "Repair milonga", "Repair library" and a missing file's "Repair":
+   yellow, to stand out, and the one searching under its spinner. "Repair
+   milonga" or "Repair library" off (nothing missing, or another repair
+   running): the system's own grey button, as "Clear empty tandas" and
+   "Reset columns" are. */
+.repair-yellow:is(:enabled, [aria-busy="true"]) {
+  border: 1px solid var(--repair-border);
+  border-radius: 3px;
+  background: var(--repair-bg);
+  color: var(--repair-text);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.repair-yellow:enabled {
+  cursor: pointer;
+}
+
+.repair-yellow:hover:enabled {
+  background: var(--repair-bg-hover);
+}
+
+/* A row's, off while another repair runs: grey, keeping its small box (a
+   system button could be taller, and the row with it). */
+.repair-row-button:disabled:not([aria-busy="true"]) {
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--muted);
+}
+
+/* The spinner on the yellow, which is the same in both themes. */
+.repair-yellow .working {
+  border-color: rgb(66 32 6 / 0.35);
+  border-top-color: var(--repair-text);
+}
+
+.repair-all:is(:enabled, [aria-busy="true"]) {
+  padding: 2px 8px;
+}
+
+/* In its row, small like the MISSING tag it follows; in the side panel,
+   under its warning, the size of that text. */
+.repair-row-button {
+  padding: 0 5px;
+  font-style: normal;
+  line-height: 1.5;
+}
+
+.repair-in-row {
+  margin-left: 6px;
+  font-size: 10px;
+}
+
+.repair-in-panel {
+  align-self: flex-start;
+  font-size: 12px;
+}
+
+.working {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: middle;
+  border: 2px solid var(--muted);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: working-spin 0.8s linear infinite;
+}
+
+@keyframes working-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Slower for those who've asked for less motion, but still moving: it says the search goes on. */
+@media (prefers-reduced-motion: reduce) {
+  .working {
+    animation-duration: 2.4s;
+  }
+}

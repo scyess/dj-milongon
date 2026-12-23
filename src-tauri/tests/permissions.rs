@@ -39,6 +39,8 @@ const LIBRARY_PERMISSIONS: &[&str] = &[
     "allow-library-remove",
     "allow-library-undo",
     "allow-library-redo",
+    "allow-library-repair",
+    "allow-repair-folder",
     "allow-library-notes",
     "allow-library-set-comment",
     "allow-library-set-rating",

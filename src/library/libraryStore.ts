@@ -5,6 +5,7 @@ import type { LibraryUndone } from "../ipc/bindings/LibraryUndone";
 import * as ipc from "../ipc/library";
 import type { ClickMode } from "../shared/clickMode";
 import { message } from "../shared/message";
+import { describeRepair } from "../shared/repairNotice";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { applyFilter, filtering, NO_FILTER, sameFilter, type LibraryFilter } from "./filter";
 import { useNotesStore } from "../notes/notesStore";
@@ -121,6 +122,13 @@ export type LibraryState = {
   addFolders: () => Promise<void>;
   /** Removes the selected tracks, asking first if the open milonga has any of them. */
   removeSelected: () => Promise<void>;
+  /**
+   * "Try to find missing files" in `folder`: every missing track's, or only
+   * the track at `only`'s. Those found take the missing ones' place; the
+   * milonga's rows with them are repaired too. A failure is thrown (its
+   * button shows it).
+   */
+  repair: (folder: string, only?: string) => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
 };
@@ -342,6 +350,15 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
         await get().load();
         if (removal.fromMilonga > 0) milongaChanged();
       });
+    },
+
+    repair: async (folder, only) => {
+      const result = await ipc.repairLibrary(folder, only ?? null);
+      await get().load();
+      notify(describeRepair(result));
+      // The other window hears of it from Rust, as do the comments and the
+      // saved tandas that followed the files found.
+      if (result.milongaChanged) milongaChanged();
     },
 
     undo: () => busy(() => step(ipc.undoLibrary, "Undone")),

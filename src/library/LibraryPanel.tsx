@@ -23,6 +23,7 @@ import { useLibraryWindowStore } from "./libraryWindowStore";
 import { isOwnDrag, isOwnWindow } from "./ownWindow";
 import { useSavedTandasStore, type LibraryTab } from "./savedTandasStore";
 import "./library.css";
+import { LibraryRepairButton } from "./LibraryRepair";
 
 /** The panel's tabs, in order. */
 const TABS: [LibraryTab, string][] = [
@@ -257,6 +258,7 @@ export function LibraryPanel({ id }: { id: string }) {
         >
           <div className="library-tab-header library-tab-actions">
             <div className="library-actions">
+              <LibraryRepairButton />
               <ColumnPicker
                 set={LIBRARY_COLUMNS}
                 label="Library columns"

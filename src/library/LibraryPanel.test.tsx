@@ -49,7 +49,7 @@ describe("the library panel", () => {
     expect(rows.map((row) => row.textContent)).toEqual([
       "TitleOrchestraSingerYearGenreTime◅🎧▻Preview",
       "RecuerdoOsvaldo PuglieseAlberto Morán1944Tango3:01🎧",
-      "La yumbamissingOsvaldo PuglieseTango3:01🎧",
+      "La yumbamissingRepairOsvaldo PuglieseTango3:01🎧",
     ]);
     // A missing file can't be previewed.
     expect(within(rows[2]).getByRole("button", { name: "Preview La yumba" })).toBeDisabled();

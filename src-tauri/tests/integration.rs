@@ -247,6 +247,57 @@ fn missing_files_are_found_in_a_chosen_folder() {
 }
 
 #[test]
+fn a_missing_library_track_is_found_in_its_place_and_the_milonga_follows() {
+    let app = TestApp::start();
+    let main = app.main();
+    let track = app.track("tagged.mp3");
+    drop_tracks(&main, &[&track]);
+    let library = events(&main, "library");
+    // The file moves; the library looks at its files again (as at each
+    // start, or for a new tag mapping) and finds it gone.
+    let folder = app.dir.path().join("Music").join("Pugliese");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::rename(&track, folder.join("tagged.mp3")).unwrap();
+    invoke(&main, "tag_mapping_set", json!({ "mapping": null })).unwrap();
+    let missing =
+        || invoke(&main, "library_view", json!({})).unwrap()["tracks"][0]["missing"] == true;
+    while !missing() {
+        next(&library);
+    }
+
+    let music = app.dir.path().join("Music");
+    let repaired = invoke(&main, "library_repair", json!({ "folder": music })).unwrap();
+    assert_eq!(
+        repaired,
+        json!({
+            "missing": 1, "found": 1, "notFound": [], "unclear": [],
+            "inMilonga": 1, "milongaChanged": true
+        })
+    );
+    // In the missing one's place.
+    let moved = folder.join("tagged.mp3").to_string_lossy().into_owned();
+    let view = invoke(&main, "library_view", json!({})).unwrap();
+    let tracks: Vec<_> = (view["tracks"].as_array().unwrap().iter())
+        .map(|t| (t["path"].as_str().unwrap().to_owned(), t["missing"].clone()))
+        .collect();
+    assert_eq!(tracks, [(moved.clone(), json!(false))]);
+    // The milonga's row follows.
+    let milonga = invoke(&main, "milonga_view", json!({})).unwrap();
+    let row = &milonga["tandas"][0]["tracks"][0];
+    assert_eq!(
+        (row["track"]["path"].clone(), row["missing"].clone()),
+        (json!(moved), json!(false))
+    );
+
+    // The library's undo takes both back.
+    let undone = invoke(&main, "library_undo", json!({})).unwrap();
+    assert_eq!(undone["action"], "Repair Missing Files");
+    assert_eq!(undone["milongaChanged"], true);
+    let milonga = invoke(&main, "milonga_view", json!({})).unwrap();
+    assert_eq!(milonga["tandas"][0]["tracks"][0]["missing"], true);
+}
+
+#[test]
 fn a_file_that_isnt_a_milonga_is_refused_with_a_reason() {
     let app = TestApp::start();
     let main = app.main();

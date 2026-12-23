@@ -6,7 +6,8 @@
 
 use super::library_state::{LibraryAdded, LibraryRemoval, LibraryUndone};
 use super::menu::show_undo_redo;
-use super::milonga::milonga_changed;
+use super::milonga::{milonga_changed, tell_followed};
+use super::repair_state::{LibraryRepaired, folder_there};
 use super::*;
 use crate::library::LibraryFilter;
 use crate::library::history::Way;
@@ -145,6 +146,43 @@ pub async fn library_remove<R: Runtime>(
             _ => show_undo_redo(&handle, state.undo_labels(&session)),
         }
         Ok(removal)
+    })
+    .await
+}
+
+/// The library's "Try to find missing files": looks for its missing files
+/// (or only the track at `only`'s) in `folder` and its subfolders; those
+/// found take the missing ones' place (one step of its own to undo),
+/// and the open milonga's rows, their comments and ratings, and the saved
+/// tandas follow them (`repair_state.rs`). The folder is remembered for
+/// next time. The search and the tags are read with no lock held.
+#[tauri::command]
+pub async fn library_repair<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+    folder: String,
+    only: Option<String>,
+) -> Result<LibraryRepaired, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        folder_there(&folder)?;
+        let missing = state.library_missing(only.as_deref())?;
+        if missing.is_empty() {
+            // Nothing to look for: no folder searched, none remembered.
+            return Ok(LibraryRepaired::default());
+        }
+        let (search, mut session) = state.search_then_lock(&folder, &missing)?;
+        let (repaired, followed) = state.library_repaired(&mut session, &missing, search)?;
+        if repaired.milonga_changed {
+            milonga_changed(&handle, state, &session)?;
+            library_window::tell_main(&handle, window.label());
+        } else {
+            show_undo_redo(&handle, state.undo_labels(&session));
+        }
+        // Both windows ask for the comments again (this one too: the
+        // page's library doesn't know where they were copied).
+        tell_followed(&handle, None, followed);
+        Ok(repaired)
     })
     .await
 }

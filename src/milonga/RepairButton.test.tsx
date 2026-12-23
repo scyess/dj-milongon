@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { Repaired } from "../ipc/bindings/Repaired";
 import { createFakeDrop, fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
+import { useRepairStore } from "../shared/repair";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
@@ -22,7 +23,10 @@ function milonga(found = false): MilongaView {
 const button = () => screen.queryByRole("button", { name: "Repair milonga" });
 
 describe("Try to find missing files", () => {
-  beforeEach(() => useMilongaStore.setState(initialMilongaState));
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    useRepairStore.setState({ repairing: null });
+  });
 
   it("asks where to look, starting in the last folder, then says how it went", async () => {
     const user = userEvent.setup();

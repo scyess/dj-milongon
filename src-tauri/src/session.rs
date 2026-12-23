@@ -35,7 +35,7 @@ mod saved;
 pub use edit::{Edit, MoveTarget, TrackChange};
 pub use focus::{Focus, Section};
 use history::History;
-pub use repair::ToRepair;
+pub use repair::{Repair, ToRepair};
 pub use saved::{AsSaved, LibraryLink, UNNAMED_SAVED};
 
 /// Where dropped tracks go.
@@ -196,6 +196,15 @@ struct FileInfo {
 /// without holding the session's lock) and then given to the session.
 #[derive(Debug)]
 pub struct ReadFiles(HashMap<String, FileInfo>);
+
+impl ReadFiles {
+    /// Each file that was there: its path, tags and stamp (in no order).
+    pub fn existing(&self) -> impl Iterator<Item = (&str, &Track, Option<Stamp>)> {
+        (self.0.iter())
+            .filter(|(_, info)| !info.missing)
+            .map(|(path, info)| (path.as_str(), &info.track, info.stamp))
+    }
+}
 
 /// Reads the tags of the files at `paths`, each once. A file that isn't
 /// there is flagged as missing.

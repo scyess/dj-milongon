@@ -2,6 +2,8 @@
 //! which files are missing, and putting those found in their place. The
 //! search itself (`tracks::find`) runs between the two, with no lock held.
 
+use std::collections::HashSet;
+
 use super::{Edit, ReadFiles, Session, SessionError};
 use crate::milonga::model::{ItemId, PathMove};
 
@@ -15,14 +17,34 @@ pub struct ToRepair {
     session: u64,
 }
 
+/// What a repair did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Repair {
+    /// Files repaired (however many rows each).
+    pub files: usize,
+    /// Its step in the milonga's undo, by number (none if nothing changed).
+    pub step: Option<u64>,
+}
+
 impl Session {
     /// The missing files: every track's and cortina's, or only the row
     /// `only`'s.
     pub fn to_repair(&self, only: Option<ItemId>) -> ToRepair {
+        self.missing_where(|id, _| only.is_none_or(|only| only == id))
+    }
+
+    /// Those of `files` the milonga has, missing: the library's missing
+    /// files found elsewhere (milestone 11), whose rows here follow.
+    pub fn to_repair_files(&self, files: &HashSet<&str>) -> ToRepair {
+        self.missing_where(|_, path| files.contains(path))
+    }
+
+    /// The missing files of the rows `wanted` picks, each once, in play order.
+    fn missing_where(&self, wanted: impl Fn(ItemId, &str) -> bool) -> ToRepair {
         let mut missing: Vec<String> = Vec::new();
         for (id, path) in self.milonga.row_paths() {
             if let Some(path) = path
-                && only.is_none_or(|only| only == id)
+                && wanted(id, path)
                 && self.file(path).missing
                 && !missing.iter().any(|known| known == path)
             {
@@ -37,29 +59,32 @@ impl Session {
 
     /// Puts the files found for `asked`'s in their place: their tags
     /// (`read`, read without the lock), then the rows (all with each file,
-    /// or only the row `only`), one step to undo. How many files were
-    /// repaired: one no longer in the milonga (removed meanwhile) isn't.
+    /// or only the row `only`), one step to undo. What it repaired: a file
+    /// no longer in the milonga (removed meanwhile) isn't.
     pub fn repair(
         &mut self,
         asked: &ToRepair,
         moves: Vec<PathMove>,
         only: Option<ItemId>,
         read: ReadFiles,
-    ) -> Result<usize, SessionError> {
+    ) -> Result<Repair, SessionError> {
         if asked.session != self.id {
             return Err(SessionError::Replaced);
         }
         // Counted on a copy (the edit makes one too, for undo).
-        let repaired = self.milonga.clone().repair_paths(&moves, only);
-        if repaired == 0 {
-            return Ok(0);
+        let files = self.milonga.clone().repair_paths(&moves, only);
+        if files == 0 {
+            return Ok(Repair::default());
         }
         let ReadFiles(read) = read;
         for (path, info) in read {
             self.keep_file(path, info);
         }
         self.apply(Edit::RepairPaths { moves, only })?;
-        Ok(repaired)
+        Ok(Repair {
+            files,
+            step: self.history.undo_id(),
+        })
     }
 }
 
@@ -130,7 +155,7 @@ mod tests {
         // Only the one row asked for.
         let asked = session.to_repair(Some(second));
         let repaired = session.repair(&asked, moves(TANGO, &tango), Some(second), read(&tango));
-        assert_eq!(repaired.unwrap(), 1);
+        assert_eq!(repaired.unwrap().files, 1);
         let tracks = &session.view().tandas[0].tracks;
         assert!(tracks[0].missing && !tracks[1].missing);
         assert_eq!(tracks[1].track.path, tango);
@@ -141,7 +166,8 @@ mod tests {
         assert_eq!(
             session
                 .repair(&asked, moves(TANGO, &tango), None, read(&tango))
-                .unwrap(),
+                .unwrap()
+                .files,
             1
         );
         let view = session.view();
@@ -169,7 +195,8 @@ mod tests {
                     None,
                     read_files([], &TagMapping::default())
                 )
-                .unwrap(),
+                .unwrap()
+                .files,
             0
         );
         assert_eq!(session.redo().unwrap().0, "Repair Missing Files");
@@ -194,7 +221,8 @@ mod tests {
         assert_eq!(
             session
                 .repair(&asked, moved.clone(), Some(track), read(&cortina))
-                .unwrap(),
+                .unwrap()
+                .files,
             0
         );
         assert!(session.view().cortinas[0].as_ref().unwrap().missing);
@@ -203,13 +231,31 @@ mod tests {
         assert_eq!(
             session
                 .repair(&asked, moved, Some(slot), read(&cortina))
-                .unwrap(),
+                .unwrap()
+                .files,
             1
         );
         let view = session.view();
         let slot = view.cortinas[0].as_ref().unwrap();
         assert!(!slot.missing);
         assert_eq!(slot.track.path, cortina);
+    }
+
+    #[test]
+    fn files_asked_for_by_path_are_those_the_milonga_has_missing_and_their_step_is_numbered() {
+        let mut session = session();
+        let asked =
+            session.to_repair_files(&HashSet::from(["/elsewhere/Other.mp3", CORTINA, TANGO]));
+        assert_eq!(asked.missing, [TANGO, CORTINA], "in play order");
+
+        let (_dir, tango) = found("Tango.mp3");
+        let done = session
+            .repair(&asked, moves(TANGO, &tango), None, read(&tango))
+            .unwrap();
+        assert_eq!(done.files, 1);
+        let step = done.step.expect("a step to undo");
+        assert!(session.undo_if_last(step).is_some());
+        assert!(session.view().tandas[0].tracks[0].missing);
     }
 
     #[test]

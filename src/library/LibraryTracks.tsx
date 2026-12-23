@@ -37,6 +37,7 @@ import { ExtraCell } from "../notes/ExtraCell";
 import { formatDuration } from "../shared/duration";
 import { useSize } from "../shared/useSize";
 import "../shared/trackCells.css";
+import { LibraryRowRepair } from "./LibraryRepair";
 
 /** Every row's height, in CSS pixels (library.css sets it): only the rows in view are made. */
 export const ROW_HEIGHT = 26;
@@ -335,7 +336,12 @@ function Cell({ track, column }: { track: LibraryTrack; column: TrackColumn }) {
       return (
         <span className="title-cell">
           <span className="title-text">{track.title}</span>
-          {track.missing && <span className="badge-missing">missing</span>}
+          {track.missing && (
+            <>
+              <span className="badge-missing">missing</span>
+              <LibraryRowRepair path={track.path} title={track.title} />
+            </>
+          )}
         </span>
       );
     case "orchestra":

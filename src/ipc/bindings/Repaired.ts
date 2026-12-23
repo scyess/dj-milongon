@@ -2,8 +2,9 @@
 import type { MilongaView } from "./MilongaView";
 
 /**
- * What "Try to find missing files" did, for the page's notice. Counted in
- * files (one used in several rows counts once); named by file name.
+ * What the milonga's "Try to find missing files" did, for the page's
+ * notice. Counted in files (one used in several rows counts once); named
+ * by file name.
  */
 export type Repaired = { view: MilongaView, 
 /**
