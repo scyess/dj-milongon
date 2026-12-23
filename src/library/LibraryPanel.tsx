@@ -17,6 +17,7 @@ import { tabKeyTarget } from "../shared/tabKeys";
 import { isTextField } from "../shared/textField";
 import { useLibraryStore } from "./libraryStore";
 import { useNotesStore } from "../notes/notesStore";
+import { usePlayerStore } from "../player/playerStore";
 import { onSavedTandasChanged } from "../ipc/tandas";
 import { SavedTandas } from "./SavedTandas";
 import { useLibraryWindowStore } from "./libraryWindowStore";
@@ -54,6 +55,9 @@ export function LibraryPanel({ id }: { id: string }) {
   const saved = useSavedTandasStore((s) => s.tandas);
   const savedError = useSavedTandasStore((s) => s.error);
   const windowError = useLibraryWindowStore((s) => s.error);
+  // A preview that failed (a file gone): the main window's player bar says
+  // so; the library's own window has none.
+  const previewError = usePlayerStore((s) => (isOwnWindow() ? s.error : null));
   /** In the library's own window (popped out), not the main window's panel. */
   const own = isOwnWindow();
   /** Files from Finder are being dragged over it. */
@@ -250,9 +254,9 @@ export function LibraryPanel({ id }: { id: string }) {
           </button>
         ))}
       </div>
-      {(error ?? notesError ?? savedError ?? windowError ?? problem) && (
+      {(error ?? notesError ?? savedError ?? windowError ?? previewError ?? problem) && (
         <p className="library-error" role="alert">
-          {error ?? notesError ?? savedError ?? windowError ?? problem}
+          {error ?? notesError ?? savedError ?? windowError ?? previewError ?? problem}
         </p>
       )}
       {tab === "tracks" ? (

@@ -12,18 +12,24 @@ import { forgetFocusTold } from "./focus";
 import { LibraryPanel } from "./LibraryPanel";
 import { initialLibraryState, useLibraryStore, whenMilongaChanges } from "./libraryStore";
 import { initialSavedTandasState, useSavedTandasStore } from "./savedTandasStore";
+import { initialPlayerState, usePlayerStore } from "../player/playerStore";
 
 vi.mock("../ipc/fileDrop", () => ({
   onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
     createFakeDrop().onFileDrop(...args),
 }));
 
+/** A saved tanda's track, its file named after it. */
+function savedTrack(title: string, missing = false) {
+  return { title, path: `/music/${title}.mp3`, missing };
+}
+
 const PUGLIESE: SavedTandaView = {
   id: "s1",
   name: "Pugliese 44",
   orchestra: "Osvaldo Pugliese",
   genre: "Tango",
-  tracks: ["Recuerdo", "La yumba"],
+  tracks: [savedTrack("Recuerdo"), savedTrack("La yumba")],
   time: { ms: 702_000, unknown: 0 },
 };
 const DI_SARLI: SavedTandaView = {
@@ -31,7 +37,7 @@ const DI_SARLI: SavedTandaView = {
   name: "Di Sarli valses",
   orchestra: null,
   genre: "Vals",
-  tracks: ["Bahía Blanca"],
+  tracks: [savedTrack("Bahía Blanca", true)],
   // Its track's length unknown (its file missing, say): "at least".
   time: { ms: 0, unknown: 1 },
 };
@@ -55,6 +61,7 @@ describe("the library's Tandas tab", () => {
   beforeEach(() => {
     useLibraryStore.setState(initialLibraryState);
     useSavedTandasStore.setState(initialSavedTandasState);
+    usePlayerStore.setState(initialPlayerState);
     usePreferencesStore.setState(initialPreferencesState);
   });
 
@@ -77,12 +84,35 @@ describe("the library's Tandas tab", () => {
     expect(screen.queryByText("La yumba")).not.toBeInTheDocument();
     await user.click(pugliese);
     expect(pugliese).toHaveAttribute("aria-expanded", "true");
-    const tracks = within(list())
-      .getAllByRole("listitem")
-      .map((item) => item.textContent);
-    expect(tracks).toContain("La yumba");
+    expect(within(list()).getByText("La yumba")).toBeInTheDocument();
     await user.click(pugliese);
     expect(screen.queryByText("La yumba")).not.toBeInTheDocument();
+  });
+
+  it("previews an opened tanda's track on the headphones, not a missing one, without dragging", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup({
+      preview_play: (args) => ({ path: args.path, positionMs: 0, durationMs: 1000, paused: false }),
+    });
+    await waitFor(() => expect(tandasTab()).toHaveTextContent("Tandas 2"));
+    await user.click(tandasTab());
+    await user.click(screen.getByRole("button", { name: /^Pugliese 44/ }));
+    await user.click(screen.getByRole("button", { name: "Preview La yumba" }));
+    expect(calls.find((c) => c.cmd === "preview_play")?.args).toEqual({
+      path: "/music/La yumba.mp3",
+    });
+    // Previewing: 🟥 stops it. Its own press: no drag, the tanda still open.
+    await user.click(await screen.findByRole("button", { name: "Stop preview of La yumba" }));
+    expect(calls.some((c) => c.cmd === "preview_control")).toBe(true);
+    expect(calls.some((c) => c.cmd === "saved_tanda_drag_file")).toBe(false);
+    expect(screen.getByRole("button", { name: /^Pugliese 44/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    // Its file missing: no preview, and tagged.
+    await user.click(screen.getByRole("button", { name: /^Di Sarli valses/ }));
+    expect(screen.getByRole("button", { name: "Preview Bahía Blanca" })).toBeDisabled();
+    expect(within(list()).getByText("missing")).toBeInTheDocument();
   });
 
   it("moves between the tabs with the arrow keys, and gives ⌘Z to the milonga on the Tandas tab", async () => {

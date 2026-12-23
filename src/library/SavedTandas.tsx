@@ -1,5 +1,8 @@
 import type { PointerEvent } from "react";
 import type { SavedTandaView } from "../ipc/bindings/SavedTandaView";
+import { PreviewButton } from "../player/PreviewButton";
+import { classNames } from "../shared/classNames";
+import "../shared/trackCells.css";
 import { describeTime } from "../shared/duration";
 import { prepareTandaDrag } from "./ownWindow";
 import { RowDragLabel } from "./RowDragLabel";
@@ -23,8 +26,9 @@ function details(tanda: SavedTandaView): string {
 
 /**
  * The library's Tandas tab: the tandas the DJ saved from a milonga
- * ("💾→📚"), by name, orchestra and genre. Each opens to show its tracks,
- * goes with × (asking first), and is dragged into the milonga, where it's
+ * ("💾→📚"), by name, orchestra and genre. Each opens to show its tracks
+ * (each with 🎧, to preview it on the headphones), goes with × (asking
+ * first), and is dragged into the milonga, where it's
  * always a new tanda. They aren't renamed or changed here: that's done in
  * a milonga, and saved again.
  */
@@ -47,7 +51,7 @@ export function SavedTandas() {
       <ul className="saved-tandas" aria-label="Saved tandas">
         {tandas.map((tanda) => {
           const open = opened.has(tanda.id);
-          const tracks = `saved-tanda-tracks-${tanda.id}`;
+          const tracksId = `saved-tanda-tracks-${tanda.id}`;
           return (
             <li key={tanda.id} className="saved-tanda">
               <div
@@ -67,7 +71,7 @@ export function SavedTandas() {
                   type="button"
                   className="saved-tanda-open"
                   aria-expanded={open}
-                  aria-controls={open ? tracks : undefined}
+                  aria-controls={open ? tracksId : undefined}
                   onClick={() => {
                     if (!endsDrag()) useSavedTandasStore.getState().toggleOpened(tanda.id);
                   }}
@@ -92,9 +96,24 @@ export function SavedTandas() {
                 </button>
               </div>
               {open && (
-                <ol id={tracks} className="saved-tanda-tracks">
-                  {tanda.tracks.map((title, index) => (
-                    <li key={index}>{title}</li>
+                <ol id={tracksId} className="saved-tanda-tracks">
+                  {tanda.tracks.map((track, index) => (
+                    <li
+                      key={index}
+                      className={classNames("saved-tanda-track", track.missing && "track-missing")}
+                    >
+                      {/* The title gives way (…) to the MISSING tag after it. */}
+                      <span className="title-cell">
+                        <PreviewButton
+                          className="preview-button"
+                          path={track.path}
+                          name={track.title}
+                          disabled={track.missing}
+                        />
+                        <span className="title-text">{track.title}</span>
+                        {track.missing && <span className="badge-missing">missing</span>}
+                      </span>
+                    </li>
                   ))}
                 </ol>
               )}

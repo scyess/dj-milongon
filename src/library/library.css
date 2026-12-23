@@ -392,6 +392,20 @@ body.dragging-tracks * {
   color: var(--muted);
 }
 
+/* 🎧, then the title on one line, giving way (…) to the MISSING tag (the
+   shared title cell, inside the list item, which keeps its number). */
+.saved-tanda-track .title-text {
+  white-space: nowrap;
+}
+
+.saved-tanda-track .preview-button {
+  margin-right: 4px;
+}
+
+.saved-tanda-track.track-missing .title-text {
+  font-style: italic;
+}
+
 /* A tab's content takes the rest of the panel, laid out as the panel is. */
 .library-tab {
   flex: 1;

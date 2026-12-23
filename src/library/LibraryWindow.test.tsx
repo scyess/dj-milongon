@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { emit } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,7 +36,7 @@ const SAVED: SavedTandaView = {
   name: "Pugliese 44",
   orchestra: "Osvaldo Pugliese",
   genre: "Tango",
-  tracks: ["Recuerdo"],
+  tracks: [{ title: "Recuerdo", path: "/music/Recuerdo.mp3", missing: false }],
   time: { ms: 180_000, unknown: 0 },
 };
 
@@ -256,6 +256,14 @@ describe("the library's own window", () => {
     expect(called(calls, "plugin:drag|start_drag")[1].args.item).toEqual([
       "/tmp/dragged/Pugliese 44.savedtanda",
     ]);
+  });
+
+  it("says why a preview couldn't play (it has no player bar)", async () => {
+    const user = userEvent.setup();
+    setup({ preview_play: () => Promise.reject("that file isn't there any more") });
+    const row = (await screen.findByText("Mandria")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Preview Mandria" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("that file isn't there any more");
   });
 
   it("says why a drag couldn't start", async () => {

@@ -27,12 +27,26 @@ pub struct SavedTandaView {
     pub orchestra: Option<String>,
     #[ts(optional = nullable)]
     pub genre: Option<String>,
-    /// Its tracks' titles, in order (shown when it's opened).
-    pub tracks: Vec<String>,
+    /// Its tracks, in order (shown when it's opened, each with 🎧).
+    pub tracks: Vec<SavedTrackView>,
     /// How long its tracks take, without a gap (a milonga's setting): a
     /// track the library hasn't, or whose file is missing, is of unknown
     /// length.
     pub time: RunningTime,
+}
+
+/// A saved tanda's track, as the Tandas tab lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SavedTrackView {
+    /// Its title, its edits applied.
+    pub title: String,
+    /// Its file: what 🎧 previews.
+    pub path: String,
+    /// The library has its file as missing (one the library hasn't isn't
+    /// known to be).
+    pub missing: bool,
 }
 
 /// What saving a tanda to the library did, or would do.
@@ -74,12 +88,20 @@ impl AppState {
                     .map(|track| track_of(&library, track))
                     .unzip();
                 let info = apply_tanda_overrides(derive_tanda(&tracks), &saved.tanda.overrides);
+                // Each title moved out of its track (`tracks` isn't needed again).
+                let listed = (saved.tanda.tracks.iter().zip(tracks).zip(&times))
+                    .map(|((track, tags), time)| SavedTrackView {
+                        title: tags.title,
+                        path: track.path.clone(),
+                        missing: time.missing,
+                    })
+                    .collect();
                 SavedTandaView {
                     id: saved.id.clone(),
                     name: saved.tanda.name().unwrap_or(UNNAMED_SAVED).to_owned(),
                     orchestra: info.orchestra,
                     genre: info.genre,
-                    tracks: tracks.iter().map(|t| t.title.clone()).collect(),
+                    tracks: listed,
                     time: tanda_time(times, TrackGap::None),
                 }
             })
@@ -167,6 +189,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::milonga::model::TrackOverrides;
     use crate::session::DropTarget;
 
     /// The app (its library saved in `dir`), a milonga of two tandas, with
@@ -226,8 +249,12 @@ mod tests {
         assert_eq!(listed[0].orchestra.as_deref(), Some("Osvaldo Pugliese"));
         assert_eq!(
             listed[0].tracks,
-            ["Recuerdo"],
-            "by its file's name: not in the library"
+            [SavedTrackView {
+                title: "Recuerdo".into(),
+                path: "/m/Recuerdo.mp3".into(),
+                missing: false,
+            }],
+            "by its file's name: not in the library, not known to be missing"
         );
         assert_eq!(listed[0].time.unknown, 1, "not in the library: unknown");
 
@@ -238,6 +265,40 @@ mod tests {
             "Pugliese 1944"
         );
         assert_eq!(names(&state), ["Pugliese 1944"]);
+    }
+
+    #[test]
+    fn a_saved_tandas_tracks_are_listed_with_the_librarys_titles_and_their_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, mut session, a, _) = setup(&dir);
+        *state.library_locked().unwrap() = Library::new(
+            [crate::library::Entry {
+                track: crate::library::tests::track("/m/Recuerdo.mp3", "Recuerdo (1944)"),
+                stamp: None,
+                missing: true,
+            }],
+            TagMapping::default(),
+        );
+        // Its title edited in the milonga before it was saved.
+        let edit = Edit::SetTrackOverrides {
+            at: TrackPos { tanda: 0, index: 0 },
+            overrides: TrackOverrides {
+                title: Some("Recuerdo (Morán)".into()),
+                ..TrackOverrides::default()
+            },
+        };
+        session.apply(edit).unwrap();
+        save(&state, &mut session, a, "Pugliese 44");
+        let listed = state.saved_tandas_view().unwrap();
+        assert_eq!(
+            listed[0].tracks,
+            [SavedTrackView {
+                title: "Recuerdo (Morán)".into(),
+                path: "/m/Recuerdo.mp3".into(),
+                missing: true,
+            }],
+            "its edit applied; its file missing: no 🎧"
+        );
     }
 
     #[test]
