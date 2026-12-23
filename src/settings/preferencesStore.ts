@@ -21,6 +21,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   libraryColumns: [...DEFAULT_COLUMNS],
   libraryColumnWidths: {},
   librarySort: null,
+  libraryHideMissing: false,
 };
 
 /**

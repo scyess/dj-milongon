@@ -79,6 +79,12 @@ export type LibraryState = {
   filter: LibraryFilter;
   /** The tracks the filter shows, in the DJ's sort: what's listed, selected and removed. */
   visible: LibraryTrack[];
+  /**
+   * The missing tracks among those the filter shows, hidden ("Hide
+   * missing") or not: what its button hides or shows again. Counted as the
+   * list is made, not at each change to the store.
+   */
+  missingShown: number;
   error: string | null;
   /** What went wrong with the library's file, from Rust (changes not saved, say). */
   problem: string | null;
@@ -145,6 +151,7 @@ export const initialLibraryState = {
   filter: NO_FILTER,
   inMilonga: new Set<string>(),
   visible: [],
+  missingShown: 0,
   error: null,
   problem: null,
   notice: null,
@@ -207,7 +214,11 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
    * again for nothing).
    */
   const show = (tracks: LibraryTrack[], filter: LibraryFilter) => {
-    const visible = applyFilter(sortedNow(tracks), filter);
+    const shown = applyFilter(sortedNow(tracks), filter);
+    // "Hide missing" (a preference, as the columns are).
+    const hide = usePreferencesStore.getState().preferences.libraryHideMissing;
+    const missingShown = shown.reduce((n, track) => n + (track.missing ? 1 : 0), 0);
+    const visible = hide && missingShown > 0 ? shown.filter((track) => !track.missing) : shown;
     const there = new Set(visible.map((track) => track.path));
     const kept = (path: string | null) => (path !== null && there.has(path) ? path : null);
     const { selected, anchor, cursor } = get();
@@ -215,6 +226,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     return {
       filter,
       visible,
+      missingShown,
       selected: still.length === selected.length ? selected : still,
       anchor: kept(anchor),
       cursor: kept(cursor),
@@ -398,10 +410,15 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
 });
 
 // The DJ sorted it another way (a header clicked, or the preferences
-// arriving at startup): shown in that order.
+// arriving at startup), or hid or showed the missing tracks: shown so.
 usePreferencesStore.subscribe((now, before) => {
   const sort = now.preferences.librarySort ?? null;
-  if (sameSort(sort, before.preferences.librarySort ?? null)) return;
+  if (
+    sameSort(sort, before.preferences.librarySort ?? null) &&
+    now.preferences.libraryHideMissing === before.preferences.libraryHideMissing
+  ) {
+    return;
+  }
   const { tracks, filter, setFilter } = useLibraryStore.getState();
   if (tracks !== null) setFilter(filter);
 });

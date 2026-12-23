@@ -94,4 +94,9 @@ libraryColumnWidths: { [key in TrackColumn]?: number },
 /**
  * How the library's tracks are sorted (`None`: by their files' paths).
  */
-librarySort?: Sort<TrackColumn> | null, };
+librarySort?: Sort<TrackColumn> | null, 
+/**
+ * The library's Tracks tab leaves out tracks whose files are missing
+ * (its "Hide missing" button).
+ */
+libraryHideMissing: boolean, };

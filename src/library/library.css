@@ -171,8 +171,11 @@
   padding-right: 4px;
 }
 
+/* The buttons wrap, to fit a narrow panel. */
 .library-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
 }
 
@@ -401,6 +404,12 @@ body.dragging-tracks * {
 /* The Tracks tab's buttons, on the right. */
 .library-tab-actions {
   justify-content: flex-end;
+}
+
+/* "Show missing" (they're hidden): in the accent, as the list is filtered. */
+.library-hide-missing.pressed {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* ⧉ (into its own window) beside « (fold away). */

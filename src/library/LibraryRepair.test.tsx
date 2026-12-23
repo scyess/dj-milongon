@@ -145,3 +145,81 @@ describe("Repair in the library", () => {
     expect(repairAll()).toBeEnabled();
   });
 });
+
+describe("Hide missing", () => {
+  beforeEach(() => {
+    useLibraryStore.setState(initialLibraryState);
+    usePreferencesStore.setState(initialPreferencesState);
+  });
+
+  const hide = () => screen.getByRole("button", { name: "Hide missing" });
+  const show = () => screen.getByRole("button", { name: "Show missing" });
+
+  it("leaves the missing tracks out, kept as a preference, and shows them again", async () => {
+    const { user, calls } = setup({});
+    await screen.findByText("La yumba");
+    expect(hide()).toHaveAttribute("title", "Hide the 1 missing track");
+    // Selected, then hidden: no longer selected (Delete never removes it).
+    await user.click(screen.getByText("La yumba"));
+    expect(useLibraryStore.getState().selected).toEqual([YUMBA.path]);
+
+    await user.click(hide());
+    await waitFor(() => expect(screen.queryByText("La yumba")).not.toBeInTheDocument());
+    // What another click does.
+    expect(show()).toHaveClass("pressed");
+    expect(show()).toHaveAttribute("title", "Show the 1 missing track");
+    expect(screen.getByRole("tab", { name: "Tracks 1 of 2" })).toBeInTheDocument();
+    expect(useLibraryStore.getState()).toMatchObject({ selected: [], anchor: null, cursor: null });
+    const sent = calls.filter((c) => c.cmd === "preferences_set");
+    expect(sent[sent.length - 1]?.args.preferences).toMatchObject({ libraryHideMissing: true });
+
+    await user.click(show());
+    expect(await screen.findByText("La yumba")).toBeInTheDocument();
+    expect(hide()).not.toHaveClass("pressed");
+    expect(screen.getByRole("tab", { name: "Tracks 2" })).toBeInTheDocument();
+  });
+
+  it("is off while none is missing", async () => {
+    setup({}, [RECUERDO]);
+    await screen.findByText("Recuerdo");
+    expect(hide()).toBeDisabled();
+    expect(hide()).toHaveAttribute("title", "No tracks are missing");
+  });
+
+  it("says why the list is empty when every track is missing and hidden", async () => {
+    const { user } = setup({}, [YUMBA]);
+    await screen.findByText("La yumba");
+    await user.click(hide());
+    expect(await screen.findByText("Every track is missing, and hidden.")).toBeInTheDocument();
+    // Still on, to show them again.
+    expect(show()).toBeEnabled();
+  });
+
+  it("follows the other window's change, and counts only what the filter shows", async () => {
+    const biagi = makeLibraryTrack({
+      title: "Pura clase",
+      orchestra: "Rodolfo Biagi",
+      missing: true,
+    });
+    setup({}, [RECUERDO, biagi]);
+    await screen.findByText("Pura clase");
+    // Hidden from the library's other window: this one follows.
+    act(() =>
+      usePreferencesStore
+        .getState()
+        .adopt({ ...usePreferencesStore.getState().preferences, libraryHideMissing: true }),
+    );
+    await waitFor(() => expect(screen.queryByText("Pura clase")).not.toBeInTheDocument());
+    expect(show()).toHaveAttribute("title", "Show the 1 missing track");
+
+    // Filtered to Biagi, whose only track is missing: the list says why it's empty.
+    act(() => useLibraryStore.getState().setFilter({ orchestra: ["Rodolfo Biagi"] }));
+    expect(
+      await screen.findByText("The tracks the filter shows are missing, and hidden."),
+    ).toBeInTheDocument();
+    // Filtered to Pugliese, none missing: nothing for the button to show.
+    act(() => useLibraryStore.getState().setFilter({ orchestra: ["Osvaldo Pugliese"] }));
+    await waitFor(() => expect(show()).toHaveAttribute("title", "No tracks are missing"));
+    expect(screen.getByText("Recuerdo")).toBeInTheDocument();
+  });
+});

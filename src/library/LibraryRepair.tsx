@@ -1,8 +1,11 @@
+import { usePreferencesStore } from "../settings/preferencesStore";
+import { classNames } from "../shared/classNames";
 import { RepairAllButton, RowRepairButton, type RepairAction } from "../shared/repair";
 import { useLibraryStore } from "./libraryStore";
 
 /**
- * The library's "Try to find missing files" (milestone 11, step 9): the
+ * The library's missing tracks: "Hide missing" (a small thing after
+ * milestone 11), and its "Try to find missing files" (milestone 11, step 9): the
  * milonga's, for its missing tracks. Those found take the missing ones'
  * place (the owner's, 2026-12-22: keeping both was confusing); the open
  * milonga's rows with them, their comments and ratings, and the saved
@@ -42,4 +45,34 @@ export function LibraryRepairButton() {
 /** "Repair" after a missing track's MISSING tag: looks for its file only. */
 export function LibraryRowRepair({ path, title }: { path: string; title: string }) {
   return <RowRepairButton target={`library:${path}`} name={title} action={repairAction(path)} />;
+}
+
+/**
+ * "Hide missing": the Tracks tab leaves out the tracks whose files are
+ * missing; then "Show missing" (what another click does, the owner's,
+ * 2026-12-23), in the accent, shows them again. A preference, so it's the
+ * same in both windows and kept for the next start. Off while none is
+ * missing among those the filter shows, and they're shown. (Its words change, so it's no `aria-pressed`
+ * toggle: that would read out "Show missing, pressed".)
+ */
+export function HideMissingButton() {
+  const hidden = usePreferencesStore((s) => s.preferences.libraryHideMissing);
+  // Among the tracks the filter shows: what a click hides or shows.
+  const missing = useLibraryStore((s) => s.missingShown);
+  const tracks = missing === 1 ? "track" : "tracks";
+  return (
+    <button
+      type="button"
+      className={classNames("library-hide-missing", hidden && "pressed")}
+      disabled={!hidden && missing === 0}
+      title={
+        missing === 0
+          ? "No tracks are missing"
+          : `${hidden ? "Show" : "Hide"} the ${missing} missing ${tracks}`
+      }
+      onClick={() => void usePreferencesStore.getState().change({ libraryHideMissing: !hidden })}
+    >
+      {hidden ? "Show missing" : "Hide missing"}
+    </button>
+  );
 }

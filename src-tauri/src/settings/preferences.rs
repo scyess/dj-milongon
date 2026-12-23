@@ -90,6 +90,10 @@ pub struct Preferences {
     #[serde(deserialize_with = "or_default")]
     #[ts(optional = nullable)]
     pub library_sort: Option<LibrarySort>,
+    /// The library's Tracks tab leaves out tracks whose files are missing
+    /// (its "Hide missing" button).
+    #[serde(deserialize_with = "or_default")]
+    pub library_hide_missing: bool,
 }
 
 /// A list's sort: one column, either way (its header clicked: ascending,
@@ -265,6 +269,7 @@ impl Default for Preferences {
             library_columns: TrackColumn::DEFAULT_ORDER.to_vec(),
             library_column_widths: BTreeMap::new(),
             library_sort: None,
+            library_hide_missing: false,
         }
     }
 }
@@ -427,6 +432,7 @@ mod tests {
         assert_eq!(older.library_width, 380);
         assert!(!older.library_collapsed);
         assert!(!older.side_panel_collapsed);
+        assert!(!older.library_hide_missing, "missing tracks shown");
         let width = |library_width| {
             Preferences {
                 library_width,
@@ -438,10 +444,13 @@ mod tests {
         assert_eq!(width(450), 450);
         assert_eq!(width(10), 200);
         assert_eq!(width(90_000), 4000);
-        let edited: Preferences =
-            serde_json::from_str(r#"{"libraryWidth": "wide", "libraryCollapsed": 3}"#).unwrap();
+        let edited: Preferences = serde_json::from_str(
+            r#"{"libraryWidth": "wide", "libraryCollapsed": 3, "libraryHideMissing": "yes"}"#,
+        )
+        .unwrap();
         assert_eq!(edited.library_width, 380);
         assert!(!edited.library_collapsed);
+        assert!(!edited.library_hide_missing);
     }
 
     #[test]

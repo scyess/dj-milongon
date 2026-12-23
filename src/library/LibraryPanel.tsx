@@ -23,7 +23,7 @@ import { useLibraryWindowStore } from "./libraryWindowStore";
 import { isOwnDrag, isOwnWindow } from "./ownWindow";
 import { useSavedTandasStore, type LibraryTab } from "./savedTandasStore";
 import "./library.css";
-import { LibraryRepairButton } from "./LibraryRepair";
+import { HideMissingButton, LibraryRepairButton } from "./LibraryRepair";
 
 /** The panel's tabs, in order. */
 const TABS: [LibraryTab, string][] = [
@@ -49,6 +49,7 @@ export function LibraryPanel({ id }: { id: string }) {
   const notice = useLibraryStore((s) => s.notice);
   const busy = useLibraryStore((s) => s.busy);
   const visible = useLibraryStore((s) => s.visible);
+  const missingShown = useLibraryStore((s) => s.missingShown);
   const tab = useSavedTandasStore((s) => s.tab);
   const saved = useSavedTandasStore((s) => s.tandas);
   const savedError = useSavedTandasStore((s) => s.error);
@@ -264,6 +265,7 @@ export function LibraryPanel({ id }: { id: string }) {
           <div className="library-tab-header library-tab-actions">
             <div className="library-actions">
               <LibraryRepairButton />
+              <HideMissingButton />
               <ColumnPicker
                 set={LIBRARY_COLUMNS}
                 label="Library columns"
@@ -291,7 +293,13 @@ export function LibraryPanel({ id }: { id: string }) {
               you open, or drop tracks into, appear here too.
             </p>
           ) : visible.length === 0 ? (
-            <p className="library-empty">No tracks match the filter.</p>
+            <p className="library-empty">
+              {missingShown === 0
+                ? "No tracks match the filter."
+                : missingShown === tracks.length
+                  ? "Every track is missing, and hidden."
+                  : "The tracks the filter shows are missing, and hidden."}
+            </p>
           ) : (
             <LibraryTracks tracks={visible} />
           )}
