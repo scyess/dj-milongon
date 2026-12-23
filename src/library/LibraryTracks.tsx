@@ -115,6 +115,7 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   const { first, last } = rowsInView(tracks.length, top, height);
   const selected = useLibraryStore((s) => s.selected);
   const cursor = useLibraryStore((s) => s.cursor);
+  const inMilonga = useLibraryStore((s) => s.inMilonga);
   const list = useId();
   const { press, endsDrag } = useRowDrag();
   const columns = usePreferencesStore((s) => s.preferences.libraryColumns);
@@ -279,6 +280,7 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
             {tracks.slice(first, last).map((track, i) => {
               const index = first + i;
               const chosen = isSelected.has(track.path);
+              const used = inMilonga.has(track.path);
               return (
                 <tr
                   key={track.path}
@@ -290,8 +292,14 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
                     track.missing && "track-missing",
                     chosen && "selected",
                     index === cursorIndex && "cursor",
+                    used && "in-milonga",
                   )}
-                  title={track.missing ? `File not found: ${track.path}` : track.path}
+                  title={
+                    (track.missing ? `File not found: ${track.path}` : track.path) +
+                    (used ? "\nIn the open milonga" : "")
+                  }
+                  // The accent bar down its edge, for screen readers.
+                  aria-description={used ? "In the open milonga" : undefined}
                   // Pressed and moved: dragged into the milonga, as from Finder.
                   onPointerDown={press(tracksDrag(track))}
                   onClick={(event) => {

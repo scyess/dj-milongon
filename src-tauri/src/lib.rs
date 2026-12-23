@@ -144,6 +144,7 @@ pub fn app<R: Runtime>(
             commands::library::library_undo,
             commands::library::library_redo,
             commands::library::library_repair,
+            commands::library::library_milonga_files,
             commands::library::library_focus,
             commands::library::library_notes,
             commands::library::library_set_comment,

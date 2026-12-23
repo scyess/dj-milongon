@@ -98,6 +98,12 @@ export type LibraryState = {
   loadFilter: () => Promise<void>;
   /** The filter as the other window showing the library changed it. */
   adoptFilter: (filter: LibraryFilter) => void;
+  /** The files the open milonga refers to: their tracks are marked. */
+  inMilonga: ReadonlySet<string>;
+  /** The open milonga's files now (from Rust, after each of its changes). */
+  takeMilongaFiles: (paths: string[]) => void;
+  /** Asks Rust for the open milonga's files. */
+  loadMilongaFiles: () => Promise<void>;
   /** The selected tracks, by path (only ones shown). */
   selected: string[];
   /** The track Shift-clicks (and Shift-arrows) count from. */
@@ -137,6 +143,7 @@ export const initialLibraryState = {
   tracks: null,
   resortWaiting: false,
   filter: NO_FILTER,
+  inMilonga: new Set<string>(),
   visible: [],
   error: null,
   problem: null,
@@ -214,6 +221,9 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     };
   };
 
+  /** Counts the milonga's files taken: an answer asked for before the latest is out of date. */
+  let filesSeen = 0;
+
   /** How many changes are on their way: busy until the last is done. */
   let running = 0;
 
@@ -282,6 +292,27 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     },
 
     adoptFilter: (filter) => set(show(get().tracks ?? [], filter)),
+
+    takeMilongaFiles: (paths) => {
+      filesSeen += 1;
+      const before = get().inMilonga;
+      // Sent after every change to the milonga: the list is drawn again
+      // only when the files changed.
+      if (paths.length === before.size && paths.every((path) => before.has(path))) return;
+      set({ inMilonga: new Set(paths) });
+    },
+
+    loadMilongaFiles: async () => {
+      const seen = filesSeen;
+      try {
+        const paths = await ipc.getMilongaFiles();
+        // An event came first with newer ones (the answer and the event
+        // travel apart): it stands.
+        if (seen === filesSeen) get().takeMilongaFiles(paths);
+      } catch (err) {
+        set({ error: message(err) });
+      }
+    },
 
     click: (path, mode) => {
       const { selected, anchor } = get();

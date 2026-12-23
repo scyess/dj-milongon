@@ -22,6 +22,11 @@ pub const LIBRARY_EVENT: &str = "library";
 /// ratings changed in one: it asks for them again.
 pub const NOTES_EVENT: &str = "notes";
 
+/// Sent to the windows showing the library whenever the open milonga
+/// changed: every file it refers to (`Session::files`), which the library
+/// marks. The page ignores the same set again.
+pub const MILONGA_FILES_EVENT: &str = "milonga-files";
+
 /// What changed in the library.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -43,14 +48,24 @@ pub async fn library_view<R: Runtime>(app: AppHandle<R>) -> Result<LibraryView, 
     .await
 }
 
+/// The files the open milonga refers to, which the library marks.
+#[tauri::command]
+pub async fn library_milonga_files<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Vec<String>, CommandError> {
+    blocking(app, |state| Ok(state.session()?.files())).await
+}
+
 /// The open milonga (`session`, locked by the caller) changed: the library
-/// takes its files, and the page is told if it changed. Best effort: a
-/// failure is recorded, not the milonga's change undone.
+/// takes its files, and the page is told if it changed, and which files
+/// the milonga has now. Best effort: a failure is recorded, not the
+/// milonga's change undone.
 pub(super) fn milonga_into_library<R: Runtime>(
     app: &AppHandle<R>,
     state: &AppState,
     session: &Session,
 ) {
+    emit_pages(app, MILONGA_FILES_EVENT, &session.files());
     match state.library_learns(session) {
         Ok(Learned { added, shown, .. }) if shown => emit_pages(
             app,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { onFileDrop } from "../ipc/fileDrop";
-import { onLibraryChanged, onLibraryFilter } from "../ipc/library";
+import { onLibraryChanged, onLibraryFilter, onMilongaFiles } from "../ipc/library";
 import { classNames } from "../shared/classNames";
 import { OWN_DROP_ATTRIBUTE, OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
 import { usePreferencesStore } from "../settings/preferencesStore";
@@ -76,6 +76,11 @@ export function LibraryPanel({ id }: { id: string }) {
     const stops = [
       listenThenAsk(started, () => void store().load()),
       listenThenAsk(onSavedTandasChanged(loadSaved), loadSaved),
+      // The open milonga's files, marked in the list.
+      listenThenAsk(
+        onMilongaFiles((paths) => store().takeMilongaFiles(paths)),
+        () => void store().loadMilongaFiles(),
+      ),
       // The filter, as the other window showing the library has it.
       listenThenAsk(
         onLibraryFilter((filter) => store().adoptFilter(filter)),

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { emit } from "@tauri-apps/api/event";
 import { useRef } from "react";
@@ -89,6 +89,51 @@ describe("the library panel", () => {
     await act(() => emit("library", { added: 0 }));
     expect(await screen.findByText("Recuerdo (1944)")).toBeInTheDocument();
     expect(notice()).toBeEmptyDOMElement();
+  });
+
+  it("marks the tracks the open milonga has, following its changes", async () => {
+    const recuerdo = makeLibraryTrack({ title: "Recuerdo" });
+    const yumba = makeLibraryTrack({ title: "La yumba" });
+    const calls = fakeBackend({
+      ...settingsHandlers(),
+      ...libraryHandlers([recuerdo, yumba]),
+      library_milonga_files: () => [yumba.path],
+    });
+    render(<LibraryPanel id="library" />);
+    const row = (title: string) => screen.getByText(title).closest("tr")!;
+    await waitFor(() => expect(row("La yumba")).toHaveClass("in-milonga"));
+    expect(row("La yumba")).toHaveAttribute("aria-description", "In the open milonga");
+    expect(row("La yumba").title).toBe(`${yumba.path}\nIn the open milonga`);
+    expect(row("Recuerdo")).not.toHaveClass("in-milonga");
+    expect(row("Recuerdo")).not.toHaveAttribute("aria-description");
+
+    // The milonga changed: Rust says which files it has now.
+    await act(() => emit("milonga-files", [recuerdo.path]));
+    expect(row("Recuerdo")).toHaveClass("in-milonga");
+    expect(row("La yumba")).not.toHaveClass("in-milonga");
+    // The same files again (any other edit): the list isn't drawn anew.
+    const marked = useLibraryStore.getState().inMilonga;
+    await act(() => emit("milonga-files", [recuerdo.path]));
+    expect(useLibraryStore.getState().inMilonga).toBe(marked);
+    expect(calls.some((c) => c.cmd === "library_milonga_files")).toBe(true);
+  });
+
+  it("says a missing track is in the milonga too, and an answer older than an event loses", async () => {
+    const gone = makeLibraryTrack({ title: "La yumba", missing: true });
+    let answer: (paths: string[]) => void = () => {};
+    fakeBackend({
+      ...settingsHandlers(),
+      ...libraryHandlers([gone]),
+      library_milonga_files: () => new Promise((resolve) => (answer = resolve)),
+    });
+    render(<LibraryPanel id="library" />);
+    const row = () => screen.getByText("La yumba").closest("tr")!;
+    await screen.findByText("La yumba");
+    // The milonga changed while the panel's question was on its way.
+    await act(() => emit("milonga-files", [gone.path]));
+    await act(async () => answer([]));
+    expect(row()).toHaveClass("in-milonga");
+    expect(row().title).toBe(`File not found: ${gone.path}\nIn the open milonga`);
   });
 
   it("says why changes to it aren't saved", async () => {

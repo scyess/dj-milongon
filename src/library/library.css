@@ -112,6 +112,27 @@
   font-style: italic;
 }
 
+/* In the open milonga: an accent bar down the row's left edge (the owner's
+   choice, 2026-12-22: no column's width taken; a run of them shows at a
+   glance), whichever column comes first. Drawn on its own, so the
+   keyboard's place (its lines) doesn't replace it; the background colour
+   on a selected row, which is the accent. */
+.library-tracks tr.in-milonga > td:first-child {
+  position: relative;
+}
+
+.library-tracks tr.in-milonga > td:first-child::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent);
+}
+
+.library-tracks tbody tr.selected.in-milonga > td:first-child::before {
+  background: var(--pane-bg);
+}
+
 .library-tracks .library-spacer td {
   height: auto;
   padding: 0;

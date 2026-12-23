@@ -35,5 +35,6 @@ export function libraryHandlers(tracks: LibraryTrack[] = []) {
     library_filter: () => ({ orchestra: [], singer: [], genre: [], years: "" }),
     library_filter_set: () => null,
     library_window_is_open: () => false,
+    library_milonga_files: () => [],
   };
 }

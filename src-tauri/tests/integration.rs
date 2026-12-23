@@ -590,11 +590,18 @@ fn the_library_pops_out_into_its_own_window_and_drags_a_saved_tanda_back() {
     let library = app.app.get_webview_window("library").unwrap();
     // Both windows hear of the library.
     let (here, there) = (events(&main, "library"), events(&library, "library"));
+    let files = events(&library, "milonga-files");
     let track = app.track("tagged.flac");
     let view = drop_tracks(&main, &[&track]);
     assert_eq!(
         (next(&here), next(&there)),
         (json!({ "added": 1 }), json!({ "added": 1 }))
+    );
+    // And of the milonga's files, which it marks.
+    assert_eq!(next(&files), json!([track]));
+    assert_eq!(
+        invoke(&library, "library_milonga_files", json!({})),
+        Ok(json!([track]))
     );
 
     // The filter set in one window: the other hears it, and asks for it.

@@ -4,7 +4,7 @@
 //! The UI never edits the milonga itself. It sends actions (drop tracks here,
 //! apply an [`Edit`], save...) and renders the [`MilongaView`] it gets back.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -435,6 +435,13 @@ impl Session {
             .map(|info| (&info.track, info.stamp))
     }
 
+    /// Every file the milonga refers to (its tracks' and cortinas'), each
+    /// once, in path order: the library marks them.
+    pub fn files(&self) -> Vec<String> {
+        let files: BTreeSet<&str> = self.milonga.paths().collect();
+        files.into_iter().map(str::to_owned).collect()
+    }
+
     /// Whether the milonga refers to the file at `path`.
     pub fn has_file(&self, path: &str) -> bool {
         self.milonga.paths().any(|p| p == path)
@@ -736,6 +743,19 @@ mod tests {
     }
 
     #[test]
+    fn its_files_are_its_tracks_and_cortinas_each_once() {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![
+            TrackRef::new("/m/b.mp3"),
+            TrackRef::new("/m/a.mp3"),
+        ]));
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new("/m/c.mp3")]));
+        milonga.set_cortina(0, Some("/m/a.mp3".into()));
+        let session = Session::recovered(milonga, None, &TagMapping::default());
+        assert_eq!(session.files(), ["/m/a.mp3", "/m/b.mp3", "/m/c.mp3"]);
+    }
+
+    #[test]
     fn drops_create_tandas_and_extend_them() {
         let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);
         session
@@ -755,6 +775,14 @@ mod tests {
         assert_eq!((added, unused), (1, 0));
         assert_eq!(titles(&view), [vec!["A", "B", "D"], vec!["C"]]);
         assert_eq!(view.cortinas, [None], "one empty slot between two tandas");
+        session
+            .add_tracks(vec![track("A", None)], DropTarget::NewTanda)
+            .unwrap();
+        assert_eq!(
+            session.files(),
+            ["/m/A.mp3", "/m/B.mp3", "/m/C.mp3", "/m/D.mp3"],
+            "each once, in path order"
+        );
         assert!(view.dirty);
     }
 

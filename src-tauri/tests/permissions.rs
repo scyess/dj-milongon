@@ -40,6 +40,7 @@ const LIBRARY_PERMISSIONS: &[&str] = &[
     "allow-library-undo",
     "allow-library-redo",
     "allow-library-repair",
+    "allow-library-milonga-files",
     "allow-repair-folder",
     "allow-library-notes",
     "allow-library-set-comment",

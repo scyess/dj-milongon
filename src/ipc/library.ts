@@ -97,6 +97,16 @@ export function confirmRemoval(count: number, inMilonga: number): Promise<boolea
   });
 }
 
+/** Every file the open milonga refers to: the library marks them. */
+export function getMilongaFiles(): Promise<string[]> {
+  return invoke<string[]>("library_milonga_files");
+}
+
+/** The open milonga changed: every file it refers to now (perhaps the same as before). */
+export function onMilongaFiles(handler: (paths: string[]) => void): Promise<UnlistenFn> {
+  return listen<string[]>("milonga-files", (event) => handler(event.payload));
+}
+
 /** What the Tracks tab's filter asks for (the same in both windows showing the library, for this run). */
 export function getLibraryFilter(): Promise<LibraryFilter> {
   return invoke<LibraryFilter>("library_filter");
