@@ -113,7 +113,12 @@
   padding: 0;
 }
 
+/* Positioned, so its screen-reader note (the "+"'s reason, absolutely
+   placed) is cut short with its text: else, with the side panel folded to
+   its strip, the note sat where the uncut text would end, far past the
+   pane's edge, and the pane scrolled sideways to reach it. */
 .milonga-status {
+  position: relative;
   grid-column: 2 / -1;
   justify-self: end;
   max-width: 100%;
