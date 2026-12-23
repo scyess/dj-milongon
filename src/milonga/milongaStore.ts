@@ -11,7 +11,7 @@ import * as ipc from "../ipc/milonga";
 import * as tandasIpc from "../ipc/tandas";
 import type { TandaToSave } from "../ipc/tandas";
 import { usePlayerStore } from "../player/playerStore";
-import { describeDrop } from "./format";
+import { describeDrop, describeExport } from "./format";
 import { describeRepair } from "../shared/repairNotice";
 import { countOverrides, overriddenFields } from "./overrides";
 import { allRows, clickRow, rowsOf, selectedIds, type ClickMode } from "./rows";
@@ -26,6 +26,8 @@ import {
 } from "./selection";
 import { fileName } from "../shared/path";
 import { useNotesStore } from "../notes/notesStore";
+import * as playlist from "../ipc/playlist";
+import type { PlaylistFormat } from "../ipc/playlist";
 
 /**
  * UI state for the open milonga. A Zustand store is a module-level singleton
@@ -155,6 +157,12 @@ export type MilongaState = {
   /** Save and Save As never touch playback or the display. */
   save: () => Promise<void>;
   saveAs: () => Promise<void>;
+  /**
+   * File → Export Playlist…: asks where (the Save dialog), then writes the
+   * milonga there as a playlist in `format`, its files named in full or
+   * (`relative`) from the playlist's folder. After any edit on its way.
+   */
+  exportPlaylist: (format: PlaylistFormat, relative: boolean) => Promise<void>;
   /** Asks about unsaved changes if there are any (save, discard or cancel). True if it's fine to proceed. */
   settleUnsaved: () => Promise<boolean>;
   /**
@@ -461,6 +469,13 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       }),
 
     saveAs: () => enqueue(saveAs),
+
+    exportPlaylist: (format, relative) =>
+      enqueue(async () => {
+        const path = await playlist.pickExportPath(get().view?.name ?? "Untitled milonga", format);
+        if (!path) return;
+        set({ notice: describeExport(await playlist.exportPlaylist(path, format, relative)) });
+      }),
 
     select: (selection) => {
       const { view } = get();

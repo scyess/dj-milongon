@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { initialCortinaFolderState, useCortinaFolderStore } from "./milonga/cortinaFolderStore";
 import { initialMilongaState, useMilongaStore } from "./milonga/milongaStore";
+import { initialExportState, useExportStore } from "./milonga/ExportPlaylist";
 import { initialTagMappingState, useTagMappingStore } from "./settings/tagMappingStore";
 import { fakeBackend, makeTanda, makeView, sameItems } from "./test/milonga";
 import { displayHandlers } from "./test/display";
@@ -33,6 +34,7 @@ const saturday = makeView({
 describe("App", () => {
   beforeEach(() => {
     useMilongaStore.setState(initialMilongaState);
+    useExportStore.setState(initialExportState);
     closeGuard.shouldClose = null;
   });
 
@@ -205,6 +207,88 @@ describe("App", () => {
     );
     await act(() => emit("file-menu", { kind: "new" }));
     await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_new")).toBe(true));
+  });
+
+  it("exports a playlist when the File menu asks: how, then where", async () => {
+    const user = userEvent.setup();
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      ...libraryHandlers(),
+      app_version: () => "0.0.0",
+      recovery_offer: () => null,
+      milonga_view: () => saturday,
+      "plugin:dialog|save": () => "/Playlists/Saturday.m3u",
+      milonga_export: (args) => ({ path: args.path, files: 12, leftOut: 0 }),
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Saturday" });
+    await act(() => emit("file-menu", { kind: "export" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Export Playlist" }));
+    // M3U8 and full paths to start with.
+    expect(dialog.getByRole("radio", { name: /^M3U8/ })).toBeChecked();
+    expect(dialog.getByRole("radio", { name: /^Full paths/ })).toBeChecked();
+    await user.click(dialog.getByRole("radio", { name: /^M3U \(/ }));
+    await user.click(dialog.getByRole("radio", { name: /^Relative to the playlist/ }));
+    await user.click(dialog.getByRole("button", { name: "Export…" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_export")).toBe(true));
+    const { options } = calls.find((c) => c.cmd === "plugin:dialog|save")!.args as {
+      options: { defaultPath: string; filters: { extensions: string[] }[] };
+    };
+    expect(options.defaultPath).toBe("Saturday.m3u");
+    expect(options.filters[0].extensions).toEqual(["m3u"]);
+    expect(calls.find((c) => c.cmd === "milonga_export")?.args).toEqual({
+      path: "/Playlists/Saturday.m3u",
+      format: "m3u",
+      relative: true,
+    });
+    expect(await screen.findByText("Exported 12 files to “Saturday.m3u”.")).toBeInTheDocument();
+
+    // Asked again: the last choices offered; cancelled, nothing written.
+    await act(() => emit("file-menu", { kind: "export" }));
+    const again = within(await screen.findByRole("dialog", { name: "Export Playlist" }));
+    expect(again.getByRole("radio", { name: /^M3U \(/ })).toBeChecked();
+    expect(again.getByRole("radio", { name: /^Relative/ })).toBeChecked();
+    await user.click(again.getByRole("button", { name: "Cancel" }));
+    expect(calls.filter((c) => c.cmd === "milonga_export")).toHaveLength(1);
+    // Escape closes it too.
+    await act(() => emit("file-menu", { kind: "export" }));
+    await screen.findByRole("dialog", { name: "Export Playlist" });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("writes nothing when the Save dialog is cancelled, and says why an export failed", async () => {
+    const user = userEvent.setup();
+    let where: string | null = null;
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      ...libraryHandlers(),
+      app_version: () => "0.0.0",
+      recovery_offer: () => null,
+      milonga_view: () => saturday,
+      "plugin:dialog|save": () => where,
+      milonga_export: () => Promise.reject("the playlist couldn't be written: disk full"),
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Saturday" });
+    const exportVia = async () => {
+      await act(() => emit("file-menu", { kind: "export" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "Export Playlist" }));
+      await user.click(dialog.getByRole("button", { name: "Export…" }));
+    };
+    await exportVia();
+    await waitFor(() => expect(calls.some((c) => c.cmd === "plugin:dialog|save")).toBe(true));
+    expect(calls.some((c) => c.cmd === "milonga_export")).toBe(false);
+
+    where = "/Playlists/Saturday.m3u8";
+    await exportVia();
+    expect(await screen.findByText(/disk full/)).toBeInTheDocument();
   });
 
   it("undoes and redoes the library's changes while the keyboard is in it", async () => {

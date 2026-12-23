@@ -24,6 +24,8 @@ pub enum CommandError {
     DragFile(std::io::Error),
     #[error("internal error: no folder for dragged tandas")]
     NoDragFolder,
+    #[error("the playlist couldn't be written: {0}")]
+    Export(std::io::Error),
     #[error("that folder isn't there any more")]
     NoFolder,
     #[error("there are no unsaved changes to restore")]

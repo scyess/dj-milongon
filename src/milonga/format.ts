@@ -1,3 +1,5 @@
+import type { Exported } from "../ipc/bindings/Exported";
+import { fileName } from "../shared/path";
 import type { DropResult } from "../ipc/bindings/DropResult";
 
 /** A note for the DJ about a drop, or null if everything went in as expected. */
@@ -17,4 +19,12 @@ export function describeDrop(result: DropResult): string | null {
     notes.push(`Skipped ${items} audio.`);
   }
   return notes.length > 0 ? notes.join(" ") : null;
+}
+
+/** What exporting a playlist did: "Exported 48 files to “Saturday.m3u8”." */
+export function describeExport({ path, files, leftOut }: Exported): string {
+  const listed = `Exported ${files} ${files === 1 ? "file" : "files"} to “${fileName(path)}”.`;
+  if (leftOut === 0) return listed;
+  const them = leftOut === 1 ? "1 file was" : `${leftOut} files were`;
+  return `${listed} ${them} left out: a line break in a file's name can't go in a playlist.`;
 }

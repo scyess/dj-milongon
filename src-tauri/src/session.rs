@@ -28,6 +28,7 @@ use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
 use crate::tracks::{Stamp, Track};
 
 mod edit;
+mod export;
 mod focus;
 mod history;
 mod repair;

@@ -64,7 +64,7 @@
 //! `saved.tandas`: a DJ's saved tandas must load after an update).
 
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,7 @@ use thiserror::Error;
 
 use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
+use crate::files::{replace_file, temp_path};
 
 pub const SCHEMA_VERSION: u32 = 11;
 
@@ -262,34 +263,10 @@ pub fn load(path: &Path) -> Result<Milonga, FileError> {
 /// crashes or the disk fills up mid-save, the previous version stays intact.
 pub fn save(path: &Path, milonga: &Milonga) -> Result<(), FileError> {
     let text = to_text(milonga)?;
-    let temp = temp_path(path);
-    let io_error = |source| FileError::Io {
+    replace_file(path, text.as_bytes()).map_err(|source| FileError::Io {
         path: path.to_owned(),
         source,
-    };
-
-    let write = || -> io::Result<()> {
-        let mut file = fs::File::create(&temp)?;
-        file.write_all(text.as_bytes())?;
-        // Make sure the bytes are on disk before the rename makes them "the file".
-        file.sync_all()?;
-        fs::rename(&temp, path)
-    };
-    write().map_err(|err| {
-        // Best effort: don't leave a stray temp file behind.
-        let _ = fs::remove_file(&temp);
-        io_error(err)
     })
-}
-
-/// `Saturday.milonga` → `.Saturday.milonga.tmp` in the same folder (a rename
-/// is only atomic within one file system).
-fn temp_path(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    path.with_file_name(format!(".{name}.tmp"))
 }
 
 /// Where the version before the last save is kept: `Saturday.milonga` →

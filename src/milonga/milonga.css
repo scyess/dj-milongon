@@ -970,3 +970,43 @@
 .modal.save-tanda-dialog {
   width: min(380px, 100%);
 }
+
+/* File → Export Playlist…: how, before where. */
+.modal.export-dialog {
+  width: min(420px, 100%);
+}
+
+.export-dialog fieldset {
+  margin: 12px 0 0;
+  padding: 0;
+  border: none;
+}
+
+.export-dialog legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.export-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.export-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.export-choice input {
+  margin-top: 2px;
+}
+
+.export-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}

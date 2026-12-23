@@ -4,11 +4,13 @@
 
 pub mod commands;
 pub mod display;
+pub mod files;
 pub mod library;
 pub mod metadata;
 pub mod milonga;
 pub mod monitor_names;
 pub mod playback;
+pub mod playlist;
 pub mod problems;
 pub mod recovery;
 pub mod session;
@@ -145,6 +147,7 @@ pub fn app<R: Runtime>(
             commands::library::library_redo,
             commands::library::library_repair,
             commands::library::library_milonga_files,
+            commands::playlist::milonga_export,
             commands::library::library_focus,
             commands::library::library_notes,
             commands::library::library_set_comment,

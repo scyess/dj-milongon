@@ -27,6 +27,7 @@ import { SettingsDialog } from "./settings/SettingsDialog";
 import { useAppearance } from "./settings/useAppearance";
 import "./shared/fields.css";
 import "./App.css";
+import { askExport, ExportPlaylist } from "./milonga/ExportPlaylist";
 
 /**
  * Undo or redo, from a key or the Edit menu: a text field's typing, or the
@@ -85,6 +86,9 @@ function fileMenu(action: FileMenu): Promise<void> {
       return store.save();
     case "saveAs":
       return store.saveAs();
+    case "export":
+      askExport();
+      return Promise.resolve();
   }
 }
 
@@ -198,6 +202,7 @@ function App() {
       <PlayerBar view={view} startAt={playStart(selection)} />
       <SettingsDialog file={selectedFile(view, selection)} onTagsReread={tagsReread} />
       <AboutDialog />
+      <ExportPlaylist />
     </div>
   );
 }

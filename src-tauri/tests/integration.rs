@@ -298,6 +298,50 @@ fn a_missing_library_track_is_found_in_its_place_and_the_milonga_follows() {
 }
 
 #[test]
+fn a_milonga_is_exported_as_a_playlist() {
+    let app = TestApp::start();
+    let main = app.main();
+    let track = app.track("tagged.mp3");
+    drop_tracks(&main, &[&track]);
+    // Named without its extension: it's added.
+    let asked = app.dir.path().join("Saturday");
+    let exported = invoke(
+        &main,
+        "milonga_export",
+        json!({ "path": asked, "format": "m3u8", "relative": true }),
+    )
+    .unwrap();
+    let playlist = app.dir.path().join("Saturday.m3u8");
+    assert_eq!(
+        exported,
+        json!({ "path": playlist, "files": 1, "leftOut": 0 })
+    );
+    let text = std::fs::read_to_string(&playlist).unwrap();
+    // Named from the playlist's folder (the same as the track's here).
+    assert_eq!(
+        text,
+        "#EXTM3U\n#PLAYLIST:Untitled milonga\n#EXTINF:2,Osvaldo Pugliese - Recuerdo\ntagged.mp3\n"
+    );
+
+    let refused = invoke(
+        &main,
+        "milonga_export",
+        json!({
+            "path": app.dir.path().join("Gone").join("x.m3u"),
+            "format": "m3u",
+            "relative": false
+        }),
+    );
+    assert!(
+        refused
+            .unwrap_err()
+            .as_str()
+            .unwrap()
+            .starts_with("the playlist couldn't be written")
+    );
+}
+
+#[test]
 fn a_file_that_isnt_a_milonga_is_refused_with_a_reason() {
     let app = TestApp::start();
     let main = app.main();
