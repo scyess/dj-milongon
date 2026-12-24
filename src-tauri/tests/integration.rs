@@ -757,6 +757,30 @@ fn an_equalizer_is_set_from_its_window_heard_by_the_main_window_and_its_levels_k
 }
 
 #[test]
+fn the_previews_equalizer_is_used_on_main_but_for_whether_its_on() {
+    let app = TestApp::start();
+    let main = app.main();
+    invoke(&main, "equalizer_window_open", json!({ "role": "preview" })).unwrap();
+    let window = app.app.get_webview_window("equalizer-preview").unwrap();
+    let flat = [0.0; 10];
+    let levels = json!({ "preamp": -3.0, "bands": flat, "balance": -40.0, "mono": true });
+    invoke(
+        &window,
+        "equalizer_set",
+        json!({ "role": "preview", "eq": { "on": true, "levels": levels } }),
+    )
+    .unwrap();
+    let heard = events(&main, "equalizer");
+    let used = invoke(&window, "equalizer_use_on_main", json!({})).unwrap();
+    // The main's stays off (it starts off), with the preview's settings.
+    assert_eq!(used, json!({ "on": false, "levels": levels }));
+    assert_eq!(next(&heard), json!({ "role": "main", "state": used }));
+    let file = std::fs::read_to_string(app.dir.path().join("config/settings.json")).unwrap();
+    let file: Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(file["equalizers"]["main"], levels);
+}
+
+#[test]
 fn a_preference_is_saved_for_the_next_start() {
     let app = TestApp::start();
     let main = app.main();

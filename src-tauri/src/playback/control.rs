@@ -229,6 +229,24 @@ mod tests {
     }
 
     #[test]
+    fn a_balance_or_mono_alone_reaches_a_deck_connected_later() {
+        use crate::playback::eq::EqLevels;
+        let mut driver = DeckDriver::new(Box::new(FakeLoader));
+        let levels = EqLevels {
+            balance: -40.0,
+            mono: true,
+            ..EqLevels::FLAT
+        };
+        driver.set_equalizer(EqState { on: true, levels });
+        let (link, deck) = fake_deck();
+        driver.connect(link);
+        assert_eq!(
+            sent(&deck),
+            ["equalizer 0 [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] balance -40 mono"]
+        );
+    }
+
+    #[test]
     fn the_volume_curve_is_squared() {
         assert_eq!(gain(0), 0.0);
         assert_eq!(gain(50), 0.25);

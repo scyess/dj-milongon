@@ -59,13 +59,15 @@ const LIBRARY_PERMISSIONS: &[&str] = &[
 ];
 
 /// What each equalizer window may do: listen for its output's equalizer,
-/// read and set it, and read the preferences (for the appearance).
+/// read and set it (the preview's: copy it to the main's), and read the
+/// preferences (for the appearance).
 const EQUALIZER_PERMISSIONS: &[&str] = &[
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:webview:allow-internal-toggle-devtools",
     "allow-equalizer-view",
     "allow-equalizer-set",
+    "allow-equalizer-use-on-main",
     "allow-preferences",
 ];
 

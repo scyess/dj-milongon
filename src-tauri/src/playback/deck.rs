@@ -17,6 +17,7 @@ use rodio::source::UniformSourceIterator;
 use rodio::{ChannelCount, Sample, SampleRate, Source};
 
 use super::eq::{EqFilter, EqLevels};
+use super::mix::ChannelMix;
 
 /// Decoded audio, already converted to the deck's channel count and rate.
 pub type Audio = Box<dyn Source + Send>;
@@ -167,8 +168,13 @@ pub struct Deck {
     volume_target: f32,
     /// How far the volume may move in one frame.
     volume_step: f32,
-    /// The equalizer, after the fade and before the volume.
+    /// The equalizer, after the fade, then its balance and mono, then the
+    /// volume.
     eq: EqFilter,
+    mix: ChannelMix,
+    /// The frame being played: made whole at its first sample (mono needs
+    /// both sides at once), handed out a sample at a time.
+    frame: Vec<Sample>,
     /// Frames until clipping may be reported again.
     until_clip_report: u64,
 }
@@ -198,6 +204,8 @@ impl Deck {
             volume_target: 1.0,
             volume_step: 1.0 / (format.frames(VOLUME_GLIDE).max(1) as f32),
             eq: EqFilter::new(usize::from(format.channels.get()), format.rate.get()),
+            mix: ChannelMix::new(usize::from(format.channels.get()), format.rate.get()),
+            frame: vec![0.0; usize::from(format.channels.get())],
             until_clip_report: 0,
         }
     }
@@ -263,7 +271,10 @@ impl Deck {
                     self.volume = self.volume_target;
                 }
             }
-            DeckCommand::Equalizer(levels) => self.eq.set(levels),
+            DeckCommand::Equalizer(levels) => {
+                self.eq.set(levels);
+                self.mix.set(levels.balance, levels.mono);
+            }
             DeckCommand::Fade { over, then_silence } => {
                 if self.current.is_some() {
                     self.fade = Some(Fade {
@@ -315,6 +326,7 @@ impl Deck {
             self.volume += glide.signum() * self.volume_step;
         }
         self.eq.begin_frame();
+        self.mix.begin_frame();
         self.until_clip_report = self.until_clip_report.saturating_sub(1);
         if self.paused {
             return;
@@ -355,51 +367,75 @@ impl Deck {
     }
 }
 
+impl Deck {
+    /// The next frame, whole: each channel's sample from the audio, through
+    /// the equalizer, its balance and mono, and the volume.
+    fn make_frame(&mut self) {
+        for channel in 0..self.frame.len() {
+            let sample = self.read(channel == 0);
+            // Silence too: a filter's ring dies away rather than stopping dead.
+            self.frame[channel] = self.eq.process(channel, sample);
+        }
+        self.mix.process(&mut self.frame);
+        let mut clipped = false;
+        for sample in &mut self.frame {
+            *sample *= self.volume;
+            clipped |= sample.abs() > 1.0;
+        }
+        // Past full scale, the device cuts it off: distorted.
+        if clipped && self.until_clip_report == 0 {
+            self.send(DeckEvent::Clipping);
+            self.until_clip_report = u64::from(self.format.rate.get()) / CLIP_REPORTS_A_SECOND;
+        }
+    }
+
+    /// The current audio's next sample (faded, if fading), or silence.
+    fn read(&mut self, first_of_frame: bool) -> Sample {
+        if self.paused {
+            return 0.0;
+        }
+        let Some(current) = &mut self.current else {
+            return 0.0;
+        };
+        match current.audio.next() {
+            Some(s) => s * self.fade.as_ref().map_or(1.0, Fade::gain),
+            // Audio ends between frames; if it ended mid-frame, the rest of
+            // the frame is silent.
+            None if first_of_frame => {
+                self.finish(None);
+                // Start the next audio within this same frame, if there's
+                // no gap: back to back, sample-accurate.
+                if self.silence == 0 {
+                    if let Some(next) = self.queued.take() {
+                        self.start(next.token, next.audio);
+                        if let Some(current) = &mut self.current {
+                            current.frames = 1;
+                            return current.audio.next().unwrap_or(0.0);
+                        }
+                    }
+                } else {
+                    // This frame is the first of the gap.
+                    self.silence -= 1;
+                }
+                0.0
+            }
+            None => 0.0,
+        }
+    }
+}
+
 impl Iterator for Deck {
     type Item = Sample;
 
     fn next(&mut self) -> Option<Sample> {
         if self.channel == 0 {
             self.begin_frame();
+            self.make_frame();
         }
-        let mut sample = 0.0;
-        if !self.paused
-            && let Some(current) = &mut self.current
-        {
-            match current.audio.next() {
-                Some(s) => sample = s * self.fade.as_ref().map_or(1.0, Fade::gain),
-                // Audio ends between frames; if it ended mid-frame, the
-                // rest of the frame is silent.
-                None if self.channel == 0 => {
-                    self.finish(None);
-                    // Start the next audio within this same frame, if
-                    // there's no gap: back to back, sample-accurate.
-                    if self.silence == 0 {
-                        if let Some(next) = self.queued.take() {
-                            self.start(next.token, next.audio);
-                            if let Some(current) = &mut self.current {
-                                current.frames = 1;
-                                sample = current.audio.next().unwrap_or(0.0);
-                            }
-                        }
-                    } else {
-                        // This frame is the first of the gap.
-                        self.silence -= 1;
-                    }
-                }
-                None => {}
-            }
-        }
-        // Silence too: a filter's ring dies away rather than stopping dead.
-        let sample = self.eq.process(usize::from(self.channel), sample) * self.volume;
-        // Past full scale, the device cuts it off: distorted.
-        if sample.abs() > 1.0 && self.until_clip_report == 0 {
-            self.send(DeckEvent::Clipping);
-            self.until_clip_report = u64::from(self.format.rate.get()) / CLIP_REPORTS_A_SECOND;
-        }
+        let sample = self.frame.get(usize::from(self.channel)).copied();
         self.channel = (self.channel + 1) % self.format.channels;
         // A deck never ends: it outputs silence when there's nothing to play.
-        Some(sample)
+        Some(sample.unwrap_or(0.0))
     }
 }
 
@@ -780,6 +816,36 @@ mod tests {
             })
             .collect();
         assert_eq!(positions, [0, 250, 500]);
+    }
+
+    #[test]
+    fn plays_through_the_balance_and_mono_after_the_equalizer() {
+        let stereo = Format {
+            channels: NonZero::new(2).unwrap(),
+            rate: NonZero::new(1000).unwrap(),
+        };
+        let (commands, command_rx) = channel();
+        let (event_tx, _events) = channel();
+        let mut deck = Deck::new(stereo, command_rx, event_tx);
+        let frames = [0.8, 0.0].repeat(200);
+        commands
+            .send(DeckCommand::Play {
+                token: 1,
+                audio: Box::new(SamplesBuffer::new(stereo.channels, stereo.rate, frames)),
+            })
+            .unwrap();
+        commands
+            .send(DeckCommand::Equalizer(EqLevels {
+                balance: 50.0,
+                mono: true,
+                ..EqLevels::FLAT
+            }))
+            .unwrap();
+        commands.send(DeckCommand::Volume(0.5)).unwrap();
+        let heard: Vec<f32> = (&mut deck).take(200).collect();
+        // After the glide: the middle (0.4) on both, the left at half, and
+        // the volume (half).
+        assert_eq!(heard[198..], [0.1, 0.2]);
     }
 
     #[test]

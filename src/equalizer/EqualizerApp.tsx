@@ -6,7 +6,16 @@ import { usePreferencesStore } from "../settings/preferencesStore";
 import { listening } from "../shared/listening";
 import { useAppearance } from "../settings/useAppearance";
 import { useEqualizerStore } from "./equalizerStore";
-import { BANDS, FLAT, LIMIT_DB, readLevel, showLevel, withLevel } from "./levels";
+import {
+  BALANCE_LIMIT,
+  BANDS,
+  FLAT,
+  LIMIT_DB,
+  readLevel,
+  showBalance,
+  showLevel,
+  withLevel,
+} from "./levels";
 import { useClipping } from "./useClipping";
 import "./equalizer.css";
 
@@ -19,7 +28,8 @@ const TITLES: Record<OutputRole, { title: string; output: string }> = {
  * An equalizer window (one per output, opened by the EQ button by its
  * volume slider): On/Off at the top, then the pre-amp and the ten bands,
  * each a vertical slider from −15 to +15 dB with a box to type a level in,
- * and Reset. The preview's has its own background, so the two are told
+ * Balance and Mono (which follow On/Off too), and Reset (all of them back:
+ * centered, not mono). The preview's also has "Use settings on Main". The preview's has its own background, so the two are told
  * apart at a glance. Every change is heard at once (Rust glides to it).
  * Under the pre-amp, the clip light: faint, or bright red while the sound
  * clips, with a hint that the pre-amp is the cure.
@@ -52,7 +62,9 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
           <h1>{title}</h1>
           <p className="eq-output">{output}</p>
         </div>
-        <OnOff
+        <Switch
+          text={eq?.on ? "On" : "Off"}
+          name="Equalizer"
           on={eq?.on ?? false}
           disabled={!eq}
           onChange={(on) => void change((now) => ({ ...now, on }))}
@@ -82,6 +94,54 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
             onChange={(db) => setLevels((now) => withLevel(now, i, db))}
           />
         ))}
+      </div>
+      <div className={`eq-mix${eq?.on ? "" : " eq-off"}`}>
+        <div className="eq-balance">
+          <span className="eq-mix-name" aria-hidden="true">
+            Balance
+          </span>
+          <span className="eq-side" aria-hidden="true">
+            L
+          </span>
+          <input
+            type="range"
+            aria-label="Balance"
+            aria-valuetext={showBalance(levels.balance)}
+            min={-BALANCE_LIMIT}
+            max={BALANCE_LIMIT}
+            step={1}
+            value={levels.balance}
+            disabled={!eq}
+            onChange={(e) => {
+              const balance = Math.round(Number(e.target.value));
+              setLevels((now) => ({ ...now, balance }));
+            }}
+            // A double-click centers it, as the levels' sliders go to 0.
+            onDoubleClick={() => setLevels((now) => ({ ...now, balance: 0 }))}
+          />
+          <span className="eq-side" aria-hidden="true">
+            R
+          </span>
+          {/* Shows it, and centers it (the keyboard's way back, too). */}
+          <button
+            type="button"
+            className="eq-balance-value"
+            aria-label="Center the balance"
+            title="Center the balance"
+            disabled={!eq || levels.balance === 0}
+            onClick={() => setLevels((now) => ({ ...now, balance: 0 }))}
+          >
+            {showBalance(levels.balance)}
+          </button>
+        </div>
+        <Switch
+          text="Mono"
+          name="Mono"
+          on={levels.mono}
+          disabled={!eq}
+          onChange={(mono) => setLevels((now) => ({ ...now, mono }))}
+        />
+        {role === "preview" && <CopyToMain disabled={!eq} />}
       </div>
       <footer className="eq-footer">
         <span className={`eq-clip${clipping ? " lit" : ""}`} aria-hidden="true">
@@ -122,24 +182,62 @@ function hint(clipping: boolean, on: boolean): string {
     : "Off: the music plays as recorded. The levels are kept.";
 }
 
-/** The On/Off switch: a slider, as the Phase 2 document asks. */
-function OnOff({
+/**
+ * "Use settings on Main", in the preview's window: the main's equalizer
+ * takes these settings (not whether it's on). Says so for a moment.
+ */
+function CopyToMain({ disabled }: { disabled: boolean }) {
+  // What to say, and a count that restarts its moment at each copy.
+  const [done, setDone] = useState<{ said: string; count: number } | null>(null);
+  const count = done?.count;
+  useEffect(() => {
+    if (count === undefined) return;
+    const timer = setTimeout(() => setDone(null), 3000);
+    return () => clearTimeout(timer);
+  }, [count]);
+  const copy = async () => {
+    const main = await useEqualizerStore.getState().copyToMain();
+    if (!main) return;
+    // Off, the DJ won't hear it yet.
+    const said = main.on ? "Main equalizer set." : "Main equalizer set (it's off).";
+    setDone((before) => ({ said, count: (before?.count ?? 0) + 1 }));
+  };
+  return (
+    <span className="eq-use-on-main">
+      <button type="button" disabled={disabled} onClick={() => void copy()}>
+        Use settings on Main
+      </button>
+      <span className="eq-done" aria-live="polite">
+        {done?.said ?? ""}
+      </span>
+    </span>
+  );
+}
+
+/** A switch (On/Off, Mono): a slider, as the Phase 2 document asks. */
+function Switch({
+  text,
+  name,
   on,
   disabled,
   onChange,
 }: {
+  /** Shown beside it. */
+  text: string;
+  /** Its name, for a screen reader (its state says on or off). */
+  name: string;
   on: boolean;
   disabled: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
     <label className="eq-switch">
-      <span>{on ? "On" : "Off"}</span>
+      <span>{text}</span>
       <button
         type="button"
         role="switch"
         aria-checked={on}
-        aria-label="Equalizer"
+        aria-label={name}
         disabled={disabled}
         className={on ? "on" : ""}
         onClick={() => onChange(!on)}

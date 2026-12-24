@@ -75,35 +75,73 @@ pub async fn equalizer_set<R: Runtime>(
 ) -> Result<EqState, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
-        let now = match role {
-            OutputRole::Main => {
-                let mut player = state.player()?;
-                player.set_equalizer(eq);
-                player.equalizer()
-            }
-            OutputRole::Preview => {
-                let mut preview = state.preview()?;
-                preview.set_equalizer(eq);
-                preview.equalizer()
-            }
-        }; // The output is free again before the disk is touched.
-        state.remember(
-            &mut *state.settings()?,
-            "saving the settings",
-            |s| match role {
-                OutputRole::Main => s.equalizers.main = now.levels,
-                OutputRole::Preview => s.equalizers.preview = now.levels,
-            },
-        );
-        let changed = EqualizerChanged { role, state: now };
-        for label in [MAIN_WINDOW, window_label(role)] {
-            if label != window.label() {
-                let _ = handle.emit_to(label, EQUALIZER_EVENT, changed);
-            }
-        }
-        Ok(now)
+        set(&handle, state, window.label(), role, |_| Ok(eq))
     })
     .await
+}
+
+/// "Use settings on Main", in the preview's window: the main output's
+/// equalizer takes the preview's levels, balance and mono (not whether
+/// it's on: that stays as it was). Returns the main's, now.
+#[tauri::command]
+pub async fn equalizer_use_on_main<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+) -> Result<EqState, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        // Under the player's lock (then the preview's, in the lock order):
+        // an On/Off switched meanwhile can't be undone by a stale copy.
+        set(&handle, state, window.label(), OutputRole::Main, |main| {
+            Ok(EqState {
+                on: main.on,
+                levels: state.preview()?.equalizer().levels,
+            })
+        })
+    })
+    .await
+}
+
+/// Sets an output's equalizer to `update` of what it is (worked out under
+/// the output's lock, so nothing changes it in between), remembers its
+/// levels, and tells the windows showing it but `caller`. Returns it as
+/// set (within range).
+fn set<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+    caller: &str,
+    role: OutputRole,
+    update: impl FnOnce(EqState) -> Result<EqState, CommandError>,
+) -> Result<EqState, CommandError> {
+    let now = match role {
+        OutputRole::Main => {
+            let mut player = state.player()?;
+            let eq = update(player.equalizer())?;
+            player.set_equalizer(eq);
+            player.equalizer()
+        }
+        OutputRole::Preview => {
+            let mut preview = state.preview()?;
+            let eq = update(preview.equalizer())?;
+            preview.set_equalizer(eq);
+            preview.equalizer()
+        }
+    }; // The output is free again before the disk is touched.
+    state.remember(
+        &mut *state.settings()?,
+        "saving the settings",
+        |s| match role {
+            OutputRole::Main => s.equalizers.main = now.levels,
+            OutputRole::Preview => s.equalizers.preview = now.levels,
+        },
+    );
+    let changed = EqualizerChanged { role, state: now };
+    for label in [MAIN_WINDOW, window_label(role)] {
+        if label != caller {
+            let _ = app.emit_to(label, EQUALIZER_EVENT, changed);
+        }
+    }
+    Ok(now)
 }
 
 /// Opens an output's equalizer window (or brings it forward).
@@ -131,8 +169,8 @@ pub async fn equalizer_window_open<R: Runtime>(
     let built = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("equalizer.html".into()))
         .title(title)
         .theme(state::window_theme(appearance))
-        .inner_size(620.0, 420.0)
-        .min_inner_size(560.0, 380.0)
+        .inner_size(620.0, 480.0)
+        .min_inner_size(560.0, 440.0)
         .build();
     match built {
         Ok(_) => Ok(()),

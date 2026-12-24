@@ -24,6 +24,7 @@ function backend(start: EqState = raised) {
       return now;
     },
     equalizer_window_open: () => null,
+    equalizer_use_on_main: () => ({ on: false, levels: now.levels }),
   });
   const sent = () =>
     calls.filter((c) => c.cmd === "equalizer_set").map((c) => c.args.eq as EqState);
@@ -107,6 +108,131 @@ describe("an equalizer window", () => {
     await act(() => emit("equalizer", { role: "preview", state: raised }));
     expect(toggle).toBeChecked();
     expect(screen.getByRole("slider", { name: "1 kHz" })).toHaveValue("6");
+  });
+});
+
+describe("an equalizer window's balance and mono", () => {
+  beforeEach(() => useEqualizerStore.setState(initialEqualizerState));
+
+  it("are set, double-clicked back to the center, and put back by Reset", async () => {
+    const user = userEvent.setup();
+    const { sent } = backend();
+    render(<EqualizerApp role="main" />);
+    const balance = await screen.findByRole("slider", { name: "Balance" });
+    await waitFor(() => expect(balance).toBeEnabled());
+    expect(balance).toHaveAttribute("aria-valuetext", "Center");
+
+    fireEvent.change(balance, { target: { value: "30" } });
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].levels.balance).toBe(30);
+    expect(balance).toHaveAttribute("aria-valuetext", "Right 30");
+    expect(screen.getByText("Right 30")).toBeInTheDocument();
+
+    const mono = screen.getByRole("switch", { name: "Mono" });
+    expect(mono).not.toBeChecked();
+    await user.click(mono);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1].levels).toMatchObject({ balance: 30, mono: true, bands: raised.levels.bands });
+    expect(mono).toBeChecked();
+
+    await user.dblClick(balance);
+    await waitFor(() => expect(sent()[sent().length - 1]?.levels.balance).toBe(0));
+    fireEvent.change(balance, { target: { value: "-45" } });
+    await waitFor(() => expect(sent()[sent().length - 1]?.levels.balance).toBe(-45));
+    expect(balance).toHaveAttribute("aria-valuetext", "Left 45");
+    // Its text centers it too (the keyboard's way back).
+    const center = screen.getByRole("button", { name: "Center the balance" });
+    await user.click(center);
+    await waitFor(() => expect(sent()[sent().length - 1]?.levels.balance).toBe(0));
+    expect(center).toHaveTextContent("Center");
+    expect(center).toBeDisabled();
+    fireEvent.change(balance, { target: { value: "-45" } });
+
+    // Reset: every level to 0, centered, not mono (on stays on).
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    await waitFor(() => expect(sent()[sent().length - 1]).toEqual({ on: true, levels: FLAT }));
+    expect(mono).not.toBeChecked();
+  });
+
+  it("are the main's too from the preview's window, by Use settings on Main", async () => {
+    const user = userEvent.setup();
+    const { calls } = backend();
+    render(<EqualizerApp role="preview" />);
+    const use = await screen.findByRole("button", { name: "Use settings on Main" });
+    await waitFor(() => expect(use).toBeEnabled());
+    await user.click(use);
+    // The main's is off (the fake's): not heard yet, and it says so.
+    await waitFor(() =>
+      expect(screen.getByText("Main equalizer set (it's off).")).toBeInTheDocument(),
+    );
+    expect(calls.filter((c) => c.cmd === "equalizer_use_on_main")).toHaveLength(1);
+  });
+
+  it("say so a moment after each copy to the main", async () => {
+    fakeBackend({
+      preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_view: () => raised,
+      equalizer_use_on_main: () => raised,
+    });
+    render(<EqualizerApp role="preview" />);
+    const use = await screen.findByRole("button", { name: "Use settings on Main" });
+    await waitFor(() => expect(use).toBeEnabled());
+    vi.useFakeTimers();
+    try {
+      await act(async () => fireEvent.click(use));
+      expect(screen.getByText("Main equalizer set.")).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(2500));
+      await act(async () => fireEvent.click(use));
+      act(() => vi.advanceTimersByTime(2500));
+      expect(screen.getByText("Main equalizer set.")).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.queryByText("Main equalizer set.")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("go to the main by a button only the preview's window has", async () => {
+    backend();
+    render(<EqualizerApp role="main" />);
+    await screen.findByRole("slider", { name: "Balance" });
+    expect(screen.queryByRole("button", { name: "Use settings on Main" })).toBeNull();
+  });
+
+  it("go to the main once the DJ's last change has reached Rust", async () => {
+    const user = userEvent.setup();
+    const answers: (() => void)[] = [];
+    const calls = fakeBackend({
+      preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_view: () => raised,
+      equalizer_set: (args) => new Promise((resolve) => answers.push(() => resolve(args.eq))),
+      equalizer_use_on_main: () => raised,
+    });
+    render(<EqualizerApp role="preview" />);
+    const balance = await screen.findByRole("slider", { name: "Balance" });
+    await waitFor(() => expect(balance).toBeEnabled());
+    fireEvent.change(balance, { target: { value: "10" } });
+    await user.click(screen.getByRole("button", { name: "Use settings on Main" }));
+    const order = () => calls.map((c) => c.cmd).filter((cmd) => cmd.startsWith("equalizer_"));
+    expect(order()).not.toContain("equalizer_use_on_main");
+    await act(async () => answers.shift()?.());
+    await waitFor(() => expect(order()).toContain("equalizer_use_on_main"));
+    expect(order().indexOf("equalizer_set")).toBeLessThan(order().indexOf("equalizer_use_on_main"));
+  });
+
+  it("refused to go to the main, say why", async () => {
+    const user = userEvent.setup();
+    fakeBackend({
+      preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_view: () => raised,
+      equalizer_use_on_main: () => Promise.reject("the app's state is damaged"),
+    });
+    render(<EqualizerApp role="preview" />);
+    const use = await screen.findByRole("button", { name: "Use settings on Main" });
+    await waitFor(() => expect(use).toBeEnabled());
+    await user.click(use);
+    expect(await screen.findByRole("alert")).toHaveTextContent("damaged");
+    expect(screen.queryByText(/Main equalizer set/)).toBeNull();
   });
 });
 

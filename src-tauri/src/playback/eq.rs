@@ -1,7 +1,8 @@
 //! The equalizer (milestone 13): ten bands, an octave apart (32 Hz to
 //! 16 kHz), and a pre-amp, each from −15 to +15 dB, for one output.
 //!
-//! [`EqLevels`] is what the DJ sets; [`EqState`] adds whether it's on.
+//! [`EqLevels`] is what the DJ sets (Balance and Mono too: `mix.rs` is
+//! their sound); [`EqState`] adds whether it's on.
 //! [`EqFilter`] is the sound: the stage each deck runs its samples through
 //! on the audio thread, after the fade and before the volume. A peaking
 //! filter per band (the "Audio EQ Cookbook"'s, as most equalizers use),
@@ -16,6 +17,8 @@
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use super::mix::BALANCE_LIMIT;
 
 /// The bands' centre frequencies, in Hz.
 pub const BANDS_HZ: [f64; BAND_COUNT] = [
@@ -37,24 +40,32 @@ const UPDATE_FRAMES: u32 = 32;
 /// Each band's width: an octave (the bands are an octave apart).
 const Q: f64 = std::f64::consts::SQRT_2;
 
-/// An equalizer's levels, in dB, as the DJ sets them (and as the app keeps
-/// them between launches): the pre-amp, then each band, lowest first.
+/// An equalizer's settings, as the DJ sets them (and as the app keeps them
+/// between launches): the pre-amp and each band (lowest first) in dB, the
+/// balance and mono. All follow the On/Off switch.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 #[ts(export)]
 pub struct EqLevels {
     pub preamp: f32,
     pub bands: [f32; BAND_COUNT],
+    /// Toward the left (−100) or the right (+100); 0, the center.
+    pub balance: f32,
+    /// Left and right mixed into one, played on both.
+    pub mono: bool,
 }
 
 impl EqLevels {
-    /// Every level at 0 dB: the sound as recorded.
+    /// Every level at 0 dB, centered, not mono: the sound as recorded.
     pub const FLAT: Self = Self {
         preamp: 0.0,
         bands: [0.0; BAND_COUNT],
+        balance: 0.0,
+        mono: false,
     };
 
-    /// Within the range, to a tenth of a dB (not a number: 0).
+    /// Within the range, the levels to a tenth of a dB and the balance to
+    /// a whole step (not a number: 0).
     pub fn clamped(self) -> Self {
         let level = |db: f32| {
             if db.is_finite() {
@@ -63,9 +74,16 @@ impl EqLevels {
                 0.0
             }
         };
+        let balance = if self.balance.is_finite() {
+            self.balance.clamp(-BALANCE_LIMIT, BALANCE_LIMIT).round()
+        } else {
+            0.0
+        };
         Self {
             preamp: level(self.preamp),
             bands: self.bands.map(level),
+            balance,
+            mono: self.mono,
         }
     }
 
@@ -220,9 +238,14 @@ impl EqFilter {
         }
     }
 
-    /// The levels to glide to (as heard: flat when off).
+    /// The levels to glide to (as heard: flat when off). Only the pre-amp
+    /// and the bands: the balance and mono are the mix's (`mix.rs`).
     pub fn set(&mut self, levels: EqLevels) {
-        self.target = levels.clamped();
+        self.target = EqLevels {
+            balance: 0.0,
+            mono: false,
+            ..levels.clamped()
+        };
         if !self.active && self.target != self.now {
             // From rest: no memory of sound it didn't filter.
             for channel in &mut self.memory {
@@ -497,20 +520,63 @@ mod tests {
                 0.0,
                 f32::INFINITY,
             ],
+            balance: 140.4,
+            mono: true,
         };
         let kept = wild.clamped();
         assert_eq!(kept.preamp, 0.0);
         assert_eq!(&kept.bands[..4], [15.0, -15.0, 3.2, -2.1]);
         assert_eq!(kept.bands[9], 0.0);
+        assert_eq!((kept.balance, kept.mono), (100.0, true));
+        let balance = |b: f32| {
+            EqLevels {
+                balance: b,
+                ..EqLevels::FLAT
+            }
+            .clamped()
+            .balance
+        };
+        assert_eq!([balance(-33.6), balance(f32::NAN)], [-34.0, 0.0]);
         assert!(EqLevels::FLAT.is_flat());
         assert!(!kept.is_flat());
     }
 
     #[test]
     fn off_the_sound_is_as_recorded_and_the_levels_kept() {
-        let levels = with_band(2, 4.0);
+        // The balance and mono too (the owner's, 2026-12-24).
+        let levels = EqLevels {
+            balance: 30.0,
+            mono: true,
+            ..with_band(2, 4.0)
+        };
         let off = EqState { on: false, levels };
         assert_eq!(off.heard(), EqLevels::FLAT);
         assert_eq!(EqState { on: true, ..off }.heard(), levels);
+    }
+
+    #[test]
+    fn levels_kept_before_the_balance_and_mono_are_read_centered_and_not_mono() {
+        let read: EqLevels =
+            serde_json::from_str(r#"{"preamp": -2.0, "bands": [0,0,0,0,0,0,0,0,0,3]}"#).unwrap();
+        assert_eq!(
+            read,
+            EqLevels {
+                preamp: -2.0,
+                ..with_band(9, 3.0)
+            }
+        );
+    }
+
+    #[test]
+    fn the_filter_leaves_the_balance_and_mono_to_the_mix() {
+        let mut filter = EqFilter::new(1, RATE);
+        filter.set(EqLevels {
+            balance: 100.0,
+            mono: true,
+            ..EqLevels::FLAT
+        });
+        filter.begin_frame();
+        assert!(!filter.is_active());
+        assert_eq!(filter.process(0, 0.5), 0.5);
     }
 }

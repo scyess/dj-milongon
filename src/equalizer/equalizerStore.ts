@@ -20,6 +20,8 @@ export interface EqualizerState {
   follow: (role: OutputRole) => () => void;
   /** The DJ changed it (from what's shown now): shown at once, sent to Rust. */
   change: (update: (eq: EqState) => EqState) => Promise<void>;
+  /** "Use settings on Main" (the preview's window): the main's now, or null if refused. */
+  copyToMain: () => Promise<EqState | null>;
 }
 
 export const initialEqualizerState = { role: "main" as OutputRole, eq: null, error: null };
@@ -28,6 +30,8 @@ export const useEqualizerStore = create<EqualizerState>()((set, get) => {
   /** The newest change not yet sent, and whether one is on its way. */
   let wanted: EqState | null = null;
   let sending = false;
+  /** Settles once every change so far has been sent (and answered). */
+  let draining: Promise<void> = Promise.resolve();
 
   async function send(): Promise<void> {
     if (sending || !wanted) return;
@@ -79,7 +83,22 @@ export const useEqualizerStore = create<EqualizerState>()((set, get) => {
       const eq = update(now);
       set({ eq });
       wanted = eq;
-      return send();
+      // One on its way already: it sends this one after (same promise).
+      if (!sending) draining = send();
+      return draining;
+    },
+
+    copyToMain: async () => {
+      // Rust copies what it has: the DJ's last change first.
+      await draining;
+      try {
+        const main = await ipc.copyToMain();
+        set({ error: null });
+        return main;
+      } catch (err) {
+        set({ error: message(err) });
+        return null;
+      }
     },
   };
 });

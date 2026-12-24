@@ -19,6 +19,11 @@ export function setEqualizer(role: OutputRole, eq: EqState): Promise<EqState> {
   return invoke<EqState>("equalizer_set", { role, eq });
 }
 
+/** The preview's settings on the main's equalizer (not whether it's on): the main's, now. */
+export function copyToMain(): Promise<EqState> {
+  return invoke<EqState>("equalizer_use_on_main");
+}
+
 /** Opens an output's equalizer window (or brings it forward). */
 export function openEqualizer(role: OutputRole): Promise<void> {
   return invoke("equalizer_window_open", { role });

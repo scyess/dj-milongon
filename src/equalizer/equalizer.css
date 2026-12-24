@@ -98,8 +98,75 @@
 }
 
 /* Off: still set, but not heard. */
-.eq-levels.eq-off .eq-slider {
+.eq-levels.eq-off .eq-slider,
+.eq-mix.eq-off .eq-balance,
+.eq-mix.eq-off .eq-switch {
   opacity: 0.5;
+}
+
+/* Balance, Mono, and (the preview's) "Use settings on Main", in a row
+   under the sliders. */
+.eq-mix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.eq-balance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eq-mix-name {
+  font-weight: 600;
+}
+
+.eq-balance input {
+  width: 160px;
+  accent-color: var(--accent);
+}
+
+.eq-side {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The balance as text, which also centers it: plain until pointed at. */
+.eq-balance-value {
+  min-width: 72px;
+  padding: 1px 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.eq-balance-value:enabled {
+  cursor: pointer;
+}
+
+.eq-balance-value:enabled:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.eq-use-on-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.eq-done {
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .eq-scale {

@@ -313,6 +313,8 @@ mod tests {
                 main: EqLevels {
                     preamp: -2.5,
                     bands: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, -15.0],
+                    balance: -20.0,
+                    mono: true,
                 },
                 preview: EqLevels::FLAT,
             },

@@ -56,6 +56,7 @@
     "allow-equalizer-view",
     "allow-equalizer-set",
     "allow-equalizer-window-open",
+    "allow-equalizer-use-on-main",
     "allow-cortina-folder",
     "allow-cortina-folder-choose",
     "allow-tag-mapping",

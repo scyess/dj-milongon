@@ -13,6 +13,7 @@ pub const COMMANDS: &[&str] = &[
     "equalizer_view",
     "equalizer_set",
     "equalizer_window_open",
+    "equalizer_use_on_main",
     "problem_log",
     "milonga_view",
     "milonga_new",

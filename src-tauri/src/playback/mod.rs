@@ -16,6 +16,7 @@ pub mod deck;
 pub mod device;
 pub mod eq;
 pub mod loader;
+pub mod mix;
 pub mod order;
 pub mod outputs;
 pub mod player;

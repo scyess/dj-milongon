@@ -23,8 +23,23 @@ export const BANDS = [
   { label: "16k", name: "16 kHz" },
 ] as const;
 
-/** Every level at 0 dB: the sound as recorded. */
-export const FLAT: EqLevels = { preamp: 0, bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+/** The furthest Balance goes, left (−) or right (+) (as Rust's `BALANCE_LIMIT`). */
+export const BALANCE_LIMIT = 100;
+
+/** Every level at 0 dB, centered, not mono: the sound as recorded (and what Reset sets). */
+export const FLAT: EqLevels = {
+  preamp: 0,
+  bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  balance: 0,
+  mono: false,
+};
+
+/** The balance as shown (and read out): "Center", "Left 30", "Right 30". */
+export function showBalance(balance: number): string {
+  const rounded = Math.round(balance);
+  if (rounded === 0) return "Center";
+  return `${rounded < 0 ? "Left" : "Right"} ${Math.abs(rounded)}`;
+}
 
 /** A level as shown: "+3", "−2.5", "0" (a real minus sign, as typeset). */
 export function showLevel(db: number): string {

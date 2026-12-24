@@ -83,7 +83,15 @@ pub fn sent(deck: &Receiver<DeckCommand>) -> Vec<String> {
             DeckCommand::Seek(to) => format!("seek {}", to.as_millis()),
             DeckCommand::Volume(gain) => format!("volume {gain}"),
             DeckCommand::Equalizer(levels) => {
-                format!("equalizer {} {:?}", levels.preamp, levels.bands)
+                let mut said = format!("equalizer {} {:?}", levels.preamp, levels.bands);
+                // Only when set: most tests have neither.
+                if levels.balance != 0.0 {
+                    said += &format!(" balance {}", levels.balance);
+                }
+                if levels.mono {
+                    said += " mono";
+                }
+                said
             }
             DeckCommand::Fade { over, then_silence } => {
                 format!(

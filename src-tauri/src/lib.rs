@@ -122,6 +122,7 @@ pub fn app<R: Runtime>(
             commands::equalizer::equalizer_view,
             commands::equalizer::equalizer_set,
             commands::equalizer::equalizer_window_open,
+            commands::equalizer::equalizer_use_on_main,
             commands::playback::audio_set_volume,
             commands::settings::preferences_set,
             commands::settings::cortina_folder,

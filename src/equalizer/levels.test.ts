@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLAT, readLevel, showLevel, withLevel } from "./levels";
+import { FLAT, readLevel, showBalance, showLevel, withLevel } from "./levels";
 
 describe("the equalizer's levels", () => {
   it("are shown with their sign, to a tenth of a dB", () => {
@@ -30,5 +30,17 @@ describe("the equalizer's levels", () => {
     const raised = withLevel(FLAT, 9, 6);
     expect(raised.bands[9]).toBe(6);
     expect(FLAT.bands[9]).toBe(0);
+  });
+});
+
+describe("the balance", () => {
+  it("is shown as the center or how far to a side", () => {
+    expect([0, 0.4, 30, -45, -100].map(showBalance)).toEqual([
+      "Center",
+      "Center",
+      "Right 30",
+      "Left 45",
+      "Left 100",
+    ]);
   });
 });
