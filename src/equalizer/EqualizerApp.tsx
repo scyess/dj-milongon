@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { EqLevels } from "../ipc/bindings/EqLevels";
+import type { Preset } from "../ipc/bindings/Preset";
 import type { OutputRole } from "../ipc/bindings/OutputRole";
 import { onPreferencesChanged } from "../ipc/settings";
 import { usePreferencesStore } from "../settings/preferencesStore";
@@ -11,6 +12,7 @@ import {
   BANDS,
   FLAT,
   LIMIT_DB,
+  presetOf,
   readLevel,
   showBalance,
   showLevel,
@@ -38,17 +40,26 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
   useAppearance();
   const eq = useEqualizerStore((s) => s.eq);
   const error = useEqualizerStore((s) => s.error);
+  const presetsError = useEqualizerStore((s) => s.presetsError);
+  const presets = useEqualizerStore((s) => s.presets);
   const clipping = useClipping(role);
   const { change } = useEqualizerStore.getState();
 
-  // The appearance: as the DJ chose, and as they change it meanwhile.
+  // The appearance: as the DJ chose, and as they change it meanwhile. The
+  // presets are read again too: the DJ may have chosen another folder.
   useEffect(() => {
     void usePreferencesStore.getState().load();
     return listening(
-      onPreferencesChanged((changed) => usePreferencesStore.getState().adopt(changed)),
+      onPreferencesChanged((changed) => {
+        const before = usePreferencesStore.getState().preferences.presetFolder;
+        usePreferencesStore.getState().adopt(changed);
+        if ((changed.presetFolder ?? null) !== (before ?? null))
+          void useEqualizerStore.getState().loadPresets();
+      }),
     );
   }, []);
   useEffect(() => useEqualizerStore.getState().follow(role), [role]);
+  useEffect(() => void useEqualizerStore.getState().loadPresets(), []);
 
   const { title, output } = TITLES[role];
   const levels = eq?.levels ?? FLAT;
@@ -62,6 +73,18 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
           <h1>{title}</h1>
           <p className="eq-output">{output}</p>
         </div>
+        <Presets
+          presets={presets}
+          shown={eq ? presetOf(presets, eq.levels) : null}
+          disabled={!eq}
+          onChoose={(preset) =>
+            setLevels((now) => ({
+              ...now,
+              preamp: preset.levels.preamp,
+              bands: preset.levels.bands,
+            }))
+          }
+        />
         <Switch
           text={eq?.on ? "On" : "Off"}
           name="Equalizer"
@@ -160,10 +183,13 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
         >
           Reset
         </button>
-        {error && (
-          <p className="eq-error" role="alert">
-            {error}
-          </p>
+        {[error, presetsError].map(
+          (said) =>
+            said && (
+              <p key={said} className="eq-error" role="alert">
+                {said}
+              </p>
+            ),
         )}
       </footer>
     </main>
@@ -180,6 +206,52 @@ function hint(clipping: boolean, on: boolean): string {
   return on
     ? "Boosting? Lower the pre-amp to keep the sound clean."
     : "Off: the music plays as recorded. The levels are kept.";
+}
+
+/**
+ * The presets: a list ("Manual" unless the levels are a preset's), read
+ * again as the pointer or the keyboard reaches it (a file may have been
+ * put in the folder meanwhile), and Save Preset beside it.
+ */
+function Presets({
+  presets,
+  shown,
+  disabled,
+  onChoose,
+}: {
+  presets: Preset[];
+  shown: string | null;
+  disabled: boolean;
+  onChoose: (preset: Preset) => void;
+}) {
+  const { loadPresets, savePreset } = useEqualizerStore.getState();
+  const saving = useEqualizerStore((s) => s.saving);
+  return (
+    <div className="eq-presets">
+      <select
+        aria-label="Preset"
+        value={shown ?? ""}
+        disabled={disabled}
+        onPointerEnter={() => void loadPresets()}
+        onFocus={() => void loadPresets()}
+        onChange={(e) => {
+          const preset = presets.find((p) => p.name === e.target.value);
+          if (preset) onChoose(preset);
+        }}
+      >
+        {/* "" is never a preset's name: a file's is never empty. */}
+        <option value="">Manual</option>
+        {presets.map((preset) => (
+          <option key={preset.name} value={preset.name}>
+            {preset.name}
+          </option>
+        ))}
+      </select>
+      <button type="button" disabled={disabled || saving} onClick={() => void savePreset()}>
+        Save Preset…
+      </button>
+    </div>
+  );
 }
 
 /**

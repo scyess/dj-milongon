@@ -274,6 +274,7 @@ mod tests {
                 double_click_to_play: false,
                 default_fade_ms: 5000,
                 cortina_folder: Some("/Music/Cortinas".into()),
+                preset_folder: Some("/Music/Presets".into()),
                 appearance: Appearance::Light,
                 side_panel_width: 420,
                 library_width: 500,

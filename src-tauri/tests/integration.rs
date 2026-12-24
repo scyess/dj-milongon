@@ -45,6 +45,7 @@ impl TestApp {
             logs: dir.path().join("logs"),
             data: dir.path().join("data"),
             config: dir.path().join("config"),
+            presets: dir.path().join("presets"),
         };
         let mut app = app(mock_builder(), state, events, Some(folders), |_| Ok(()))
             .build(dj_milongon_lib::context())
@@ -778,6 +779,46 @@ fn the_previews_equalizer_is_used_on_main_but_for_whether_its_on() {
     let file = std::fs::read_to_string(app.dir.path().join("config/settings.json")).unwrap();
     let file: Value = serde_json::from_str(&file).unwrap();
     assert_eq!(file["equalizers"]["main"], levels);
+}
+
+#[test]
+fn the_equalizer_presets_are_listed_from_their_folder_or_the_one_chosen() {
+    let app = TestApp::start();
+    let main = app.main();
+    invoke(&main, "equalizer_window_open", json!({ "role": "main" })).unwrap();
+    let window = app.app.get_webview_window("equalizer-main").unwrap();
+    // The folder is made at the first look.
+    assert_eq!(
+        invoke(&window, "equalizer_presets", json!({})),
+        Ok(json!([]))
+    );
+    let folder = app.dir.path().join("presets");
+    std::fs::write(
+        folder.join("Warm.sde"),
+        "[Equalizer]\r\nBands=10\r\nLeftPreamp=-2\r\nRightreamp=-2\r\nLeft1=4\r\nRight1=4\r\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("Broken.sde"), "nothing").unwrap();
+    let presets = invoke(&window, "equalizer_presets", json!({})).unwrap();
+    assert_eq!(presets.as_array().map(Vec::len), Some(1));
+    assert_eq!(presets[0]["name"], "Warm");
+    assert_eq!(presets[0]["levels"]["preamp"], -2.0);
+    assert_eq!(presets[0]["levels"]["bands"][0], 4.0);
+
+    // A folder chosen in Settings: listed from there instead.
+    let chosen = app.dir.path().join("chosen");
+    std::fs::create_dir(&chosen).unwrap();
+    std::fs::copy(folder.join("Warm.sde"), chosen.join("Bright.sde")).unwrap();
+    let mut preferences = invoke(&main, "preferences", json!({})).unwrap();
+    preferences["presetFolder"] = json!(chosen);
+    invoke(
+        &main,
+        "preferences_set",
+        json!({ "preferences": preferences }),
+    )
+    .unwrap();
+    let presets = invoke(&window, "equalizer_presets", json!({})).unwrap();
+    assert_eq!(presets[0]["name"], "Bright");
 }
 
 #[test]

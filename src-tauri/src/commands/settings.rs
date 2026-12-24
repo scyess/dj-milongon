@@ -1,7 +1,7 @@
 //! Commands for the DJ's settings: preferences, the tag mapping, the
-//! cortina folder, the problem log and the version.
+//! cortina and equalizer preset folders, the problem log and the version.
 
-use super::equalizer::EQUALIZER_WINDOWS;
+use super::equalizer::{EQUALIZER_WINDOWS, presets_folder};
 use super::milonga::milonga_changed;
 use super::*;
 
@@ -190,16 +190,57 @@ pub async fn cortina_folder_choose<R: Runtime>(
     app: AppHandle<R>,
     window: tauri::Window<R>,
 ) -> Result<Preferences, CommandError> {
+    choose_folder(
+        app,
+        window,
+        "Choose the cortina folder",
+        |state| {
+            let current = state.settings()?.get().preferences.cortina_folder.clone();
+            Ok(current.map(PathBuf::from))
+        },
+        |preferences, folder| preferences.with_cortina_folder(folder),
+    )
+    .await
+}
+
+/// Asks for the equalizer presets' folder with the system's folder dialog
+/// (opened in the one used now), and saves the choice; returns the
+/// preferences as kept. Cancelled: nothing changes. ("Use default" is a
+/// change of the preferences: `preset_folder` none.)
+#[tauri::command]
+pub async fn preset_folder_choose<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+) -> Result<Preferences, CommandError> {
+    choose_folder(
+        app,
+        window,
+        "Choose the equalizer preset folder",
+        |state| presets_folder(state).map(Some),
+        |preferences, folder| preferences.with_preset_folder(folder),
+    )
+    .await
+}
+
+/// A folder for a preference, chosen with the system's folder dialog
+/// (titled `title`, on the Settings window, opened in `current`'s folder
+/// if it's there), kept with `keep`; the preferences as kept, told to the
+/// other windows.
+async fn choose_folder<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+    title: &'static str,
+    current: impl FnOnce(&AppState) -> Result<Option<PathBuf>, CommandError> + Send + 'static,
+    keep: impl FnOnce(&Preferences, String) -> Preferences + Send + 'static,
+) -> Result<Preferences, CommandError> {
     let handle = app.clone();
     let told = app.clone();
+    let parent = window.clone();
     let kept = blocking(app, move |state| {
         // No lock is held while the dialog waits for the DJ.
-        let current = state.settings()?.get().preferences.cortina_folder.clone();
-        let mut dialog = handle
-            .dialog()
-            .file()
-            .set_title("Choose the cortina folder");
-        if let Some(folder) = &current {
+        let current = current(state)?;
+        let mut dialog = handle.dialog().file().set_title(title).set_parent(&parent);
+        if let Some(folder) = current.filter(|folder| folder.is_dir()) {
             dialog = dialog.set_directory(folder);
         }
         let chosen = dialog
@@ -208,7 +249,7 @@ pub async fn cortina_folder_choose<R: Runtime>(
         let mut settings = state.settings()?;
         if let Some(folder) = chosen {
             state.remember(&mut settings, "saving the settings", |s| {
-                s.preferences = s.preferences.with_cortina_folder(folder)
+                s.preferences = keep(&s.preferences, folder)
             });
         }
         Ok(settings.get().preferences.clone())

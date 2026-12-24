@@ -28,6 +28,10 @@ pub enum CommandError {
     Export(std::io::Error),
     #[error("the playlist couldn't be read: {0}")]
     Import(std::io::Error),
+    #[error("the equalizer presets' folder couldn't be read: {0}")]
+    Presets(std::io::Error),
+    #[error("the preset couldn't be saved: {0}")]
+    PresetSave(std::io::Error),
     #[error("that playlist lists no files")]
     EmptyPlaylist,
     #[error("that folder isn't there any more")]

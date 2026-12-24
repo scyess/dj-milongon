@@ -29,6 +29,12 @@ defaultFadeMs: number,
  */
 cortinaFolder?: string | null, 
 /**
+ * Where the equalizer's presets are kept, if the DJ chose a folder
+ * (`None`: `Documents/DJ Milongón/Equalizer`, made at the first look;
+ * a chosen one is never made).
+ */
+presetFolder?: string | null, 
+/**
  * Light or dark: the system's (the default), or always one of them.
  * A value this version doesn't know (a later version's, a hand edit)
  * is the default, without losing the other preferences.

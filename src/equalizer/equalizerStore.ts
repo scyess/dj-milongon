@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { EqState } from "../ipc/bindings/EqState";
 import type { OutputRole } from "../ipc/bindings/OutputRole";
+import type { Preset } from "../ipc/bindings/Preset";
 import * as ipc from "../ipc/equalizer";
 import { listenThenAsk } from "../shared/listening";
 import { message } from "../shared/message";
@@ -22,9 +23,29 @@ export interface EqualizerState {
   change: (update: (eq: EqState) => EqState) => Promise<void>;
   /** "Use settings on Main" (the preview's window): the main's now, or null if refused. */
   copyToMain: () => Promise<EqState | null>;
+  /** The presets in their folder, by name, as last read (none if it couldn't be). */
+  presets: Preset[];
+  /** Why the presets couldn't be read or saved, if they couldn't. */
+  presetsError: string | null;
+  /** Save Preset is on its way (its dialog open). */
+  saving: boolean;
+  /**
+   * Reads the presets again (a file may have been put in the folder, or
+   * another folder chosen). Only the newest read's answer is shown.
+   */
+  loadPresets: () => Promise<void>;
+  /** Save Preset: this output's levels, as a file the DJ names. */
+  savePreset: () => Promise<void>;
 }
 
-export const initialEqualizerState = { role: "main" as OutputRole, eq: null, error: null };
+export const initialEqualizerState = {
+  role: "main" as OutputRole,
+  eq: null,
+  error: null,
+  presets: [] as Preset[],
+  presetsError: null,
+  saving: false,
+};
 
 export const useEqualizerStore = create<EqualizerState>()((set, get) => {
   /** The newest change not yet sent, and whether one is on its way. */
@@ -32,6 +53,8 @@ export const useEqualizerStore = create<EqualizerState>()((set, get) => {
   let sending = false;
   /** Settles once every change so far has been sent (and answered). */
   let draining: Promise<void> = Promise.resolve();
+  /** Counts the presets' reads: an answer to any but the newest is out of date. */
+  let presetsRead = 0;
 
   async function send(): Promise<void> {
     if (sending || !wanted) return;
@@ -86,6 +109,36 @@ export const useEqualizerStore = create<EqualizerState>()((set, get) => {
       // One on its way already: it sends this one after (same promise).
       if (!sending) draining = send();
       return draining;
+    },
+
+    loadPresets: async () => {
+      const mine = ++presetsRead;
+      try {
+        const presets = await ipc.getPresets();
+        if (mine === presetsRead) set({ presets, presetsError: null });
+      } catch (err) {
+        // None to choose from: not the last folder's.
+        if (mine === presetsRead) set({ presets: [], presetsError: message(err) });
+      }
+    },
+
+    savePreset: async () => {
+      if (get().saving) return;
+      set({ saving: true });
+      try {
+        // Rust saves what it has: the DJ's last change first.
+        await draining;
+        const presets = await ipc.savePreset(get().role);
+        if (presets) {
+          // Newer than any read on its way.
+          presetsRead += 1;
+          set({ presets, presetsError: null });
+        }
+      } catch (err) {
+        set({ presetsError: message(err) });
+      } finally {
+        set({ saving: false });
+      }
     },
 
     copyToMain: async () => {

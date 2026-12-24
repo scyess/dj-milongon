@@ -40,6 +40,10 @@ pub struct AppState {
     /// Where saved tandas dragged out of the library's own window are
     /// written as small files (in the app's data folder; set at startup).
     pub(super) drag_folder: std::sync::OnceLock<PathBuf>,
+    /// The equalizer presets' usual folder, unless the DJ chose one
+    /// (`Documents/DJ Milongón/Equalizer`;
+    /// set at startup, made when first listed).
+    pub(super) presets_folder: std::sync::OnceLock<PathBuf>,
     /// Development builds only, for checking the problem log by hand:
     /// `DJ_MILONGON_TEST_PROBLEM=1 npm run tauri dev` makes every event
     /// from the main deck fail after it's handled (the music plays on, the
@@ -110,6 +114,7 @@ impl AppState {
             library_focus_seq: AtomicU64::new(0),
             library_window_focused: AtomicBool::new(false),
             drag_folder: std::sync::OnceLock::new(),
+            presets_folder: std::sync::OnceLock::new(),
             #[cfg(debug_assertions)]
             test_problem: std::env::var_os("DJ_MILONGON_TEST_PROBLEM").is_some(),
         };

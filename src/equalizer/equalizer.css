@@ -30,10 +30,23 @@
 }
 
 .eq-header {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+/* The presets: the list and Save Preset, between the title and On/Off. */
+.eq-presets {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.eq-presets select {
+  max-width: 180px;
 }
 
 .eq-header h1 {

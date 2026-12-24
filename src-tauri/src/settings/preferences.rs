@@ -32,6 +32,12 @@ pub struct Preferences {
     /// files in it (and its subfolders) to pick from. `None`: not set.
     #[ts(optional = nullable)]
     pub cortina_folder: Option<String>,
+    /// Where the equalizer's presets are kept, if the DJ chose a folder
+    /// (`None`: `Documents/DJ Milongón/Equalizer`, made at the first look;
+    /// a chosen one is never made).
+    #[serde(deserialize_with = "or_default")]
+    #[ts(optional = nullable)]
+    pub preset_folder: Option<String>,
     /// Light or dark: the system's (the default), or always one of them.
     /// A value this version doesn't know (a later version's, a hand edit)
     /// is the default, without losing the other preferences.
@@ -257,6 +263,7 @@ impl Default for Preferences {
             double_click_to_play: true,
             default_fade_ms: DEFAULT_FADE_MS,
             cortina_folder: None,
+            preset_folder: None,
             appearance: Appearance::System,
             side_panel_width: DEFAULT_SIDE_PANEL_WIDTH,
             library_width: DEFAULT_LIBRARY_WIDTH,
@@ -285,6 +292,15 @@ impl Preferences {
         .replacing(self)
     }
 
+    /// These preferences with another equalizer preset folder (the DJ
+    /// chose one).
+    pub fn with_preset_folder(&self, folder: String) -> Self {
+        Self {
+            preset_folder: Some(folder),
+            ..self.clone()
+        }
+    }
+
     /// These preferences replacing `before`: a new cortina folder (another,
     /// or none) clears the cortina list's sort.
     pub fn replacing(mut self, before: &Preferences) -> Self {
@@ -296,13 +312,15 @@ impl Preferences {
 
     /// Within the app's limits: a fade time, panel width or list height
     /// outside them (a hand-edited file, a bad call) is brought to the
-    /// nearest one, a blank cortina folder means none, and the track columns
+    /// nearest one, a blank cortina or preset folder means none (the preset
+    /// folder's default), and the track columns
     /// hold each column once.
     pub fn tidy(self) -> Self {
         let library_columns = shown_once(self.library_columns);
         Self {
             default_fade_ms: clamp_fade_ms(self.default_fade_ms),
             cortina_folder: self.cortina_folder.filter(|f| !f.trim().is_empty()),
+            preset_folder: self.preset_folder.filter(|f| !f.trim().is_empty()),
             side_panel_width: self
                 .side_panel_width
                 .clamp(MIN_SIDE_PANEL_WIDTH, MAX_SIDE_PANEL_WIDTH),
@@ -373,13 +391,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cortina_folder_is_unset_by_default_and_blank_means_unset() {
+    fn the_cortina_and_preset_folders_are_unset_by_default_and_blank_means_unset() {
         assert_eq!(Preferences::default().cortina_folder, None);
+        assert_eq!(Preferences::default().preset_folder, None);
         let blank = Preferences {
             cortina_folder: Some("  ".into()),
+            preset_folder: Some("".into()),
             ..Preferences::default()
         };
-        assert_eq!(blank.tidy().cortina_folder, None);
+        let tidy = blank.tidy();
+        assert_eq!((tidy.cortina_folder, tidy.preset_folder), (None, None));
     }
 
     #[test]
@@ -553,6 +574,21 @@ mod tests {
         assert_eq!(edited.side_panel_width, 300);
         assert_eq!(edited.cortina_list_height, None);
         assert_eq!(edited.default_fade_ms, 5000);
+    }
+
+    #[test]
+    fn a_preset_folder_chosen_changes_nothing_else() {
+        let before = Preferences {
+            cortina_folder: Some("/Cortinas".into()),
+            ..Preferences::default()
+        };
+        assert_eq!(
+            before.with_preset_folder("/EQ".into()),
+            Preferences {
+                preset_folder: Some("/EQ".into()),
+                ..before
+            }
+        );
     }
 
     #[test]

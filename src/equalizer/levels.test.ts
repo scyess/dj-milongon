@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLAT, readLevel, showBalance, showLevel, withLevel } from "./levels";
+import { FLAT, presetOf, readLevel, showBalance, showLevel, withLevel } from "./levels";
 
 describe("the equalizer's levels", () => {
   it("are shown with their sign, to a tenth of a dB", () => {
@@ -42,5 +42,20 @@ describe("the balance", () => {
       "Left 45",
       "Left 100",
     ]);
+  });
+});
+
+describe("the preset shown", () => {
+  it("is the first whose pre-amp and bands the levels are, whatever the balance and mono", () => {
+    const warm = withLevel(FLAT, 0, 4);
+    const presets = [
+      { name: "A warm", levels: warm },
+      { name: "B warm too", levels: warm },
+      { name: "Flat", levels: FLAT },
+    ];
+    expect(presetOf(presets, { ...warm, balance: 30, mono: true })).toBe("A warm");
+    expect(presetOf(presets, FLAT)).toBe("Flat");
+    expect(presetOf(presets, withLevel(warm, 1, 0.1))).toBeNull();
+    expect(presetOf([], FLAT)).toBeNull();
   });
 });

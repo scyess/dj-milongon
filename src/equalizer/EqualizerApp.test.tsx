@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { emit } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EqState } from "../ipc/bindings/EqState";
-import { usePreferencesStore } from "../settings/preferencesStore";
+import type { Preset } from "../ipc/bindings/Preset";
+import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { fakeBackend } from "../test/milonga";
 import { EqButton } from "./EqButton";
 import { EqualizerApp } from "./EqualizerApp";
@@ -14,10 +15,17 @@ import { CLIP_HOLD_MS } from "./useClipping";
 const raised: EqState = { on: true, levels: withLevel(FLAT, 5, 6) };
 
 /** Rust's side: it keeps what's set (within range, as Rust would). */
-function backend(start: EqState = raised) {
+function backend(start: EqState = raised, presets: Preset[] = []) {
   let now = start;
+  let kept = presets;
   const calls = fakeBackend({
     preferences: () => usePreferencesStore.getState().preferences,
+    equalizer_presets: () => kept,
+    // Saved as "Saved" (the DJ's name in the dialog, as Rust would list it).
+    equalizer_preset_save: () => {
+      kept = [...kept, { name: "Saved", levels: { ...now.levels, balance: 0, mono: false } }];
+      return kept;
+    },
     equalizer_view: () => now,
     equalizer_set: (args) => {
       now = args.eq as EqState;
@@ -171,6 +179,7 @@ describe("an equalizer window's balance and mono", () => {
   it("say so a moment after each copy to the main", async () => {
     fakeBackend({
       preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_presets: () => [],
       equalizer_view: () => raised,
       equalizer_use_on_main: () => raised,
     });
@@ -204,6 +213,7 @@ describe("an equalizer window's balance and mono", () => {
     const answers: (() => void)[] = [];
     const calls = fakeBackend({
       preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_presets: () => [],
       equalizer_view: () => raised,
       equalizer_set: (args) => new Promise((resolve) => answers.push(() => resolve(args.eq))),
       equalizer_use_on_main: () => raised,
@@ -224,6 +234,7 @@ describe("an equalizer window's balance and mono", () => {
     const user = userEvent.setup();
     fakeBackend({
       preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_presets: () => [],
       equalizer_view: () => raised,
       equalizer_use_on_main: () => Promise.reject("the app's state is damaged"),
     });
@@ -236,6 +247,105 @@ describe("an equalizer window's balance and mono", () => {
   });
 });
 
+describe("an equalizer window's presets", () => {
+  beforeEach(() => {
+    useEqualizerStore.setState(initialEqualizerState);
+    usePreferencesStore.setState(initialPreferencesState);
+  });
+
+  const warm: Preset = {
+    name: "Warm",
+    levels: { ...withLevel(withLevel(FLAT, null, -3), 0, 4), balance: 0, mono: false },
+  };
+
+  it("are listed after Manual, and one chosen sets the pre-amp and bands, not the balance or mono", async () => {
+    const user = userEvent.setup();
+    const start: EqState = { on: true, levels: { ...FLAT, balance: -20, mono: true } };
+    const { sent } = backend(start, [warm]);
+    render(<EqualizerApp role="main" />);
+    const list = await screen.findByRole("combobox", { name: "Preset" });
+    await waitFor(() => expect(screen.getByRole("option", { name: "Warm" })).toBeInTheDocument());
+    expect(list).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Manual" })).toBeInTheDocument();
+
+    await user.selectOptions(list, "Warm");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].levels).toEqual({ ...warm.levels, balance: -20, mono: true });
+    expect(list).toHaveValue("Warm");
+    expect(screen.getByRole("slider", { name: "Pre-amp" })).toHaveValue("-3");
+
+    // A slider moved: Manual (the owner's).
+    fireEvent.change(screen.getByRole("slider", { name: "64 Hz" }), { target: { value: "2" } });
+    expect(list).toHaveValue("");
+  });
+
+  it("are read again as the list is reached, and Save Preset adds this one", async () => {
+    const user = userEvent.setup();
+    const { calls } = backend(raised, []);
+    render(<EqualizerApp role="preview" />);
+    const list = await screen.findByRole("combobox", { name: "Preset" });
+    await waitFor(() => expect(list).toBeEnabled());
+    const reads = () => calls.filter((c) => c.cmd === "equalizer_presets").length;
+    const before = reads();
+    fireEvent.pointerEnter(list);
+    await waitFor(() => expect(reads()).toBe(before + 1));
+
+    await user.click(screen.getByRole("button", { name: "Save Preset…" }));
+    expect(calls.find((c) => c.cmd === "equalizer_preset_save")?.args).toEqual({ role: "preview" });
+    // Listed, and shown: the levels are the new preset's.
+    await waitFor(() => expect(list).toHaveValue("Saved"));
+  });
+
+  it("are read again from another folder chosen in Settings", async () => {
+    const { calls } = backend(raised, []);
+    render(<EqualizerApp role="main" />);
+    const list = await screen.findByRole("combobox", { name: "Preset" });
+    await waitFor(() => expect(list).toBeEnabled());
+    const reads = () => calls.filter((c) => c.cmd === "equalizer_presets").length;
+    const before = reads();
+    const preferences = usePreferencesStore.getState().preferences;
+    // Another preference: not read again.
+    await act(() => emit("preferences", { ...preferences, appearance: "dark" }));
+    expect(reads()).toBe(before);
+    await act(() => emit("preferences", { ...preferences, presetFolder: "/Users/dj/EQ" }));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+  });
+
+  it("that can't be read are none to choose from, until read again", async () => {
+    let read: () => Preset[] | Promise<never> = () => [warm];
+    fakeBackend({
+      preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_view: () => raised,
+      equalizer_presets: () => read(),
+    });
+    render(<EqualizerApp role="main" />);
+    const list = await screen.findByRole("combobox", { name: "Preset" });
+    await waitFor(() => expect(screen.getByRole("option", { name: "Warm" })).toBeInTheDocument());
+
+    // Another folder, on a drive unplugged: not the last folder's.
+    read = () => Promise.reject("the presets' folder couldn't be read: not there");
+    fireEvent.focus(list);
+    expect(await screen.findByRole("alert")).toHaveTextContent("not there");
+    expect(screen.queryByRole("option", { name: "Warm" })).not.toBeInTheDocument();
+
+    // Plugged in again.
+    read = () => [warm];
+    fireEvent.pointerEnter(list);
+    await waitFor(() => expect(screen.getByRole("option", { name: "Warm" })).toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("that can't be read say why", async () => {
+    fakeBackend({
+      preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_view: () => raised,
+      equalizer_presets: () => Promise.reject("the presets' folder couldn't be read: denied"),
+    });
+    render(<EqualizerApp role="main" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("denied");
+  });
+});
+
 describe("an equalizer window's changes", () => {
   beforeEach(() => useEqualizerStore.setState(initialEqualizerState));
 
@@ -243,6 +353,7 @@ describe("an equalizer window's changes", () => {
     const answers: (() => void)[] = [];
     const calls = fakeBackend({
       preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_presets: () => [],
       equalizer_view: () => raised,
       // Rust answers only when the test says.
       equalizer_set: (args) => new Promise((resolve) => answers.push(() => resolve(args.eq))),
@@ -267,6 +378,7 @@ describe("an equalizer window's changes", () => {
   it("refused, say why and show what Rust has", async () => {
     fakeBackend({
       preferences: () => usePreferencesStore.getState().preferences,
+      equalizer_presets: () => [],
       equalizer_view: () => raised,
       equalizer_set: () => Promise.reject("the app's state is damaged"),
     });

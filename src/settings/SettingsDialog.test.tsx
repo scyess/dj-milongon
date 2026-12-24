@@ -160,7 +160,7 @@ describe("the Settings window", () => {
     const field = () => within(screen.getByRole("group", { name: "Cortina folder" }));
     expect(field().getByText("None")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await user.click(field().getByRole("button", { name: "Choose folder…" }));
     expect(await field().findByText("Cortinas")).toBeInTheDocument();
     expect(field().getByText("/Users/dj/Music/Cortinas")).toBeInTheDocument();
     // The page never opens a dialog itself (that would open the folder's files to it).
@@ -168,7 +168,7 @@ describe("the Settings window", () => {
 
     // Cancelled: nothing changes.
     answer = () => null;
-    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await user.click(field().getByRole("button", { name: "Choose folder…" }));
     expect(await field().findByText("Cortinas")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Remove cortina folder" }));
@@ -185,8 +185,46 @@ describe("the Settings window", () => {
       cortina_folder_choose: () => Promise.reject("no dialog"),
     });
     await openFromMenu();
-    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    const field = within(screen.getByRole("group", { name: "Cortina folder" }));
+    await user.click(field.getByRole("button", { name: "Choose folder…" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("no dialog");
+  });
+
+  it("chooses the equalizer preset folder in Rust's dialog, and goes back to the default", async () => {
+    let answer: () => string | null = () => "/Users/dj/Music/EQ";
+    const { user, calls } = await setup({
+      ...settingsHandlers(undefined, () => answer()),
+    });
+    await openFromMenu();
+    const field = () => within(screen.getByRole("group", { name: "Equalizer preset folder" }));
+    expect(field().getByText("Equalizer (default)")).toBeInTheDocument();
+    // Rust's own path for it (where Documents is on this computer).
+    expect(
+      await field().findByText("/Users/dj/Documents/DJ Milongón/Equalizer"),
+    ).toBeInTheDocument();
+    expect(
+      field().queryByRole("button", { name: "Use the default equalizer preset folder" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(field().getByRole("button", { name: "Choose folder…" }));
+    expect(await field().findByText("EQ")).toBeInTheDocument();
+    expect(field().getByText("/Users/dj/Music/EQ")).toBeInTheDocument();
+    expect(calls.filter((c) => c.cmd === "preset_folder_choose")).toHaveLength(1);
+
+    // Cancelled: nothing changes.
+    answer = () => null;
+    await user.click(field().getByRole("button", { name: "Choose folder…" }));
+    expect(await field().findByText("EQ")).toBeInTheDocument();
+
+    await user.click(
+      field().getByRole("button", { name: "Use the default equalizer preset folder" }),
+    );
+    expect(field().getByText("Equalizer (default)")).toBeInTheDocument();
+    expect(
+      calls
+        .filter((c) => c.cmd === "preferences_set")
+        .map((c) => (c.args.preferences as { presetFolder: string | null }).presetFolder),
+    ).toEqual([null]);
   });
 
   it("closes with Done, Escape or a click outside, giving the focus back", async () => {

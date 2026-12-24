@@ -9,6 +9,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   doubleClickToPlay: true,
   defaultFadeMs: 3000,
   cortinaFolder: null,
+  presetFolder: null,
   appearance: "system",
   sidePanelWidth: 300,
   libraryWidth: 380,
@@ -41,6 +42,8 @@ export type PreferencesState = {
   change: (change: Partial<Preferences>) => Promise<void>;
   /** Asks for the cortina folder (Rust's dialog) and shows what Rust kept. */
   chooseCortinaFolder: () => Promise<void>;
+  /** Asks for the equalizer presets' folder, as the cortina folder. */
+  choosePresetFolder: () => Promise<void>;
   /**
    * The preferences as the other window showing the library changed them
    * (each window sends them whole: the next change here starts from these).
@@ -105,18 +108,22 @@ export const usePreferencesStore = create<PreferencesState>()((set, get) => {
       return queue;
     },
 
-    chooseCortinaFolder: () => {
-      // In line with the other changes, so answers arrive in order.
-      const mine = ++latest;
-      queue = queue.then(async () => {
-        try {
-          const kept = await ipc.chooseCortinaFolder();
-          if (mine === latest) set({ preferences: kept, error: null });
-        } catch (err) {
-          if (mine === latest) set({ error: message(err) });
-        }
-      });
-      return queue;
-    },
+    chooseCortinaFolder: () => choose(ipc.chooseCortinaFolder),
+    choosePresetFolder: () => choose(ipc.choosePresetFolder),
   };
+
+  /** A folder chosen in Rust's dialog by `ask`: the preferences Rust kept. */
+  function choose(ask: () => Promise<Preferences>): Promise<void> {
+    // In line with the other changes, so answers arrive in order.
+    const mine = ++latest;
+    queue = queue.then(async () => {
+      try {
+        const kept = await ask();
+        if (mine === latest) set({ preferences: kept, error: null });
+      } catch (err) {
+        if (mine === latest) set({ error: message(err) });
+      }
+    });
+    return queue;
+  }
 });

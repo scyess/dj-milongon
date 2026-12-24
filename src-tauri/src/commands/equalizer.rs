@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::playback::eq::EqState;
+use crate::presets::{self, Preset};
 
 /// Sent when an output's equalizer changes, to the windows that show it
 /// (the main window's EQ button, the output's equalizer window) but the
@@ -142,6 +143,111 @@ fn set<R: Runtime>(
         }
     }
     Ok(now)
+}
+
+/// Where the presets are kept unless the DJ chose a folder in Settings
+/// (from startup: `lib.rs`).
+pub fn use_presets_folder(state: &AppState, folder: PathBuf) {
+    // Set once; a second start of the setup (never) keeps the first.
+    let _ = state.presets_folder.set(folder);
+}
+
+/// The presets' usual folder (`Documents/DJ Milongón/Equalizer`).
+fn usual_presets_folder(state: &AppState) -> Result<&PathBuf, CommandError> {
+    state
+        .presets_folder
+        .get()
+        .ok_or_else(|| CommandError::Task("the presets' folder isn't known yet".into()))
+}
+
+/// The folder chosen in Settings, if any. Takes the settings' lock for a
+/// moment.
+fn chosen_presets_folder(state: &AppState) -> Result<Option<String>, CommandError> {
+    Ok(state.settings()?.get().preferences.preset_folder.clone())
+}
+
+/// Where the presets are: the folder chosen in Settings, or the usual one
+/// (not made here: see `list_presets`).
+pub(super) fn presets_folder(state: &AppState) -> Result<PathBuf, CommandError> {
+    let chosen = chosen_presets_folder(state)?;
+    Ok(presets::folder(
+        chosen.as_deref(),
+        usual_presets_folder(state)?,
+    ))
+}
+
+/// The presets, by name. A file that isn't one is left out, and why
+/// recorded (not its name).
+fn list_presets(state: &AppState) -> Result<Vec<Preset>, CommandError> {
+    let chosen = chosen_presets_folder(state)?;
+    let (presets, problems) = presets::list_from(chosen.as_deref(), usual_presets_folder(state)?)
+        .map_err(CommandError::Presets)?;
+    for problem in problems {
+        state
+            .problems()
+            .record("reading an equalizer preset", problem);
+    }
+    Ok(presets)
+}
+
+/// The equalizer presets in their folder (`Documents/DJ Milongón/
+/// Equalizer`, or the one chosen in Settings), by name: read each time, so
+/// a file put there in the Finder shows the next time the list is looked at.
+#[tauri::command]
+pub async fn equalizer_presets<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Preset>, CommandError> {
+    blocking(app, list_presets).await
+}
+
+/// Where the presets are kept unless the DJ chose a folder, for Settings
+/// to show.
+#[tauri::command]
+pub fn preset_folder_usual<R: Runtime>(app: AppHandle<R>) -> Result<String, CommandError> {
+    let state = app.state::<AppState>();
+    Ok(usual_presets_folder(&state)?.to_string_lossy().into_owned())
+}
+
+/// Save Preset: an output's pre-amp and bands as a `.sde` file, where and
+/// as what the DJ says in the system's Save dialog (on the equalizer
+/// window, opened in the presets' folder if it's there; it asks before
+/// replacing a file). The presets afterwards, or nothing if the DJ called
+/// it off.
+#[tauri::command]
+pub async fn equalizer_preset_save<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+    role: OutputRole,
+) -> Result<Option<Vec<Preset>>, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        let folder = presets_folder(state)?;
+        // No lock is held while it waits for the DJ. The name starts with
+        // the extension, so the dialog's question about replacing a file
+        // is about the file written.
+        let mut dialog = handle
+            .dialog()
+            .file()
+            .set_title("Save Preset")
+            .set_parent(&window)
+            .set_file_name(format!("Preset.{}", presets::EXTENSION))
+            .add_filter("Equalizer preset", &[presets::EXTENSION]);
+        if folder.is_dir() {
+            dialog = dialog.set_directory(&folder);
+        }
+        let chosen = dialog
+            .blocking_save_file()
+            .and_then(|picked| picked.into_path().ok());
+        let Some(path) = chosen else {
+            return Ok(None);
+        };
+        let levels = match role {
+            OutputRole::Main => state.player()?.equalizer().levels,
+            OutputRole::Preview => state.preview()?.equalizer().levels,
+        };
+        presets::save(&presets::with_extension(&path), &levels)
+            .map_err(CommandError::PresetSave)?;
+        list_presets(state).map(Some)
+    })
+    .await
 }
 
 /// Opens an output's equalizer window (or brings it forward).

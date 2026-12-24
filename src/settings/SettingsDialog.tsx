@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Appearance } from "../ipc/bindings/Appearance";
 import type { TagMapping } from "../ipc/bindings/TagMapping";
 import type { TrackView } from "../ipc/bindings/TrackView";
-import { getProblemLog, onOpenSettings } from "../ipc/settings";
+import { getProblemLog, getUsualPresetFolder, onOpenSettings } from "../ipc/settings";
 import { useModalOpener } from "../shared/modal";
 import { ModalDialog } from "../shared/ModalDialog";
 import { SecondsField } from "../shared/SecondsField";
@@ -48,6 +48,7 @@ export function SettingsDialog({
   const error = usePreferencesStore((s) => s.error);
   const change = usePreferencesStore((s) => s.change);
   const chooseCortinaFolder = usePreferencesStore((s) => s.chooseCortinaFolder);
+  const choosePresetFolder = usePreferencesStore((s) => s.choosePresetFolder);
   const mapping = useTagMappingStore((s) => s.mapping);
   const mappingError = useTagMappingStore((s) => s.error);
   const changeMapping = (next: TagMapping | null) =>
@@ -55,6 +56,7 @@ export function SettingsDialog({
   useEffect(() => {
     if (open) void useTagMappingStore.getState().load();
   }, [open]);
+  const usualPresets = useUsualPresetFolder(open);
 
   if (!open) return null;
   return (
@@ -103,10 +105,26 @@ export function SettingsDialog({
       <p className="setting-hint under-field">
         The cortina fade time (in seconds) a new milonga starts with
       </p>
-      <CortinaFolderField
+      <FolderField
+        label="Cortina folder"
         folder={preferences.cortinaFolder ?? null}
+        unset={{ name: "None" }}
+        remove={{ text: "Remove", label: "Remove cortina folder" }}
+        hint="Select a cortina slot to pick a cortina from this folder (and its subfolders)."
         onChoose={() => void chooseCortinaFolder()}
         onRemove={() => void change({ cortinaFolder: null })}
+      />
+      <FolderField
+        label="Equalizer preset folder"
+        folder={preferences.presetFolder ?? null}
+        unset={{
+          name: `${usualPresets ? fileName(usualPresets) : "Equalizer"} (default)`,
+          path: usualPresets ?? undefined,
+        }}
+        remove={{ text: "Use Default", label: "Use the default equalizer preset folder" }}
+        hint="The equalizer windows’ Preset list shows the presets (.sde files) in this folder, and Save Preset… saves them here."
+        onChoose={() => void choosePresetFolder()}
+        onRemove={() => void change({ presetFolder: null })}
       />
       {error && (
         <p className="panel-error" role="alert">
@@ -198,37 +216,67 @@ function ProblemLogField({ show }: { show: boolean }) {
   );
 }
 
-/** Where the cortinas are: chosen with the system's folder dialog. */
-function CortinaFolderField({
+/** Where the equalizer presets are kept unless chosen (Rust's), once open. */
+function useUsualPresetFolder(open: boolean): string | null {
+  const [folder, setFolder] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    getUsualPresetFolder().then(
+      (found) => live && setFolder(found),
+      () => {
+        // Shown without its path: the folder still works.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  return folder;
+}
+
+/**
+ * A folder the DJ chooses with the system's folder dialog (Rust's): the
+ * cortinas', the equalizer presets'. Unset, it shows `unset` (the usual
+ * folder, if there's one); `remove` unsets it.
+ */
+function FolderField({
+  label,
   folder,
+  unset,
+  remove,
+  hint,
   onChoose,
   onRemove,
 }: {
+  label: string;
   folder: string | null;
+  unset: { name: string; path?: string };
+  remove: { text: string; label: string };
+  hint: string;
   onChoose: () => void;
   onRemove: () => void;
 }) {
   const labelId = useId();
+  const path = folder ?? unset.path;
   return (
     <div className="panel-field setting-folder" role="group" aria-labelledby={labelId}>
       <span id={labelId} className="panel-field-label">
-        Cortina folder
+        {label}
       </span>
-      <p className="setting-folder-name">{folder ? fileName(folder) : "None"}</p>
-      {folder && <p className="setting-folder-path">{folder}</p>}
+      <p className="setting-folder-name">{folder ? fileName(folder) : unset.name}</p>
+      {path && <p className="setting-folder-path">{path}</p>}
       <div className="panel-actions">
         <button type="button" onClick={onChoose}>
           Choose folder…
         </button>
         {folder && (
-          <button type="button" onClick={onRemove} aria-label="Remove cortina folder">
-            Remove
+          <button type="button" onClick={onRemove} aria-label={remove.label}>
+            {remove.text}
           </button>
         )}
       </div>
-      <p className="setting-hint under-field">
-        Select a cortina slot to pick a cortina from this folder (and its subfolders).
-      </p>
+      <p className="setting-hint under-field">{hint}</p>
     </div>
   );
 }

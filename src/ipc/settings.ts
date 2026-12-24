@@ -30,6 +30,21 @@ export function chooseCortinaFolder(): Promise<Preferences> {
 }
 
 /**
+ * Asks for the equalizer presets' folder (Rust shows the dialog, opened in
+ * the folder used now) and saves it. Returns the preferences as Rust kept
+ * them: unchanged if the DJ cancelled. (Back to the usual folder: the
+ * preferences with `presetFolder` null.)
+ */
+export function choosePresetFolder(): Promise<Preferences> {
+  return invoke<Preferences>("preset_folder_choose");
+}
+
+/** Where the equalizer presets are kept unless the DJ chose a folder. */
+export function getUsualPresetFolder(): Promise<string> {
+  return invoke<string>("preset_folder_usual");
+}
+
+/**
  * The audio files in `folder` (the cortina folder, as shown) and its
  * subfolders, with their tags, read anew each time.
  */

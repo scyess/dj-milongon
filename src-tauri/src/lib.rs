@@ -11,6 +11,7 @@ pub mod milonga;
 pub mod monitor_names;
 pub mod playback;
 pub mod playlist;
+pub mod presets;
 pub mod problems;
 pub mod recovery;
 pub mod session;
@@ -33,6 +34,8 @@ pub struct Folders {
     pub data: PathBuf,
     /// The settings.
     pub config: PathBuf,
+    /// The equalizer presets (the DJ's: in their Documents folder).
+    pub presets: PathBuf,
 }
 
 impl Folders {
@@ -53,6 +56,12 @@ impl Folders {
             logs: or_temporary(app.path().app_log_dir(), "logs"),
             data: or_temporary(app.path().app_data_dir(), "data"),
             config: or_temporary(app.path().app_config_dir(), "config"),
+            presets: or_temporary(
+                app.path()
+                    .document_dir()
+                    .map(|dir| dir.join(presets::FOLDER.iter().collect::<PathBuf>())),
+                "presets",
+            ),
         };
         (folders, problems)
     }
@@ -105,6 +114,7 @@ pub fn app<R: Runtime>(
             // The library, then its files looked at again (in the background).
             state.library().use_file(folders.data.join("library.json"));
             commands::library_window::use_drag_folder(&state, &folders.data);
+            commands::equalizer::use_presets_folder(&state, folders.presets);
             // The open milonga's tandas are compared with the saved ones.
             state.sync_saved_tandas()?;
             commands::library::check_library(app.handle());
@@ -123,10 +133,14 @@ pub fn app<R: Runtime>(
             commands::equalizer::equalizer_set,
             commands::equalizer::equalizer_window_open,
             commands::equalizer::equalizer_use_on_main,
+            commands::equalizer::equalizer_presets,
+            commands::equalizer::equalizer_preset_save,
             commands::playback::audio_set_volume,
             commands::settings::preferences_set,
             commands::settings::cortina_folder,
             commands::settings::cortina_folder_choose,
+            commands::settings::preset_folder_choose,
+            commands::equalizer::preset_folder_usual,
             commands::settings::tag_mapping,
             commands::settings::tag_mapping_set,
             commands::settings::track_tags,

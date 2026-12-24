@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "equalizer",
-  "description": "The equalizer windows (one per output): listening for their output's equalizer, reading and setting it (the preview's: copying it to the main's), and the preferences (for the appearance). Not core:default, which would also let them replace the app menu.",
+  "description": "The equalizer windows (one per output): listening for their output's equalizer, reading and setting it (the preview's: copying it to the main's), its presets (listing, saving), and the preferences (for the appearance). Not core:default, which would also let them replace the app menu.",
   "windows": ["equalizer-main", "equalizer-preview"],
   "permissions": [
     "core:event:allow-listen",
@@ -10,6 +10,8 @@
     "allow-equalizer-view",
     "allow-equalizer-set",
     "allow-equalizer-use-on-main",
+    "allow-equalizer-presets",
+    "allow-equalizer-preset-save",
     "allow-preferences"
   ]
 }

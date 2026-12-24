@@ -50,6 +50,12 @@ export function settingsHandlers(
       if (folder) current = { ...current, cortinaFolder: folder };
       return current;
     },
+    preset_folder_usual: () => "/Users/dj/Documents/DJ Milongón/Equalizer",
+    preset_folder_choose: () => {
+      const folder = choose();
+      if (folder) current = { ...current, presetFolder: folder };
+      return current;
+    },
     preferences_set: (args: Record<string, unknown>) => {
       current = args.preferences as Preferences;
       return current;

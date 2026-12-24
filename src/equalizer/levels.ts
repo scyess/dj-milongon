@@ -1,4 +1,5 @@
 import type { EqLevels } from "../ipc/bindings/EqLevels";
+import type { Preset } from "../ipc/bindings/Preset";
 
 /**
  * The equalizer's levels as the page shows them and reads them typed in.
@@ -33,6 +34,17 @@ export const FLAT: EqLevels = {
   balance: 0,
   mono: false,
 };
+
+/**
+ * The preset the levels are (its pre-amp and bands exactly: the first by
+ * name), or null: "Manual". So moving a slider after choosing one shows
+ * "Manual" (the owner's, 2026-12-24); balance and mono aren't a preset's.
+ */
+export function presetOf(presets: Preset[], levels: EqLevels): string | null {
+  const same = (p: Preset) =>
+    p.levels.preamp === levels.preamp && p.levels.bands.every((db, i) => db === levels.bands[i]);
+  return presets.find(same)?.name ?? null;
+}
 
 /** The balance as shown (and read out): "Center", "Left 30", "Right 30". */
 export function showBalance(balance: number): string {
