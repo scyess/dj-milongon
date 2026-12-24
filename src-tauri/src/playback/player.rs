@@ -46,6 +46,18 @@ pub enum PlayState {
     Paused,
 }
 
+/// Where in a cortina its fade is: from where Fade cortina was pressed (as
+/// last reported: up to a quarter second early) to where its music ends.
+/// A seek moves it with the playhead (the deck counts the fade in what it
+/// plays); the fade time changed meanwhile doesn't change it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FadeSpan {
+    pub from_ms: u32,
+    pub to_ms: u32,
+}
+
 /// Everything the UI shows about the main output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +66,9 @@ pub struct PlaybackView {
     pub state: PlayState,
     /// A cortina is fading out (then 1 s of silence, then the next tanda).
     pub fading: bool,
+    /// Fading: where in the cortina the fade is, for the waveform.
+    #[ts(optional = nullable)]
+    pub fade: Option<FadeSpan>,
     /// The fade time this milonga uses.
     pub fade_ms: u32,
     /// `None` between two items: during a track's gap, and the second of
@@ -106,7 +121,8 @@ pub struct Player {
     cursor: Option<Cursor>,
     /// The entry the cursor points at, as it was when it started.
     last: Option<Entry>,
-    fading: bool,
+    /// Fading: where in the cortina the fade is.
+    fade: Option<FadeSpan>,
     notice: Option<String>,
     /// The output's device was lost: the notice says so, until it's back.
     device_lost: bool,
@@ -124,7 +140,7 @@ impl Player {
             superseded: None,
             cursor: None,
             last: None,
-            fading: false,
+            fade: None,
             notice: None,
             device_lost: false,
             silences: SilenceCache::new(silence),
@@ -200,7 +216,7 @@ impl Player {
         self.cursor = Cursor::new(&order, index);
         self.last = Some(entry);
         self.state = PlayState::Playing;
-        self.fading = false;
+        self.fade = None;
         self.notice = None;
         self.queue_next(milonga);
         Ok(())
@@ -254,6 +270,8 @@ impl Player {
                     item.position_ms.into(),
                 )));
                 self.send(DeckCommand::Pause);
+                // The new deck plays it unfaded, as when a device is lost.
+                self.fade = None;
                 self.current = Some(item);
                 self.queued = None;
                 self.superseded = None;
@@ -277,6 +295,15 @@ impl Player {
             return;
         };
         let ms = current.duration_ms.map_or(ms, |d| ms.min(d));
+        // Fading, the fade goes on from the new place: it moves as far.
+        if let Some(fade) = &mut self.fade {
+            let moved = i64::from(ms) - i64::from(current.position_ms);
+            let shift = |at: u32| u32::try_from((i64::from(at) + moved).max(0)).unwrap_or(u32::MAX);
+            *fade = FadeSpan {
+                from_ms: shift(fade.from_ms),
+                to_ms: shift(fade.to_ms),
+            };
+        }
         current.position_ms = ms;
         self.send(DeckCommand::Seek(Duration::from_millis(ms.into())));
     }
@@ -289,7 +316,7 @@ impl Player {
         self.superseded = None;
         self.cursor = None;
         self.last = None;
-        self.fading = false;
+        self.fade = None;
     }
 
     /// "Fade cortina": fades the playing cortina over the milonga's fade
@@ -303,12 +330,16 @@ impl Player {
         if self.state != PlayState::Playing || !is_cortina {
             return Err(PlaybackError::NotACortina);
         }
-        if !self.fading {
+        if self.fade.is_none() {
             self.send(DeckCommand::Fade {
                 over: Duration::from_millis(milonga.fade_ms().into()),
                 then_silence: SILENCE_AFTER_FADE,
             });
-            self.fading = true;
+            let at = self.current.as_ref().map_or(0, |c| c.position_ms);
+            self.fade = Some(FadeSpan {
+                from_ms: at,
+                to_ms: at.saturating_add(milonga.fade_ms()),
+            });
         }
         Ok(())
     }
@@ -393,7 +424,7 @@ impl Player {
                     return false;
                 }
                 self.current = None;
-                self.fading = false;
+                self.fade = None;
                 if self.queued.is_none() {
                     // The end of the milonga.
                     self.stop();
@@ -420,7 +451,7 @@ impl Player {
             return false;
         }
         self.driver.disconnect();
-        self.fading = false;
+        self.fade = None;
         if self.state == PlayState::Stopped {
             return false;
         }
@@ -550,7 +581,8 @@ impl Player {
         };
         PlaybackView {
             state: self.state,
-            fading: self.fading,
+            fading: self.fade.is_some(),
+            fade: self.fade,
             fade_ms: milonga.fade_ms(),
             current: self.current.as_ref().map(now_playing),
             next: self.queued.as_ref().map(now_playing),
@@ -807,6 +839,25 @@ mod tests {
     }
 
     #[test]
+    fn a_cortina_paused_while_fading_plays_on_unfaded_on_another_output() {
+        // Its new deck plays it unfaded: Fade cortina is there to press again.
+        let (mut player, _deck) = player();
+        let m = milonga(&[&["a1"], &["b1"]], &["cortina"]);
+        player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
+        player.fade(&m).unwrap();
+        player.pause();
+        let (link, deck) = fake_deck();
+        player.switch_deck(&m, link).unwrap();
+        let view = player.view(&m, false);
+        assert!(!view.fading);
+        assert_eq!(view.fade, None);
+        assert!(!sent(&deck).iter().any(|c| c.starts_with("fade")));
+        player.resume();
+        player.fade(&m).unwrap();
+        assert!(sent(&deck).iter().any(|c| c.starts_with("fade")));
+    }
+
+    #[test]
     fn a_lost_device_while_stopped_only_lets_the_deck_go() {
         let (mut player, _deck) = player();
         let m = milonga(&[&["a1"]], &[]);
@@ -1015,12 +1066,53 @@ mod tests {
 
         player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
         sent(&deck);
+        assert_eq!(player.view(&m, false).fade, None);
+        player.on_event(
+            &m,
+            DeckEvent::Position {
+                token: 3,
+                ms: 10_000,
+            },
+        );
         player.fade(&m).unwrap();
-        assert!(player.view(&m, false).fading);
+        let view = player.view(&m, false);
+        assert!(view.fading);
+        let fade = FadeSpan {
+            from_ms: 10_000,
+            to_ms: 14_000,
+        };
+        assert_eq!(
+            view.fade,
+            Some(fade),
+            "from the press to where its music ends"
+        );
         assert_eq!(sent(&deck), ["fade 4000 then 1000"]);
 
+        m.set_fade_ms(8000);
         player.fade(&m).unwrap();
         assert!(sent(&deck).is_empty(), "a second press does nothing");
+        assert_eq!(player.view(&m, false).fade, Some(fade));
+
+        // A seek: the fade goes on from there.
+        player.on_event(
+            &m,
+            DeckEvent::Position {
+                token: 3,
+                ms: 11_000,
+            },
+        );
+        player.seek(60_000);
+        let moved = FadeSpan {
+            from_ms: 59_000,
+            to_ms: 63_000,
+        };
+        assert_eq!(player.view(&m, false).fade, Some(moved));
+        player.seek(500);
+        let back = FadeSpan {
+            from_ms: 0,
+            to_ms: 3_500,
+        };
+        assert_eq!(player.view(&m, false).fade, Some(back));
     }
 
     #[test]

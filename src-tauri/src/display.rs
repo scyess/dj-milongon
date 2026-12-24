@@ -546,6 +546,7 @@ mod tests {
         PlaybackView {
             state,
             fading: false,
+            fade: None,
             fade_ms: 3000,
             current: playing.then(|| NowPlaying {
                 at,

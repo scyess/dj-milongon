@@ -86,6 +86,73 @@ describe("a waveform, drawn", () => {
     expect(drawn.some((d) => d.color === "#1c1c1e")).toBe(false);
   });
 
+  it("shows a cortina's fade from the playhead, and dims the music past it", () => {
+    const { rerender } = render(
+      <WaveformCanvas
+        waveform={waveform}
+        positionMs={30_000}
+        durationMs={120_000}
+        playing={false}
+        fade={{ ms: 12_000, span: null }}
+      />,
+    );
+    // From 30 s to 42 s of 120: x = 75 to 105, faint, then its end.
+    const band = () => drawn.filter((d) => d.color === "#f59e0b");
+    expect(band()).toEqual([
+      expect.objectContaining({ x: 75, w: 30, h: 30, alpha: 0.25 }),
+      expect.objectContaining({ x: 105, w: 1, alpha: 1 }),
+    ]);
+    // Each bar's level is half its height: 15.
+    const level = (x: number) => drawn.find((d) => d.x === x && d.w === 2 && d.h === 15);
+    expect(level(102)?.alpha).toBe(1);
+    expect(level(105)?.alpha).toBe(0.35);
+
+    // Pressed: fixed where the music ends, whatever the playhead.
+    rerender(
+      <WaveformCanvas
+        waveform={waveform}
+        positionMs={36_000}
+        durationMs={120_000}
+        playing={false}
+        fade={{ ms: 12_000, span: { fromMs: 30_000, toMs: 42_000 } }}
+      />,
+    );
+    expect(band()).toEqual([
+      expect.objectContaining({ x: 75, w: 30 }),
+      expect.objectContaining({ x: 105, w: 1 }),
+    ]);
+    expect(level(102)?.alpha).toBe(1);
+    expect(level(105)?.alpha).toBe(0.35);
+
+    // Of a track of unknown length: none, and nothing dimmed.
+    rerender(
+      <WaveformCanvas
+        waveform={waveform}
+        positionMs={36_000}
+        durationMs={null}
+        playing={false}
+        fade={{ ms: 12_000, span: null }}
+      />,
+    );
+    expect(band()).toEqual([]);
+    expect(level(105)?.alpha).toBe(1);
+  });
+
+  it("a fade past the track's end has no end mark", () => {
+    render(
+      <WaveformCanvas
+        waveform={waveform}
+        positionMs={110_000}
+        durationMs={120_000}
+        playing={false}
+        fade={{ ms: 12_000, span: null }}
+      />,
+    );
+    expect(drawn.filter((d) => d.color === "#f59e0b")).toEqual([
+      expect.objectContaining({ x: 275, w: 25 }),
+    ]);
+  });
+
   it("moves the playhead on between Rust's reports while playing", () => {
     let frame: FrameRequestCallback | null = null;
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((step) => {

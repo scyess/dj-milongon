@@ -199,6 +199,7 @@
   --wave-played: var(--accent);
   --wave-rest: var(--muted);
   --wave-playhead: var(--text);
+  --wave-fade: var(--warning-border);
 }
 
 /* The main output's is the one to notice: taller. */

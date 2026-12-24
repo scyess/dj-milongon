@@ -9,7 +9,7 @@ import { EqButton } from "../equalizer/EqButton";
 import { formatDuration } from "../shared/duration";
 import { describeItem, itemAt, titleForPath } from "./nowPlaying";
 import { usePlayerStore } from "./playerStore";
-import { WaveformCanvas } from "./WaveformCanvas";
+import { WaveformCanvas, type Fade } from "./WaveformCanvas";
 import { useWaveform, useWaveformsStore } from "./waveformStore";
 import { listening } from "../shared/listening";
 import "./player.css";
@@ -152,6 +152,9 @@ function MainRow({
         playing={state === "playing"}
         disabled={!current}
         onSeek={seek}
+        fade={
+          playback && current?.cortina ? { ms: playback.fadeMs, span: playback.fade ?? null } : null
+        }
       />
     </div>
   );
@@ -227,6 +230,7 @@ function SeekSlider({
   playing,
   disabled,
   onSeek,
+  fade = null,
 }: {
   label: string;
   path: string | null;
@@ -235,6 +239,8 @@ function SeekSlider({
   playing: boolean;
   disabled: boolean;
   onSeek: (ms: number) => void;
+  /** A cortina playing or paused: its fade's band (`WaveformCanvas`). */
+  fade?: Fade | null;
 }) {
   const waveform = useWaveform(path);
   const [scrub, setScrub] = useState<number | null>(null);
@@ -267,6 +273,7 @@ function SeekSlider({
           positionMs={disabled ? null : shown}
           durationMs={durationMs}
           playing={playing && scrub === null && !disabled}
+          fade={fade}
         />
         <input
           type="range"

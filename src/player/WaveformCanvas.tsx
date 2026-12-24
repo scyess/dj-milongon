@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { FadeSpan } from "../ipc/bindings/FadeSpan";
 import type { Waveform } from "../ipc/bindings/Waveform";
 import { useSize } from "../shared/useSize";
 import { toBars, xOf } from "./bars";
@@ -15,23 +16,34 @@ const GAP = 1;
  * line, split at the playhead as the slider was. Playing, the playhead
  * moves smoothly between Rust's reports (four a second). Only drawn: the
  * slider over it (`SeekSlider`) takes the clicks and keys.
+ *
+ * `fade` (a cortina playing): a pale amber band where its fade would go,
+ * `ms` long: from the playhead on, moving with it; once Fade cortina was
+ * pressed, where Rust says it is (`span`: up to where the music ends).
+ * What's after the band won't be heard: dimmed.
  */
 export function WaveformCanvas({
   waveform,
   positionMs,
   durationMs,
   playing,
+  fade = null,
 }: {
   waveform: Waveform | null;
   positionMs: number | null;
   durationMs: number | null;
   playing: boolean;
+  fade?: Fade | null;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const { width, height } = useSize(box);
   const theme = useThemeChanges();
   const ratio = usePixelRatio();
+  // As plain values, so a new object each render doesn't start drawing anew.
+  const fadeMs = fade?.ms ?? null;
+  const fadeFrom = fade?.span?.fromMs ?? null;
+  const fadeTo = fade?.span?.toMs ?? null;
   const bars = useMemo(
     () => (waveform ? toBars(waveform, Math.floor(width / (BAR + GAP))) : null),
     [waveform, width],
@@ -61,7 +73,19 @@ export function WaveformCanvas({
     const draw = (now: number) => {
       const at = heard.current;
       const ms = playing ? at.ms + (now - at.at) : at.ms;
-      paint(context, { width, height, bars, colors }, positionMs === null ? null : ms, durationMs);
+      paint(
+        context,
+        { width, height, bars, colors },
+        positionMs === null ? null : ms,
+        durationMs,
+        fadeMs === null
+          ? null
+          : {
+              ms: fadeMs,
+              span:
+                fadeFrom === null || fadeTo === null ? null : { fromMs: fadeFrom, toMs: fadeTo },
+            },
+      );
     };
     if (!playing) {
       draw(performance.now());
@@ -72,7 +96,19 @@ export function WaveformCanvas({
       frame = requestAnimationFrame(step);
     });
     return () => cancelAnimationFrame(frame);
-  }, [width, height, ratio, bars, playing, positionMs, durationMs, theme]);
+  }, [
+    width,
+    height,
+    ratio,
+    bars,
+    playing,
+    positionMs,
+    durationMs,
+    fadeMs,
+    fadeFrom,
+    fadeTo,
+    theme,
+  ]);
 
   return (
     <div ref={box} className="waveform" aria-hidden="true">
@@ -81,7 +117,10 @@ export function WaveformCanvas({
   );
 }
 
-type Colors = { played: string; rest: string; playhead: string };
+/** A cortina's fade: how long, and once pressed, where it is (else null). */
+export type Fade = { ms: number; span: FadeSpan | null };
+
+type Colors = { played: string; rest: string; playhead: string; fade: string };
 
 /** The colors the stylesheet gives (they follow light and dark). */
 function colorsOf(node: HTMLElement): Colors {
@@ -91,10 +130,14 @@ function colorsOf(node: HTMLElement): Colors {
     played: color("--wave-played", "#2563eb"),
     rest: color("--wave-rest", "#a1a1aa"),
     playhead: color("--wave-playhead", "#1c1c1e"),
+    fade: color("--wave-fade", "#f59e0b"),
   };
 }
 
-/** Paints the waveform (or the line), the played part up to `ms`, and the playhead. */
+/**
+ * Paints the fade's band, the waveform (or the line), the played part up
+ * to `ms`, and the playhead.
+ */
 function paint(
   context: CanvasRenderingContext2D,
   {
@@ -105,21 +148,38 @@ function paint(
   }: { width: number; height: number; bars: ReturnType<typeof toBars> | null; colors: Colors },
   ms: number | null,
   durationMs: number | null,
+  fade: Fade | null,
 ) {
   context.clearRect(0, 0, width, height);
   const playedTo = ms === null ? 0 : xOf(ms, durationMs, width);
   const middle = height / 2;
+  // The fade's band, behind the bars; past it, the music is silent.
+  let silentFrom = width;
+  // (Not for a track of unknown length: nowhere to put it.)
+  if (fade && ms !== null && durationMs) {
+    const { fromMs, toMs } = fade.span ?? { fromMs: ms, toMs: ms + fade.ms };
+    const from = xOf(fromMs, durationMs, width);
+    silentFrom = xOf(toMs, durationMs, width);
+    context.fillStyle = colors.fade;
+    context.globalAlpha = 0.25;
+    context.fillRect(from, 0, silentFrom - from, height);
+    context.globalAlpha = 1;
+    // Its end, unless that's the track's own.
+    if (silentFrom < width) context.fillRect(silentFrom, 0, 1, height);
+  }
   if (bars) {
     bars.forEach((bar, i) => {
       const x = i * (BAR + GAP);
       context.fillStyle = x < playedTo ? colors.played : colors.rest;
+      const dim = x >= silentFrom ? 0.35 : 1;
       const peak = Math.max(1, bar.peak * height);
       const level = Math.max(1, bar.level * height);
-      context.globalAlpha = 0.45;
+      context.globalAlpha = 0.45 * dim;
       context.fillRect(x, middle - peak / 2, BAR, peak);
-      context.globalAlpha = 1;
+      context.globalAlpha = dim;
       context.fillRect(x, middle - level / 2, BAR, level);
     });
+    context.globalAlpha = 1;
   } else {
     const line = Math.min(4, height);
     context.fillStyle = colors.rest;
