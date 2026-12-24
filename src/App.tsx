@@ -86,6 +86,8 @@ function fileMenu(action: FileMenu): Promise<void> {
       return store.save();
     case "saveAs":
       return store.saveAs();
+    case "import":
+      return store.importPlaylist();
     case "export":
       askExport();
       return Promise.resolve();

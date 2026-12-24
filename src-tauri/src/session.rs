@@ -31,11 +31,13 @@ mod edit;
 mod export;
 mod focus;
 mod history;
+mod import;
 mod repair;
 mod saved;
 pub use edit::{Edit, MoveTarget, TrackChange};
 pub use focus::{Focus, Section};
 use history::History;
+pub use import::ImportCounts;
 pub use repair::{Repair, ToRepair};
 pub use saved::{AsSaved, LibraryLink, UNNAMED_SAVED};
 
@@ -520,10 +522,17 @@ impl Session {
     /// keeps `path` (where it was saved) if that file is still there;
     /// otherwise it's saved as a new one.
     pub fn recovered(milonga: Milonga, path: Option<PathBuf>, mapping: &TagMapping) -> Self {
-        let files = read_files(milonga.paths(), mapping).0;
+        let read = read_files(milonga.paths(), mapping);
+        Self::unsaved_with(milonga, path.filter(|path| path.is_file()), read)
+    }
+
+    /// `milonga`, its files' tags `read`, with changes still to save (where
+    /// to: `path`, if anywhere yet).
+    fn unsaved_with(milonga: Milonga, path: Option<PathBuf>, read: ReadFiles) -> Self {
+        let ReadFiles(files) = read;
         Self {
             milonga,
-            path: path.filter(|path| path.is_file()),
+            path,
             dirty: true,
             files,
             id: SESSIONS.fetch_add(1, Ordering::Relaxed),

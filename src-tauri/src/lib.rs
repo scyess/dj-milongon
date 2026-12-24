@@ -148,6 +148,7 @@ pub fn app<R: Runtime>(
             commands::library::library_repair,
             commands::library::library_milonga_files,
             commands::playlist::milonga_export,
+            commands::playlist::milonga_import,
             commands::library::library_focus,
             commands::library::library_notes,
             commands::library::library_set_comment,

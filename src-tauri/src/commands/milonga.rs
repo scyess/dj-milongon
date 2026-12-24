@@ -343,7 +343,7 @@ pub(super) fn milonga_changed<R: Runtime>(
 /// back (nothing changed) if the DJ has changed the mapping since: the
 /// caller reads them again. (Checked under the session's lock, so a change
 /// saved later re-reads this milonga's files.)
-fn replace_milonga<R: Runtime>(
+pub(super) fn replace_milonga<R: Runtime>(
     app: &AppHandle<R>,
     state: &AppState,
     milonga: Session,

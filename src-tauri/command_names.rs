@@ -34,6 +34,7 @@ pub const COMMANDS: &[&str] = &[
     "library_repair",
     "library_milonga_files",
     "milonga_export",
+    "milonga_import",
     "library_focus",
     "library_notes",
     "library_set_comment",

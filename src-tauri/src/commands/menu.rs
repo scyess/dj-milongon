@@ -1,6 +1,6 @@
 //! The app's menus (macOS: the app menu, File and Edit; Windows and Linux: a
 //! menu bar on the main window): File (New, Open, Open Recent, Save, Save
-//! As, Export Playlist), Edit (Undo, Redo), Settings… and About.
+//! As, Import and Export Playlist), Edit (Undo, Redo), Settings… and About.
 
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
@@ -22,7 +22,8 @@ const OPEN_MENU_ID: &str = "open";
 const SAVE_MENU_ID: &str = "save";
 const SAVE_AS_MENU_ID: &str = "save-as";
 
-/// File → Export Playlist… (milestone 12).
+/// File → Import Playlist… and Export Playlist… (milestone 12).
+const IMPORT_MENU_ID: &str = "import";
 const EXPORT_MENU_ID: &str = "export";
 
 /// File → Open Recent → a milonga: `recent:` and its place in the list.
@@ -180,6 +181,8 @@ pub enum FileMenu {
     },
     Save,
     SaveAs,
+    /// Import Playlist…: as Open, a playlist read as a new milonga.
+    Import,
     /// Export Playlist…: the page asks how (M3U or M3U8, full or relative
     /// paths), then where.
     Export,
@@ -191,7 +194,7 @@ pub enum FileMenu {
 /// - macOS: the default menus, with Settings… after About, as macOS apps do
 ///   (⌘, also works from the display window), and File: New Milonga (⌘N),
 ///   Open Milonga… (⌘O), Open Recent, Save Milonga (⌘S), Save Milonga As…
-///   (⇧⌘S), Export Playlist…, Close Window (the page's own shortcuts take the keys first,
+///   (⇧⌘S), Import Playlist…, Export Playlist…, Close Window (the page's own shortcuts take the keys first,
 ///   doing the same; the menu shows them); and Edit: Undo (⌘Z) and Redo
 ///   (⇧⌘Z), naming the change ("Undo Move Track"), then the system's Cut,
 ///   Copy, Paste and Select All, for text fields. Its items name the app explicitly: the defaults
@@ -201,7 +204,7 @@ pub enum FileMenu {
 ///   unsaved changes.
 /// - Windows (and Linux): a menu bar on the main window only (an app-wide
 ///   one would put it on the dancers' display window too): File (New, Open,
-///   Open Recent, Save, Save As, Export Playlist, Settings…, Exit), Edit (Undo, Redo) and
+///   Open Recent, Save, Save As, Import Playlist, Export Playlist, Settings…, Exit), Edit (Undo, Redo) and
 ///   Help (About DJ Milongón). Ctrl+N/O/S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Y and
 ///   Ctrl+Shift+Z are the page's own shortcuts (the menu shows none).
 pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
@@ -227,12 +230,14 @@ pub fn install_menu(app: &AppHandle) -> tauri::Result<()> {
                 forward();
                 let _ = app.emit_to(MAIN_WINDOW, OPEN_ABOUT_EVENT, ());
             }
-            NEW_MENU_ID | OPEN_MENU_ID | SAVE_MENU_ID | SAVE_AS_MENU_ID | EXPORT_MENU_ID => {
+            NEW_MENU_ID | OPEN_MENU_ID | SAVE_MENU_ID | SAVE_AS_MENU_ID | IMPORT_MENU_ID
+            | EXPORT_MENU_ID => {
                 let action = match id {
                     NEW_MENU_ID => FileMenu::New,
                     OPEN_MENU_ID => FileMenu::Open { path: None },
                     SAVE_MENU_ID => FileMenu::Save,
                     SAVE_AS_MENU_ID => FileMenu::SaveAs,
+                    IMPORT_MENU_ID => FileMenu::Import,
                     _ => FileMenu::Export,
                 };
                 forward();
@@ -443,6 +448,7 @@ fn attach_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             &item(SAVE_MENU_ID, "Save Milonga", "CmdOrCtrl+S")?,
             &item(SAVE_AS_MENU_ID, "Save Milonga As…", "CmdOrCtrl+Shift+S")?,
             &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, IMPORT_MENU_ID, "Import Playlist…", true, None::<&str>)?,
             &MenuItem::with_id(app, EXPORT_MENU_ID, "Export Playlist…", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::close_window(app, None)?,
@@ -515,6 +521,7 @@ fn attach_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             &item(SAVE_MENU_ID, "&Save Milonga")?,
             &item(SAVE_AS_MENU_ID, "Save Milonga &As…")?,
             &PredefinedMenuItem::separator(app)?,
+            &item(IMPORT_MENU_ID, "&Import Playlist…")?,
             &item(EXPORT_MENU_ID, "&Export Playlist…")?,
             &PredefinedMenuItem::separator(app)?,
             &settings,

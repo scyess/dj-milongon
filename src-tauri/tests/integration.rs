@@ -342,6 +342,49 @@ fn a_milonga_is_exported_as_a_playlist() {
 }
 
 #[test]
+fn a_playlist_is_imported_as_a_new_milonga_of_tandas() {
+    let app = TestApp::start();
+    let main = app.main();
+    let (a, b) = (app.track("tagged.mp3"), app.track("tagged.flac"));
+    let playlist = app.dir.path().join("Friday.m3u");
+    // Relative paths, and a missing file whose orchestra the playlist gives.
+    std::fs::write(
+        &playlist,
+        "#EXTM3U\ntagged.mp3\ntagged.flac\n#EXTINF:-1,The Marcels - Blue Moon\ngone.mp3\n",
+    )
+    .unwrap();
+    let library = events(&main, "library");
+    let imported = invoke(
+        &main,
+        "milonga_import",
+        json!({ "path": playlist, "stop": false }),
+    )
+    .unwrap();
+    assert_eq!(
+        imported["counts"],
+        json!({ "tracks": 3, "tandas": 2, "cortinas": 0, "missing": 1, "skipped": 0 })
+    );
+    let view = &imported["replaced"]["view"];
+    assert_eq!(view["name"], "Friday");
+    assert_eq!(view["dirty"], true);
+    assert_eq!(view["path"], Value::Null);
+    // Both tagged Osvaldo Pugliese: a tanda; the missing file alone at the end.
+    assert_eq!(view["tandas"][0]["tracks"][0]["track"]["path"], json!(a));
+    assert_eq!(view["tandas"][0]["tracks"][1]["track"]["path"], json!(b));
+    assert_eq!(view["tandas"][1]["tracks"][0]["missing"], true);
+    // Its files joined the library.
+    assert_eq!(next(&library), json!({ "added": 2 }));
+
+    std::fs::write(&playlist, "#EXTM3U\nhttps://radio.example/stream\n").unwrap();
+    let refused = invoke(
+        &main,
+        "milonga_import",
+        json!({ "path": playlist, "stop": false }),
+    );
+    assert_eq!(refused.unwrap_err(), "that playlist lists no files");
+}
+
+#[test]
 fn a_file_that_isnt_a_milonga_is_refused_with_a_reason() {
     let app = TestApp::start();
     let main = app.main();

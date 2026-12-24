@@ -3,4 +3,4 @@
 /**
  * A File menu item, for the page to do.
  */
-export type FileMenu = { "kind": "new" } | { "kind": "open", path?: string | null, } | { "kind": "save" } | { "kind": "saveAs" } | { "kind": "export" };
+export type FileMenu = { "kind": "new" } | { "kind": "open", path?: string | null, } | { "kind": "save" } | { "kind": "saveAs" } | { "kind": "import" } | { "kind": "export" };

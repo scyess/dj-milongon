@@ -34,6 +34,7 @@
     "allow-library-repair",
     "allow-library-milonga-files",
     "allow-milonga-export",
+    "allow-milonga-import",
     "allow-library-focus",
     "allow-library-notes",
     "allow-library-set-comment",

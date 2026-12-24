@@ -1,3 +1,4 @@
+import type { ImportCounts } from "../ipc/bindings/ImportCounts";
 import type { Exported } from "../ipc/bindings/Exported";
 import { fileName } from "../shared/path";
 import type { DropResult } from "../ipc/bindings/DropResult";
@@ -27,4 +28,30 @@ export function describeExport({ path, files, leftOut }: Exported): string {
   if (leftOut === 0) return listed;
   const them = leftOut === 1 ? "1 file was" : `${leftOut} files were`;
   return `${listed} ${them} left out: a line break in a file's name can't go in a playlist.`;
+}
+
+const fileCount = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+
+/** What importing a playlist made: "Imported 48 files: 12 tandas and 11 cortinas." */
+export function describeImport({
+  tracks,
+  tandas,
+  cortinas,
+  missing,
+  skipped,
+}: ImportCounts): string {
+  const groups = [
+    `${tandas} ${tandas === 1 ? "tanda" : "tandas"}`,
+    `${cortinas} ${cortinas === 1 ? "cortina" : "cortinas"}`,
+  ].join(" and ");
+  const notes = [`Imported ${fileCount(tracks)}: ${groups}.`];
+  if (missing > 0) {
+    notes.push(
+      `${fileCount(missing)} ${missing === 1 ? "is" : "are"} missing (Repair milonga can look for ${missing === 1 ? "it" : "them"}).`,
+    );
+  }
+  if (skipped > 0) {
+    notes.push(`${skipped} web ${skipped === 1 ? "address was" : "addresses were"} left out.`);
+  }
+  return notes.join(" ");
 }

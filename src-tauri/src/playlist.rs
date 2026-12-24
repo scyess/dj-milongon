@@ -1,5 +1,5 @@
-//! M3U and M3U8 playlists (milestone 12): the only code that writes (and,
-//! next, reads) them. A playlist is a list of files in play order; the
+//! M3U and M3U8 playlists (milestone 12): the only code that writes and
+//! reads them (`read`), and groups an imported one's tracks (`group`). A playlist is a list of files in play order; the
 //! extended form adds a header (`#EXTM3U`), the playlist's name
 //! (`#PLAYLIST:`) and each entry's length and "Artist - Title"
 //! (`#EXTINF:`), which is all a milonga shares with it. Both formats are
@@ -7,6 +7,9 @@
 //! system's older encoding can't hold every file name). Pure, but for
 //! asking which drive a folder is on (`same_volume`) and writing the file
 //! (`save`); it uses nothing else of the app's but `files`.
+
+pub mod group;
+pub mod read;
 
 use std::fmt::Write as _;
 use std::io;

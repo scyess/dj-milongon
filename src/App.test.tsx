@@ -261,6 +261,37 @@ describe("App", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("imports a playlist as a new milonga when the File menu asks, saying what it made", async () => {
+    const imported = makeView({ name: "Friday", tandas: [makeTanda(["Recuerdo", "La yumba"])] });
+    const calls = fakeBackend({
+      ...playerHandlers(),
+      ...displayHandlers(),
+      ...settingsHandlers(),
+      ...libraryHandlers(),
+      app_version: () => "0.0.0",
+      recovery_offer: () => null,
+      milonga_view: () => saturday,
+      "plugin:dialog|open": () => "/Playlists/Friday.m3u8",
+      milonga_import: () => ({
+        replaced: { kind: "done", view: imported },
+        counts: { tracks: 2, tandas: 1, cortinas: 0, missing: 0, skipped: 0 },
+      }),
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: "Saturday" });
+    await act(() => emit("file-menu", { kind: "import" }));
+    await screen.findByRole("button", { name: "Friday" });
+    expect(screen.getByText("Imported 2 files: 1 tanda and 0 cortinas.")).toBeInTheDocument();
+    expect(calls.find((c) => c.cmd === "milonga_import")?.args).toEqual({
+      path: "/Playlists/Friday.m3u8",
+      stop: false,
+    });
+    const dialog = calls.find((c) => c.cmd === "plugin:dialog|open")?.args as {
+      options: { filters: { extensions: string[] }[] };
+    };
+    expect(dialog.options.filters[0].extensions).toEqual(["m3u8", "m3u"]);
+  });
+
   it("writes nothing when the Save dialog is cancelled, and says why an export failed", async () => {
     const user = userEvent.setup();
     let where: string | null = null;

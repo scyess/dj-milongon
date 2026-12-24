@@ -26,6 +26,10 @@ pub enum CommandError {
     NoDragFolder,
     #[error("the playlist couldn't be written: {0}")]
     Export(std::io::Error),
+    #[error("the playlist couldn't be read: {0}")]
+    Import(std::io::Error),
+    #[error("that playlist lists no files")]
+    EmptyPlaylist,
     #[error("that folder isn't there any more")]
     NoFolder,
     #[error("there are no unsaved changes to restore")]

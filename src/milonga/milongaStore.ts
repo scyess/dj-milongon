@@ -11,7 +11,7 @@ import * as ipc from "../ipc/milonga";
 import * as tandasIpc from "../ipc/tandas";
 import type { TandaToSave } from "../ipc/tandas";
 import { usePlayerStore } from "../player/playerStore";
-import { describeDrop, describeExport } from "./format";
+import { describeDrop, describeExport, describeImport } from "./format";
 import { describeRepair } from "../shared/repairNotice";
 import { countOverrides, overriddenFields } from "./overrides";
 import { allRows, clickRow, rowsOf, selectedIds, type ClickMode } from "./rows";
@@ -28,6 +28,7 @@ import { fileName } from "../shared/path";
 import { useNotesStore } from "../notes/notesStore";
 import * as playlist from "../ipc/playlist";
 import type { PlaylistFormat } from "../ipc/playlist";
+import type { ImportCounts } from "../ipc/bindings/ImportCounts";
 
 /**
  * UI state for the open milonga. A Zustand store is a module-level singleton
@@ -163,6 +164,12 @@ export type MilongaState = {
    * (`relative`) from the playlist's folder. After any edit on its way.
    */
   exportPlaylist: (format: PlaylistFormat, relative: boolean) => Promise<void>;
+  /**
+   * File → Import Playlist…: as Open (asking first about unsaved changes
+   * and the music), a playlist read as a new, unsaved milonga, its tracks
+   * grouped into tandas and cortinas; says what it made.
+   */
+  importPlaylist: () => Promise<void>;
   /** Asks about unsaved changes if there are any (save, discard or cancel). True if it's fine to proceed. */
   settleUnsaved: () => Promise<boolean>;
   /**
@@ -306,13 +313,15 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     then: "new" | "open",
     stop: boolean,
     run: (stop: boolean) => Promise<Replaced>,
-  ) {
+  ): Promise<boolean> {
     let result = await run(stop);
     if (result.kind === "playing") {
-      if (!(await ipc.confirmStopPlaying(then))) return;
+      if (!(await ipc.confirmStopPlaying(then))) return false;
       result = await run(true);
     }
-    if (result.kind === "done") replace(result.view);
+    if (result.kind !== "done") return false;
+    replace(result.view);
+    return true;
   }
 
   /** Another milonga replaces the open one. */
@@ -390,6 +399,22 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
     show(view, { saves: get().saves + 1, savedIn: get().generation });
   }
 
+  async function importPlaylist() {
+    const ready = await readyToReplace("open");
+    if (!ready) return;
+    const chosen = await playlist.pickPlaylistToImport();
+    if (!chosen) return;
+    // Each try's counts (a second if the music had to stop first).
+    const tries: ImportCounts[] = [];
+    const replaced = await replaceWith("open", ready.stop, async (stop) => {
+      const imported = await playlist.importPlaylist(chosen, stop);
+      tries.push(imported.counts);
+      return imported.replaced;
+    });
+    const counts = tries[tries.length - 1];
+    if (replaced && counts) set({ notice: describeImport(counts) });
+  }
+
   async function open(path?: string) {
     const ready = await readyToReplace("open");
     if (!ready) return;
@@ -461,6 +486,8 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       }),
 
     open: (path) => enqueue(() => open(path)),
+
+    importPlaylist: () => enqueue(importPlaylist),
 
     save: () =>
       enqueue(async () => {

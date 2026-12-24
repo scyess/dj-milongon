@@ -369,6 +369,22 @@ describe("New and Open while a milonga plays", () => {
     ]);
   });
 
+  it("says nothing of an import the DJ called off: the music started meanwhile", async () => {
+    const counts = { tracks: 2, tandas: 1, cortinas: 0, missing: 0, skipped: 0 };
+    const calls = fakeBackend({
+      milonga_view: () => saturday,
+      "plugin:dialog|open": () => "/p/Friday.m3u8",
+      // Rust found the music playing (the page thought it stopped).
+      milonga_import: () => ({ replaced: { kind: "playing" }, counts }),
+      "plugin:dialog|message": () => "Cancel",
+    });
+    await useMilongaStore.getState().load();
+    await useMilongaStore.getState().importPlaylist();
+    expect(calls.filter((c) => c.cmd === "milonga_import")).toHaveLength(1);
+    expect(useMilongaStore.getState().view?.name).toBe("Saturday");
+    expect(useMilongaStore.getState().notice).toBeNull();
+  });
+
   it.each<PlayState>(["stopped", "paused"])("doesn't ask when %s", async (state) => {
     const { questions, sent } = backend([]);
     await useMilongaStore.getState().load();
