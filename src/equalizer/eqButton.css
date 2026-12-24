@@ -1,5 +1,7 @@
-/* "EQ" by a volume slider: small, bold; in the accent while it's on. */
+/* "EQ" by a volume slider: small, bold; in the accent while it's on, and
+   red while the sound clips. */
 .eq-button {
+  position: relative;
   flex: none;
   height: 22px;
   padding: 0 5px;
@@ -11,4 +13,24 @@
 .eq-button.on {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* The red is a layer over the button, not the button's own background:
+   WebKit draws a button the system's way until its background or border
+   is set, and once set and cleared it stayed in its plain, darker look. */
+.eq-button.clipping::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 4px;
+  background: var(--clip);
+}
+
+/* Above the red layer (positioned, and later in the button). */
+.eq-button-text {
+  position: relative;
+}
+
+.eq-button.clipping .eq-button-text {
+  color: #fff;
 }

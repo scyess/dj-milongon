@@ -47,7 +47,7 @@
     "license": "GPL-3.0-or-later",
     "macOS": {
       "signingIdentity": "-",
-      "minimumSystemVersion": "11.0"
+      "minimumSystemVersion": "14.4"
     },
     "icon": [
       "icons/32x32.png",

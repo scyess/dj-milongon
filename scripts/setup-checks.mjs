@@ -103,7 +103,7 @@ export function checks(facts) {
       rosetta ? "yes, but this Node is the Intel build (running under Rosetta)" : facts.arch,
       rosetta
         ? "Install the Apple Silicon Node.js (from https://nodejs.org, or `brew install node` in a terminal not running under Rosetta)."
-        : "Intel Macs aren't supported (macOS 27 runs only on Apple Silicon); it may still build.",
+        : "Intel Macs aren't supported (only Apple Silicon builds are made); it may still build.",
     );
     add(
       "Xcode Command Line Tools",

@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use super::display::follow_display;
+use super::equalizer::tell_clipping;
 use super::*;
 
 /// Receives the decks' events (position, started, finished) and keeps the
@@ -20,6 +21,10 @@ pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
             "playback events",
             state.problems(),
             |event| {
+                if matches!(event, DeckEvent::Clipping) {
+                    tell_clipping(&main_app, OutputRole::Main);
+                    return Ok(());
+                }
                 let session = state.session()?;
                 let mut player = state.player()?;
                 if !output_trouble(&main_app, state.inner(), OutputRole::Main, &event)? {
@@ -50,6 +55,10 @@ pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
             "preview events",
             state.problems(),
             |event| {
+                if matches!(event, DeckEvent::Clipping) {
+                    tell_clipping(&preview_app, OutputRole::Preview);
+                    return Ok(());
+                }
                 let mut preview = state.preview()?;
                 if !output_trouble(&preview_app, state.inner(), OutputRole::Preview, &event)? {
                     return Ok(());

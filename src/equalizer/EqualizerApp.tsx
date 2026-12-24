@@ -7,6 +7,7 @@ import { listening } from "../shared/listening";
 import { useAppearance } from "../settings/useAppearance";
 import { useEqualizerStore } from "./equalizerStore";
 import { BANDS, FLAT, LIMIT_DB, readLevel, showLevel, withLevel } from "./levels";
+import { useClipping } from "./useClipping";
 import "./equalizer.css";
 
 const TITLES: Record<OutputRole, { title: string; output: string }> = {
@@ -20,11 +21,14 @@ const TITLES: Record<OutputRole, { title: string; output: string }> = {
  * each a vertical slider from −15 to +15 dB with a box to type a level in,
  * and Reset. The preview's has its own background, so the two are told
  * apart at a glance. Every change is heard at once (Rust glides to it).
+ * Under the pre-amp, the clip light: faint, or bright red while the sound
+ * clips, with a hint that the pre-amp is the cure.
  */
 export function EqualizerApp({ role }: { role: OutputRole }) {
   useAppearance();
   const eq = useEqualizerStore((s) => s.eq);
   const error = useEqualizerStore((s) => s.error);
+  const clipping = useClipping(role);
   const { change } = useEqualizerStore.getState();
 
   // The appearance: as the DJ chose, and as they change it meanwhile.
@@ -80,12 +84,22 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
         ))}
       </div>
       <footer className="eq-footer">
-        <button type="button" disabled={!eq} onClick={() => setLevels(() => FLAT)}>
+        <span className={`eq-clip${clipping ? " lit" : ""}`} aria-hidden="true">
+          <span className="eq-clip-light" />
+          Clip
+        </span>
+        {/* Read out when it changes: the light itself is only seen. */}
+        <span role="status" className={`eq-hint${clipping ? " eq-clipping" : ""}`}>
+          {hint(clipping, eq?.on ?? true)}
+        </span>
+        <button
+          type="button"
+          className="eq-reset"
+          disabled={!eq}
+          onClick={() => setLevels(() => FLAT)}
+        >
           Reset
         </button>
-        {eq && !eq.on && (
-          <span className="eq-hint">Off: the music plays as recorded. The levels are kept.</span>
-        )}
         {error && (
           <p className="eq-error" role="alert">
             {error}
@@ -94,6 +108,18 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
       </footer>
     </main>
   );
+}
+
+/**
+ * The hint beside the clip light. Off, the pre-amp isn't heard, so clipping
+ * then is the recording's own (a loud master): the volume is the cure.
+ */
+function hint(clipping: boolean, on: boolean): string {
+  if (clipping)
+    return on ? "Clipping: lower the pre-amp." : "Clipping in the recording: lower the volume.";
+  return on
+    ? "Boosting? Lower the pre-amp to keep the sound clean."
+    : "Off: the music plays as recorded. The levels are kept.";
 }
 
 /** The On/Off switch: a slider, as the Phase 2 document asks. */

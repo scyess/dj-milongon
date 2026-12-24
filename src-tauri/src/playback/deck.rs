@@ -86,6 +86,10 @@ pub enum DeckCommand {
 /// checked more often, on their own count (`until_poll`).
 pub const POSITIONS_A_SECOND: u64 = 4;
 
+/// How often the deck says the sound is clipping, at most, while it goes
+/// on (the page's light stays lit a moment after the last).
+pub const CLIP_REPORTS_A_SECOND: u64 = 4;
+
 /// How long the deck takes to move from one volume to another, at most.
 pub const VOLUME_GLIDE: Duration = Duration::from_millis(30);
 
@@ -114,6 +118,10 @@ pub enum DeckEvent {
     /// on. For the problem log. (A fixed text: it's made on the audio
     /// thread, which mustn't allocate, and names no device.)
     OutputTrouble(&'static str),
+    /// The sound sent to the device went past full scale (after the
+    /// equalizer and the volume): it's distorted. Sent at most
+    /// [`CLIP_REPORTS_A_SECOND`] times a second while it goes on.
+    Clipping,
 }
 
 struct Current {
@@ -161,6 +169,8 @@ pub struct Deck {
     volume_step: f32,
     /// The equalizer, after the fade and before the volume.
     eq: EqFilter,
+    /// Frames until clipping may be reported again.
+    until_clip_report: u64,
 }
 
 /// Commands are checked every this many frames (about 10 ms at 48 kHz).
@@ -188,6 +198,7 @@ impl Deck {
             volume_target: 1.0,
             volume_step: 1.0 / (format.frames(VOLUME_GLIDE).max(1) as f32),
             eq: EqFilter::new(usize::from(format.channels.get()), format.rate.get()),
+            until_clip_report: 0,
         }
     }
 
@@ -304,6 +315,7 @@ impl Deck {
             self.volume += glide.signum() * self.volume_step;
         }
         self.eq.begin_frame();
+        self.until_clip_report = self.until_clip_report.saturating_sub(1);
         if self.paused {
             return;
         }
@@ -379,10 +391,15 @@ impl Iterator for Deck {
             }
         }
         // Silence too: a filter's ring dies away rather than stopping dead.
-        let sample = self.eq.process(usize::from(self.channel), sample);
+        let sample = self.eq.process(usize::from(self.channel), sample) * self.volume;
+        // Past full scale, the device cuts it off: distorted.
+        if sample.abs() > 1.0 && self.until_clip_report == 0 {
+            self.send(DeckEvent::Clipping);
+            self.until_clip_report = u64::from(self.format.rate.get()) / CLIP_REPORTS_A_SECOND;
+        }
         self.channel = (self.channel + 1) % self.format.channels;
         // A deck never ends: it outputs silence when there's nothing to play.
-        Some(sample * self.volume)
+        Some(sample)
     }
 }
 
@@ -515,6 +532,51 @@ mod tests {
         // Off (flat): back as recorded, exactly.
         rig.send(DeckCommand::Equalizer(EqLevels::FLAT));
         assert_eq!(rig.take(100)[99], 0.8);
+    }
+
+    #[test]
+    fn says_when_the_sound_clips_four_times_a_second_at_most() {
+        let mut rig = rig();
+        let clips = |rig: &Rig| {
+            rig.changes()
+                .into_iter()
+                .filter(|e| *e == DeckEvent::Clipping)
+                .count()
+        };
+        // Full scale isn't clipping.
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(1.0, 100),
+        });
+        rig.take(100);
+        assert_eq!(clips(&rig), 0);
+        // A recording past it (a decoded loud master), with no equalizer: too.
+        rig.send(DeckCommand::Play {
+            token: 3,
+            audio: tone(1.05, 10),
+        });
+        rig.take(10);
+        assert_eq!(clips(&rig), 1);
+        rig.take(300);
+
+        // Boosted past it: said at once, then every quarter of a second.
+        rig.send(DeckCommand::Equalizer(EqLevels {
+            preamp: 6.0,
+            ..EqLevels::FLAT
+        }));
+        rig.send(DeckCommand::Play {
+            token: 2,
+            audio: tone(0.9, 2000),
+        });
+        rig.take(600);
+        assert_eq!(clips(&rig), 3, "about 0, 250 and 500 ms in");
+
+        // Turned down by the volume: no longer.
+        rig.send(DeckCommand::Volume(0.5));
+        rig.take(400);
+        rig.changes();
+        rig.take(1000);
+        assert_eq!(clips(&rig), 0);
     }
 
     #[test]

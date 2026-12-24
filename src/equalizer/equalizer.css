@@ -171,6 +171,45 @@
   font-size: 13px;
 }
 
+/* The clip light, under the pre-amp: faint until the sound clips, then
+   bright red and glowing (held a moment after the last clip). */
+.eq-clip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.eq-clip-light {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.eq-clip.lit {
+  color: var(--clip-text);
+}
+
+.eq-clip.lit .eq-clip-light {
+  border-color: var(--clip);
+  background: var(--clip);
+  box-shadow: 0 0 6px 2px var(--clip);
+}
+
+.eq-hint.eq-clipping {
+  color: var(--clip-text);
+  font-weight: 600;
+}
+
+.eq-reset {
+  margin-left: auto;
+}
+
 .eq-error {
   flex-basis: 100%;
   margin: 0;

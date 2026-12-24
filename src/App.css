@@ -8,6 +8,10 @@
   --success-bg: #15803d;
   --success-text: #ffffff;
   --error: #b91c1c;
+  /* The equalizer's clip light: a bright red fill, the same in both
+     themes; its text in a red that reads on each theme's background. */
+  --clip: #dc2626;
+  --clip-text: #b91c1c;
   --warning-bg: #fef3c7;
   --warning-text: #78350f;
   --warning-border: #f59e0b;
@@ -39,6 +43,7 @@
     --success-bg: #15803d;
     --success-text: #ffffff;
     --error: #f87171;
+    --clip-text: #f87171;
     --warning-bg: #422006;
     --warning-text: #fde68a;
     --warning-border: #b45309;
@@ -62,6 +67,7 @@
   --success-bg: #15803d;
   --success-text: #ffffff;
   --error: #f87171;
+  --clip-text: #f87171;
   --warning-bg: #422006;
   --warning-text: #fde68a;
   --warning-border: #b45309;

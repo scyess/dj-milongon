@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { emit } from "@tauri-apps/api/event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EqState } from "../ipc/bindings/EqState";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { fakeBackend } from "../test/milonga";
@@ -9,6 +9,7 @@ import { EqButton } from "./EqButton";
 import { EqualizerApp } from "./EqualizerApp";
 import { initialEqualizerState, useEqualizerStore } from "./equalizerStore";
 import { FLAT, withLevel } from "./levels";
+import { CLIP_HOLD_MS } from "./useClipping";
 
 const raised: EqState = { on: true, levels: withLevel(FLAT, 5, 6) };
 
@@ -162,6 +163,48 @@ describe("an equalizer window's changes", () => {
   });
 });
 
+describe("the clip light", () => {
+  beforeEach(() => useEqualizerStore.setState(initialEqualizerState));
+  afterEach(() => vi.useRealTimers());
+
+  it("lights while its output's sound clips, and a moment after, with the hint to lower the pre-amp", async () => {
+    backend();
+    const { container } = render(<EqualizerApp role="preview" />);
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Equalizer" })).toBeChecked());
+    const lit = () => container.querySelector(".eq-clip.lit") !== null;
+    const status = screen.getByRole("status");
+    expect(lit()).toBe(false);
+    expect(status).toHaveTextContent("Boosting? Lower the pre-amp to keep the sound clean.");
+
+    vi.useFakeTimers();
+    // The main's: not this one's.
+    await act(() => emit("clipping", "main"));
+    expect(lit()).toBe(false);
+    await act(() => emit("clipping", "preview"));
+    expect(lit()).toBe(true);
+    expect(status).toHaveTextContent("Clipping: lower the pre-amp.");
+
+    // Said again while lit: it stays lit, held from the last.
+    act(() => vi.advanceTimersByTime(CLIP_HOLD_MS - 100));
+    await act(() => emit("clipping", "preview"));
+    act(() => vi.advanceTimersByTime(CLIP_HOLD_MS - 100));
+    expect(lit()).toBe(true);
+    act(() => vi.advanceTimersByTime(100));
+    expect(lit()).toBe(false);
+    expect(status).toHaveTextContent("Boosting?");
+  });
+
+  it("with the equalizer off, says the recording clips, and the volume is the cure", async () => {
+    backend({ on: false, levels: FLAT });
+    render(<EqualizerApp role="main" />);
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Equalizer" })).toBeEnabled());
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Off: the music plays as recorded.");
+    await act(() => emit("clipping", "main"));
+    expect(status).toHaveTextContent("Clipping in the recording: lower the volume.");
+  });
+});
+
 describe("the EQ button", () => {
   it("opens its output's equalizer, and shows whether it's on", async () => {
     const user = userEvent.setup();
@@ -178,5 +221,17 @@ describe("the EQ button", () => {
     expect(screen.getByRole("button", { name: "Preview equalizer, on" })).toHaveClass("on");
     await act(() => emit("equalizer", { role: "main", state: { on: false, levels: FLAT } }));
     expect(screen.getByRole("button", { name: "Preview equalizer, on" })).toBeInTheDocument();
+  });
+
+  it("turns red while its output's sound clips", async () => {
+    backend();
+    render(<EqButton role="main" />);
+    await waitFor(() => screen.getByRole("button", { name: "Main equalizer, on" }));
+    await act(() => emit("clipping", "preview"));
+    expect(screen.getByRole("button", { name: "Main equalizer, on" })).not.toHaveClass("clipping");
+    await act(() => emit("clipping", "main"));
+    expect(screen.getByRole("button", { name: "Main equalizer, on, clipping" })).toHaveClass(
+      "clipping",
+    );
   });
 });

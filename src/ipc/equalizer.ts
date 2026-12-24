@@ -29,6 +29,11 @@ export function onEqualizer(handler: (changed: EqualizerChanged) => void): Promi
   return listen<EqualizerChanged>("equalizer", (event) => handler(event.payload));
 }
 
+/** An output's sound is clipping (said up to four times a second while it goes on). */
+export function onClipping(handler: (role: OutputRole) => void): Promise<UnlistenFn> {
+  return listen<OutputRole>("clipping", (event) => handler(event.payload));
+}
+
 /** The output an equalizer window is for, by its label (Rust names it). */
 export function roleOfWindow(label: string): OutputRole {
   return label === "equalizer-preview" ? "preview" : "main";

@@ -8,7 +8,7 @@ DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
 - Play the milonga on your speakers while previewing tracks on headphones.
 - Show the current tanda (orchestra, singer, years, genre and style) on a second screen for the dancers.
 
-It runs on macOS (Apple Silicon, macOS 27 or later); Windows support is in progress. On Linux it builds and its tests run (for development, and for agents reviewing the code); it isn't released for Linux yet. Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
+It runs on macOS (Apple Silicon, macOS 14.4 or later); Windows support is in progress. On Linux it builds and its tests run (for development, and for agents reviewing the code); it isn't released for Linux yet. Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
 
 > Status: early development, built milestone by milestone (see `docs/PLAN.md`). Working so far: drag tracks from Finder into tandas, edit the milonga and its metadata, save and open milongas, play them (with headphone preview and cortina fade), show the tanda on a second screen, and settings (cortina folder, default fade, tag mapping).
 
@@ -25,7 +25,7 @@ It runs on macOS (Apple Silicon, macOS 27 or later); Windows support is in progr
 
 The installers aren't signed with a paid Apple or Microsoft certificate, so the first time you open the app, your computer warns you. That's expected.
 
-**macOS** (Apple Silicon, macOS 27 or later): open the `.dmg` and drag **DJ Milongón** to **Applications**. Open it once: macOS says "Apple could not verify…" and offers **Done** or **Move to Trash**. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about DJ Milongón, and click **Open Anyway** (soon after, within about an hour). Confirm, and enter your password or use Touch ID. After that it opens normally.
+**macOS** (Apple Silicon, macOS 14.4 or later): open the `.dmg` and drag **DJ Milongón** to **Applications**. Open it once: macOS says "Apple could not verify…" and offers **Done** or **Move to Trash**. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about DJ Milongón, and click **Open Anyway** (soon after, within about an hour). Confirm, and enter your password or use Touch ID. After that it opens normally.
 
 **Windows**: run the installer. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. (On a PC with Smart App Control turned on, Windows blocks unsigned apps with no way to run them; it can only be turned off in Windows Security, for good.)
 

@@ -403,6 +403,8 @@ impl Player {
             DeckEvent::DeviceLost { .. } => self.lose_device(milonga),
             // For the problem log; playback carries on.
             DeckEvent::OutputTrouble(_) => false,
+            // For the equalizer's clip light (`commands/playback.rs`).
+            DeckEvent::Clipping => false,
         }
     }
 

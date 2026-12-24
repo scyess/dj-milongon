@@ -11,6 +11,12 @@ use crate::playback::eq::EqState;
 /// one that changed it.
 pub const EQUALIZER_EVENT: &str = "equalizer";
 
+/// Sent when an output's sound clips (`DeckEvent::Clipping`: at most four
+/// times a second while it goes on), with the output's role, to the main
+/// window (its EQ button) and the output's equalizer window (its clip
+/// light). Each stays lit a moment after the last.
+pub const CLIPPING_EVENT: &str = "clipping";
+
 /// The equalizer windows' labels: one per output.
 pub const EQUALIZER_WINDOWS: [&str; 2] = ["equalizer-main", "equalizer-preview"];
 
@@ -19,6 +25,15 @@ fn window_label(role: OutputRole) -> &'static str {
     match role {
         OutputRole::Main => EQUALIZER_WINDOWS[0],
         OutputRole::Preview => EQUALIZER_WINDOWS[1],
+    }
+}
+
+/// Tells the windows an output's sound is clipping. Takes no lock: the
+/// deck-event loops call it before the controllers'.
+pub fn tell_clipping<R: Runtime>(app: &AppHandle<R>, role: OutputRole) {
+    for label in [MAIN_WINDOW, window_label(role)] {
+        // A window not open hears nothing: no harm.
+        let _ = app.emit_to(label, CLIPPING_EVENT, role);
     }
 }
 
