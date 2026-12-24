@@ -17,6 +17,7 @@ pub mod recovery;
 pub mod session;
 pub mod settings;
 pub mod tracks;
+pub mod waveform;
 
 use std::path::PathBuf;
 
@@ -115,6 +116,7 @@ pub fn app<R: Runtime>(
             state.library().use_file(folders.data.join("library.json"));
             commands::library_window::use_drag_folder(&state, &folders.data);
             commands::equalizer::use_presets_folder(&state, folders.presets);
+            commands::waveform::use_waveforms(app.handle(), &folders.data);
             // The open milonga's tandas are compared with the saved ones.
             state.sync_saved_tandas()?;
             commands::library::check_library(app.handle());
@@ -141,6 +143,7 @@ pub fn app<R: Runtime>(
             commands::settings::cortina_folder_choose,
             commands::settings::preset_folder_choose,
             commands::equalizer::preset_folder_usual,
+            commands::waveform::waveform,
             commands::settings::tag_mapping,
             commands::settings::tag_mapping_set,
             commands::settings::track_tags,

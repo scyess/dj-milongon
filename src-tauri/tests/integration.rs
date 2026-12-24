@@ -894,3 +894,27 @@ fn the_display_window_may_not_save_a_milonga() {
     // What it may call works.
     assert!(invoke(&display, "display_view", json!({})).is_ok());
 }
+
+#[test]
+fn a_tracks_waveform_is_measured_and_the_page_told() {
+    let app = TestApp::start();
+    let main = app.main();
+    let ready = events(&main, "waveform");
+    let track = app.track("tagged.flac");
+    drop_tracks(&main, &[&track]);
+    let path = track.to_string_lossy();
+    // Measured ahead once dropped: ready, or told when it is.
+    let mut found = invoke(&main, "waveform", json!({ "path": path })).unwrap();
+    if found["kind"] == "pending" {
+        let told = next(&ready);
+        assert_eq!(told["path"], json!(path));
+        found = told["lookup"].clone();
+    }
+    assert_eq!(found["kind"], "ready");
+    assert_eq!(
+        found["waveform"]["peaks"].as_array().map(Vec::len),
+        Some(1000)
+    );
+    // Only the milonga's and the library's files.
+    assert!(invoke(&main, "waveform", json!({ "path": "/etc/hosts" })).is_err());
+}

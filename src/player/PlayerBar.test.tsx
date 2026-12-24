@@ -192,7 +192,7 @@ describe("the player bar", () => {
     const now = bar().getByRole("status", { name: "Now playing" });
     const position = bar().getByRole("slider", { name: "Position" });
     expect(position).toHaveValue("61000");
-    expect(position.parentElement).toHaveTextContent("1:013:00");
+    expect(position.closest(".seek")).toHaveTextContent("1:01−1:59 · 3:00");
     expect(bar().getByText(/Next: Fly me to the moon/)).toHaveTextContent("(Cortina 1)");
     expect(bar().getByText("Skipped “x.mp3”: the file is missing")).toBeInTheDocument();
 
@@ -200,24 +200,31 @@ describe("the player bar", () => {
     expect(now).toHaveTextContent("Silence before the next track");
   });
 
-  it("shows the track's length, or, clicked, the time left, counting down", async () => {
-    const user = userEvent.setup();
-    await setup();
+  it("shows the time played, the time left and the length, following a drag", async () => {
+    const { calls } = await setup();
     const at = { kind: "track", tanda: 0, index: 1 } as const;
     await rustSends(playing({ current: nowPlaying(at, 61_000) }));
-    const time = bar().getByRole("button", { name: "Length 3:00" });
-    await user.click(time);
-    expect(time).toHaveTextContent("−1:59");
-    expect(time).toHaveAccessibleName("Time left 1:59");
+    const position = bar().getByRole("slider", { name: "Position" });
+    const seek = position.closest(".seek");
+    expect(seek).toHaveTextContent("1:01−1:59 · 3:00");
+    expect(position).toHaveAttribute("aria-valuetext", "1:01 of 3:00");
     await rustSends(playing({ current: nowPlaying(at, 62_000) }));
-    expect(time).toHaveTextContent("−1:58");
-    // Following a drag of the slider.
-    fireEvent.change(bar().getByRole("slider", { name: "Position" }), {
-      target: { value: "120000" },
-    });
-    expect(time).toHaveTextContent("−1:00");
-    await user.click(time);
-    expect(time).toHaveTextContent("3:00");
+    expect(seek).toHaveTextContent("1:02−1:58 · 3:00");
+    fireEvent.change(position, { target: { value: "120000" } });
+    expect(seek).toHaveTextContent("2:00−1:00 · 3:00");
+    // Its waveform, asked of Rust.
+    expect(sent(calls, "waveform")).toContainEqual({ path: nowPlaying(at).path });
+  });
+
+  it("stopped, shows the track Play starts with, and its length", async () => {
+    const { calls } = await setup();
+    const now = bar().getByRole("status", { name: "Now playing" });
+    expect(now).toHaveTextContent(/^Stopped · Play starts with /);
+    const first = view.tandas[0].tracks[0].track;
+    expect(now).toHaveTextContent(first.title);
+    const position = bar().getByRole("slider", { name: "Position" });
+    expect(position).toBeDisabled();
+    await waitFor(() => expect(sent(calls, "waveform")).toContainEqual({ path: first.path }));
   });
 
   it("warns across the window when the app stopped following playback, saying what to do", async () => {
@@ -304,10 +311,24 @@ describe("the player bar", () => {
     await rustSends(playing({ current: nowPlaying({ kind: "track", tanda: 0, index: 0 }) }));
     expect(position).toBeEnabled();
     fireEvent.change(position, { target: { value: "90000" } });
-    expect(position.parentElement).toHaveTextContent("1:30", { normalizeWhitespace: true });
+    expect(position.closest(".seek")).toHaveTextContent("1:30", { normalizeWhitespace: true });
     fireEvent.pointerUp(position);
     await waitFor(() => expect(sent(calls, "playback_seek")).toEqual([{ ms: 90_000 }]));
     expect(position).toHaveValue("90000");
+  });
+
+  it("after a seek, stays where it was dropped until Rust reports anew", async () => {
+    const at = { kind: "track", tanda: 0, index: 0 } as const;
+    // Rust answers before the deck has moved: the old position still.
+    await setup({ playback_seek: () => playing({ current: nowPlaying(at, 10_000) }) });
+    await rustSends(playing({ current: nowPlaying(at, 10_000) }));
+    const position = bar().getByRole("slider", { name: "Position" });
+    fireEvent.change(position, { target: { value: "90000" } });
+    fireEvent.pointerUp(position);
+    await act(async () => {});
+    expect(position).toHaveValue("90000");
+    await rustSends(playing({ current: nowPlaying(at, 91_000) }));
+    expect(position).toHaveValue("91000");
   });
 
   it("pauses and resumes; there is no stop", async () => {

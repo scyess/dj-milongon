@@ -63,6 +63,7 @@ pub const COMMANDS: &[&str] = &[
     "cortina_folder_choose",
     "preset_folder_choose",
     "preset_folder_usual",
+    "waveform",
     "tag_mapping",
     "tag_mapping_set",
     "track_tags",

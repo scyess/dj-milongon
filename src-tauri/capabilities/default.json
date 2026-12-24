@@ -63,6 +63,7 @@
     "allow-cortina-folder-choose",
     "allow-preset-folder-choose",
     "allow-preset-folder-usual",
+    "allow-waveform",
     "allow-tag-mapping",
     "allow-tag-mapping-set",
     "allow-track-tags",

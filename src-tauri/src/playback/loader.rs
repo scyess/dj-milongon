@@ -3,15 +3,14 @@
 //! A trait, so the player's rules can be tested with made-up audio instead
 //! of files and sound devices (like an interface with a test double in Java).
 
-use std::fs::File;
-use std::io::BufReader;
 use std::path::Path;
 use std::time::Duration;
 
 use rodio::source::SeekError;
-use rodio::{ChannelCount, Decoder, Sample, SampleRate, Source};
+use rodio::{ChannelCount, Sample, SampleRate, Source};
 
 use super::deck::{Audio, Format, uniform};
+use crate::tracks::decode;
 
 /// An opened file, ready to play.
 pub struct Loaded {
@@ -31,26 +30,7 @@ pub struct FileLoader;
 
 impl Loader for FileLoader {
     fn load(&self, path: &str, format: Format) -> Result<Loaded, String> {
-        let file = File::open(path).map_err(|err| match err.kind() {
-            std::io::ErrorKind::NotFound => "the file is missing".to_owned(),
-            _ => format!("the file can't be opened ({err})"),
-        })?;
-        let len = file
-            .metadata()
-            .map_err(|err| format!("the file can't be read ({err})"))?
-            .len();
-        let mut builder = Decoder::builder()
-            .with_data(BufReader::new(file))
-            .with_byte_len(len)
-            .with_seekable(true)
-            // Trims encoder padding, so back-to-back tracks have no gap.
-            .with_gapless(true);
-        if let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) {
-            builder = builder.with_hint(ext);
-        }
-        let decoder = builder
-            .build()
-            .map_err(|err| format!("the file can't be decoded ({err})"))?;
+        let decoder = decode::open(Path::new(path))?;
         let duration = decoder.total_duration();
         Ok(Loaded {
             audio: uniform(OneFormat::new(decoder), format),

@@ -65,7 +65,12 @@ pub(super) fn milonga_into_library<R: Runtime>(
     state: &AppState,
     session: &Session,
 ) {
-    emit_pages(app, MILONGA_FILES_EVENT, &session.files());
+    let files = session.files();
+    // Measured ahead, behind any the page asked for.
+    if let Some(waveforms) = state.waveforms.get() {
+        waveforms.prefetch(files.iter().map(String::as_str));
+    }
+    emit_pages(app, MILONGA_FILES_EVENT, &files);
     match state.library_learns(session) {
         Ok(Learned { added, shown, .. }) if shown => emit_pages(
             app,

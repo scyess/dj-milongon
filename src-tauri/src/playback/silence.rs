@@ -7,13 +7,14 @@
 //! as sound, so such tracks get the full gap added.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::io::BufReader;
+use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use rodio::{Decoder, Source};
+use rodio::Source;
+
+use crate::tracks::decode;
 
 /// A window quieter than this (RMS, in dB below full scale) is silence.
 const SILENCE_DB: f32 = -50.0;
@@ -130,10 +131,7 @@ fn lock(known: &Mutex<Known>) -> MutexGuard<'_, Known> {
 /// Measures a file. Reads only its first and last few seconds when the
 /// format can seek, which every supported format does.
 pub fn measure(path: &str) -> Result<Edges, String> {
-    let open = || -> Result<Decoder<BufReader<File>>, String> {
-        let file = File::open(path).map_err(|e| e.to_string())?;
-        Decoder::try_from(file).map_err(|e| e.to_string())
-    };
+    let open = || decode::open(Path::new(path));
 
     let start = open()?;
     let (channels, rate) = (start.channels().get(), start.sample_rate().get());
@@ -233,6 +231,7 @@ fn frames_limit(channels: u16, rate: u32) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
     use std::io::Write;
 
     use super::*;

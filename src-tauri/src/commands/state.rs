@@ -44,6 +44,9 @@ pub struct AppState {
     /// (`Documents/DJ Milongón/Equalizer`;
     /// set at startup, made when first listed).
     pub(super) presets_folder: std::sync::OnceLock<PathBuf>,
+    /// Each track's waveform, measured on a thread of its own (set at
+    /// startup; its lock is outside the order: `waveform.rs`).
+    pub(super) waveforms: std::sync::OnceLock<crate::waveform::WaveformStore>,
     /// Development builds only, for checking the problem log by hand:
     /// `DJ_MILONGON_TEST_PROBLEM=1 npm run tauri dev` makes every event
     /// from the main deck fail after it's handled (the music plays on, the
@@ -115,6 +118,7 @@ impl AppState {
             library_window_focused: AtomicBool::new(false),
             drag_folder: std::sync::OnceLock::new(),
             presets_folder: std::sync::OnceLock::new(),
+            waveforms: std::sync::OnceLock::new(),
             #[cfg(debug_assertions)]
             test_problem: std::env::var_os("DJ_MILONGON_TEST_PROBLEM").is_some(),
         };

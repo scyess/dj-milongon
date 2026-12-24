@@ -2,10 +2,12 @@
 //!
 //! - [`scan`] finds audio files inside a dropped folder.
 //! - [`tags`] reads one file's tags through a configurable [`tags::TagMapping`].
+//! - [`decode`] opens a file to decode it (playing, silences, waveforms).
 //! - [`write`] saves the DJ's edits into a file's tags ("Write changes back to original file").
 //!
 //! Also the cortina folder's list ([`read_cortina_folder`]).
 
+pub mod decode;
 pub mod find;
 pub mod scan;
 pub mod tags;

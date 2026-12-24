@@ -18,6 +18,7 @@ pub mod settings;
 pub mod state;
 pub mod tandas;
 mod tandas_state;
+pub mod waveform;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

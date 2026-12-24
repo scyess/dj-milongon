@@ -35,6 +35,25 @@ export function describeItem(view: MilongaView | null, item: NowPlaying): Descri
   return { title: name, detail: null, place: "No longer in the milonga" };
 }
 
+/**
+ * The item at `at` in the milonga, as the player bar names a playing one
+ * (not playing: at its start), or null if there's none (an empty slot).
+ */
+export function itemAt(view: MilongaView | null, at: PlayPos): NowPlaying | null {
+  const track =
+    at.kind === "track"
+      ? view?.tandas[at.tanda]?.tracks[at.index]?.track
+      : view?.cortinas[at.slot]?.track;
+  if (!track) return null;
+  return {
+    at,
+    cortina: at.kind === "cortina",
+    path: track.path,
+    positionMs: 0,
+    durationMs: track.durationMs,
+  };
+}
+
 export function samePos(a: PlayPos | null | undefined, b: PlayPos): boolean {
   if (!a || a.kind !== b.kind) return false;
   if (a.kind === "cortina" && b.kind === "cortina") return a.slot === b.slot;

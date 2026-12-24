@@ -7,16 +7,19 @@ import type { PreviewView } from "../ipc/bindings/PreviewView";
 import type { PlayPos } from "../ipc/bindings/PlayPos";
 import { EqButton } from "../equalizer/EqButton";
 import { formatDuration } from "../shared/duration";
-import { describeItem, titleForPath } from "./nowPlaying";
+import { describeItem, itemAt, titleForPath } from "./nowPlaying";
 import { usePlayerStore } from "./playerStore";
+import { WaveformCanvas } from "./WaveformCanvas";
+import { useWaveform, useWaveformsStore } from "./waveformStore";
 import { listening } from "../shared/listening";
 import "./player.css";
 
 /**
  * The bar at the bottom of the window: one row per output, laid out alike so
  * they line up. Main (the speakers): play/pause, fade cortina, what's
- * playing and what's next, position, device. Preview (headphones): the same,
- * with stop instead of fade.
+ * playing and what's next, volume, device; under them, the playing track's
+ * waveform (stopped, the one Play starts with), which seeks. Preview
+ * (headphones): the same, with stop instead of fade.
  *
  * `view` names what's playing; `startAt` is where Play starts when nothing is
  * playing. They come from the milonga editor, so the player doesn't depend on it.
@@ -31,6 +34,7 @@ export function PlayerBar({ view, startAt }: { view: MilongaView | null; startAt
   useEffect(() => {
     return listening(usePlayerStore.getState().start());
   }, []);
+  useEffect(() => useWaveformsStore.getState().follow(), []);
 
   return (
     <section className="player-bar" aria-label="Player">
@@ -64,6 +68,8 @@ function MainRow({
   // Rust says what it is now (dragged into a slot, a track is a cortina).
   const cortinaPlaying = state === "playing" && current?.cortina === true;
   const fadeSeconds = (playback?.fadeMs ?? 0) / 1000;
+  // Stopped: the track Play starts with, its waveform shown.
+  const first = state === "stopped" ? itemAt(view, startAt) : null;
 
   let nowPlaying;
   if (current) {
@@ -77,6 +83,16 @@ function MainRow({
     );
   } else if (state !== "stopped") {
     nowPlaying = <span className="now-place">Silence before the next track…</span>;
+  } else if (first) {
+    const { title, detail, place } = describeItem(view, first);
+    nowPlaying = (
+      <>
+        <span className="now-place">Stopped · Play starts with </span>
+        <span className="now-title">{title}</span>
+        {detail && <span className="now-detail"> — {detail}</span>}
+        <span className="now-place"> · {place}</span>
+      </>
+    );
   } else {
     nowPlaying = <span className="now-place">Stopped</span>;
   }
@@ -121,19 +137,21 @@ function MainRow({
           {playback?.notice && <span className="player-notice">{playback.notice}</span>}
         </div>
       </div>
-      <SeekSlider
-        label="Position"
-        positionMs={current?.positionMs ?? 0}
-        durationMs={current?.durationMs ?? null}
-        disabled={!current}
-        onSeek={seek}
-      />
       <VolumeSlider role="main" label="Main volume" />
       <DevicePicker
         role="main"
         label="Main output"
         devices={devices}
         locked={state === "playing"}
+      />
+      <SeekSlider
+        label="Position"
+        path={current?.path ?? first?.path ?? null}
+        positionMs={current ? current.positionMs : null}
+        durationMs={current?.durationMs ?? first?.durationMs ?? null}
+        playing={state === "playing"}
+        disabled={!current}
+        onSeek={seek}
       />
     </div>
   );
@@ -177,85 +195,100 @@ function PreviewRow({
         )}
         {preview?.notice && <span className="player-notice">{preview.notice}</span>}
       </div>
+      <VolumeSlider role="preview" label="Preview volume" />
+      <DevicePicker role="preview" label="Preview output" devices={devices} locked={false} />
       <SeekSlider
         label="Preview position"
-        positionMs={preview?.positionMs ?? 0}
+        path={preview?.path ?? null}
+        positionMs={preview ? preview.positionMs : null}
         durationMs={preview?.durationMs ?? null}
+        playing={!!preview && !preview.paused}
         disabled={!preview}
         onSeek={previewSeek}
       />
-      <VolumeSlider role="preview" label="Preview volume" />
-      <DevicePicker role="preview" label="Preview output" devices={devices} locked={false} />
     </div>
   );
 }
 
 /**
- * A position slider with the time on either side. It follows the playing
- * position; while the DJ drags it, it shows the drag instead, and seeks once,
- * on release. The time on the right is the track's length, or, clicked, the
- * time left, counting down (the owner's wish, 2026-12-18); clicked again,
- * the length.
+ * An output's position: the track's waveform (`path`'s), with the time
+ * played on the left and the time left and the length on the right (as in
+ * the owner's mockup, 2026-12-23). A slider over the waveform, unseen but
+ * for its focus, takes the clicks, drags and keys: it follows the playing
+ * position; while the DJ drags it, the waveform shows the drag instead,
+ * and it seeks once, on release (shown there until Rust's next report). `positionMs` null: nothing plays, and the
+ * waveform (of the track Play starts with, if any) has no playhead.
  */
 function SeekSlider({
   label,
+  path,
   positionMs,
   durationMs,
+  playing,
   disabled,
   onSeek,
 }: {
   label: string;
-  positionMs: number;
+  path: string | null;
+  positionMs: number | null;
   durationMs: number | null;
+  playing: boolean;
   disabled: boolean;
   onSeek: (ms: number) => void;
 }) {
+  const waveform = useWaveform(path);
   const [scrub, setScrub] = useState<number | null>(null);
-  const [timeLeft, setTimeLeft] = useState(false);
-  const shown = scrub ?? positionMs;
+  // A seek sent: where to, and the report it was sent after. Until Rust
+  // reports anew, the playhead stays where it was dropped, rather than
+  // flashing back.
+  const [seeked, setSeeked] = useState<{ to: number; after: number | null } | null>(null);
+  const reported = seeked && positionMs === seeked.after ? seeked.to : positionMs;
+  const shown = scrub ?? reported ?? 0;
   const max = durationMs ?? 0;
   const commit = () => {
-    if (scrub !== null) onSeek(scrub);
+    if (scrub !== null) {
+      onSeek(scrub);
+      setSeeked({ to: scrub, after: positionMs });
+    }
     setScrub(null);
   };
   // In whole seconds, as shown: the time played and the time left add up
   // to the length shown.
-  const left = Math.max(0, Math.round((durationMs ?? 0) / 1000) - Math.round(shown / 1000)) * 1000;
-  // The played part is filled in: the CSS reads this percentage.
-  const played = max > 0 ? Math.min(100, (shown / max) * 100) : 0;
+  const left = Math.max(0, Math.round(max / 1000) - Math.round(shown / 1000)) * 1000;
 
   return (
     <div className="seek">
-      <span className="seek-time">{disabled ? "" : formatDuration(shown)}</span>
-      <input
-        type="range"
-        aria-label={label}
-        min={0}
-        max={max}
-        step={1000}
-        value={shown}
-        disabled={disabled || max === 0}
-        style={{ "--played": `${played}%` } as React.CSSProperties}
-        onChange={(e) => setScrub(Number(e.target.value))}
-        onPointerUp={commit}
-        onKeyUp={commit}
-      />
-      {disabled || durationMs === null ? (
-        <span className="seek-time">{disabled ? "" : formatDuration(durationMs)}</span>
-      ) : (
-        <button
-          type="button"
-          className="seek-time seek-time-toggle"
-          // Says what it shows (its text changes): "Length 3:00", "Time left 1:59".
-          aria-label={
-            timeLeft ? `Time left ${formatDuration(left)}` : `Length ${formatDuration(durationMs)}`
-          }
-          title={timeLeft ? "Time left: click for the length" : "Length: click for the time left"}
-          onClick={() => setTimeLeft((on) => !on)}
-        >
-          {timeLeft ? `−${formatDuration(left)}` : formatDuration(durationMs)}
-        </button>
-      )}
+      <span className="seek-time seek-played">
+        {disabled ? (path ? formatDuration(0) : "") : formatDuration(shown)}
+      </span>
+      <div className="seek-wave">
+        <WaveformCanvas
+          waveform={waveform}
+          positionMs={disabled ? null : shown}
+          durationMs={durationMs}
+          playing={playing && scrub === null && !disabled}
+        />
+        <input
+          type="range"
+          aria-label={label}
+          aria-valuetext={`${formatDuration(shown)} of ${formatDuration(durationMs)}`}
+          min={0}
+          max={max}
+          step={1000}
+          value={shown}
+          disabled={disabled || max === 0}
+          onChange={(e) => setScrub(Number(e.target.value))}
+          onPointerUp={commit}
+          onKeyUp={commit}
+        />
+      </div>
+      <span className="seek-time seek-total" title="Time left · length">
+        {disabled || durationMs === null
+          ? path && durationMs !== null
+            ? formatDuration(durationMs)
+            : ""
+          : `−${formatDuration(left)} · ${formatDuration(durationMs)}`}
+      </span>
     </div>
   );
 }

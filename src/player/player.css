@@ -8,12 +8,33 @@
 }
 
 /* One row per output, with the same columns so the two line up:
-   label | buttons | what's playing | position | device. */
+   label | buttons | what's playing and next | volume | device, then the
+   position (the waveform) on a line of its own, nearly the window's width. */
 .deck-row {
   display: grid;
-  grid-template-columns: 58px 150px minmax(140px, 26%) minmax(120px, 1fr) 150px 190px;
-  gap: 12px;
+  grid-template-columns: 58px 150px minmax(0, 1fr) 150px 190px;
+  grid-template-areas:
+    "label buttons info volume device"
+    "seek seek seek seek seek";
+  column-gap: 12px;
+  row-gap: 4px;
   align-items: center;
+}
+
+.deck-label {
+  grid-area: label;
+}
+.deck-buttons {
+  grid-area: buttons;
+}
+.deck-info {
+  grid-area: info;
+}
+.volume {
+  grid-area: volume;
+}
+.device-picker {
+  grid-area: device;
 }
 
 .preview-row {
@@ -50,7 +71,11 @@
   padding: 0 10px;
 }
 
+/* What's playing, then what's next, on one line: each cut short if need be. */
 .deck-info {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
   min-width: 0;
 }
 
@@ -58,9 +83,18 @@
 .up-next,
 .deck-info > span {
   display: block;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.now-playing {
+  flex: 0 1 auto;
+}
+
+.up-next {
+  flex: 1 1 0;
 }
 
 .now-title {
@@ -135,87 +169,81 @@
   color: var(--error);
 }
 
-/* --- position sliders --- */
+/* --- the position: the waveform, with a slider over it --- */
 
+/* The time played under the label; the waveform from under the buttons;
+   the time left and the length at the end, as wide in both rows. */
 .seek {
-  display: flex;
-  gap: 8px;
+  grid-area: seek;
+  display: grid;
+  grid-template-columns: 58px minmax(60px, 1fr) 7.5em;
+  column-gap: 12px;
   align-items: center;
   min-width: 0;
 }
 
 .seek-time {
-  min-width: 3.2em;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  text-align: center;
+  white-space: nowrap;
 }
 
-/* The length, or the time left: a button that looks like the time (its
-   grey, its fixed-width digits), with room for the "−". */
-.seek-time-toggle {
-  min-width: 3.8em;
-  padding: 0;
-  border: none;
-  background: none;
-  font-family: inherit;
-  font-size: inherit;
-  line-height: inherit;
-  cursor: pointer;
+.seek-played {
+  text-align: right;
 }
 
-.seek-time-toggle:hover {
-  color: var(--text);
+.seek-wave {
+  position: relative;
+  height: 26px;
+  border-radius: 3px;
+  --wave-played: var(--accent);
+  --wave-rest: var(--muted);
+  --wave-playhead: var(--text);
 }
 
-/* A slider drawn by hand: the played part fills with the accent colour,
-   up to the percentage the component sets in --played. */
-.seek input[type="range"] {
-  flex: 1;
-  min-width: 60px;
+/* The main output's is the one to notice: taller. */
+.main-row .seek-wave {
+  height: 38px;
+}
+
+.waveform,
+.waveform canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The slider over the waveform: unseen, it takes the clicks, drags and
+   keys; its thumb a pixel wide, so a click seeks to where it lands. */
+.seek-wave input[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   margin: 0;
+  opacity: 0;
   appearance: none;
   -webkit-appearance: none;
   background: transparent;
   cursor: pointer;
 }
 
-.seek input[type="range"]::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(
-    to right,
-    var(--accent) var(--played, 0%),
-    var(--border) var(--played, 0%)
-  );
+.seek-wave input[type="range"]::-webkit-slider-runnable-track {
+  height: 100%;
 }
 
-.seek input[type="range"]::-webkit-slider-thumb {
+.seek-wave input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -4px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid var(--pane-bg);
+  width: 1px;
+  height: 100%;
 }
 
-/* The main output's position is the one to notice: thicker. */
-.main-row .seek input[type="range"]::-webkit-slider-runnable-track {
-  height: 12px;
-  border-radius: 6px;
-}
-
-.main-row .seek input[type="range"]::-webkit-slider-thumb {
-  width: 22px;
-  height: 22px;
-  margin-top: -5px;
-}
-
-.seek input[type="range"]:disabled {
+.seek-wave input[type="range"]:disabled {
   cursor: default;
 }
 
-.seek input[type="range"]:disabled::-webkit-slider-thumb {
-  visibility: hidden;
+/* Its focus shows on the waveform. */
+.seek-wave:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

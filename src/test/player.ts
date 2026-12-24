@@ -38,6 +38,12 @@ export const DEVICES: AudioDevicesView = {
 };
 
 /** Answers the commands the player bar sends on start: stopped, no preview. */
+/** A waveform, as Rust measures one: rising, 1000 columns. */
+export const WAVEFORM = {
+  peaks: Array.from({ length: 1000 }, (_, i) => Math.floor(i / 4)),
+  levels: Array.from({ length: 1000 }, (_, i) => Math.floor(i / 8)),
+};
+
 export function playerHandlers() {
   return {
     playback_view: () => makePlayback(),
@@ -45,5 +51,7 @@ export function playerHandlers() {
     audio_devices: () => DEVICES,
     audio_volumes: () => ({ main: 100, preview: 100 }),
     equalizer_view: () => ({ on: false, levels: FLAT }),
+    // Measured already: every track's the same shape.
+    waveform: () => ({ kind: "ready", waveform: WAVEFORM }),
   };
 }

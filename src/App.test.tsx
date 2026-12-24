@@ -442,7 +442,7 @@ describe("App", () => {
       milonga_view: () => saturday,
     });
     render(<App />);
-    await user.click(await screen.findByText("A"));
+    await user.click(within(await screen.findByRole("region", { name: "Tanda 1" })).getByText("A"));
     const details = screen.getByRole("complementary", { name: "Details" });
     expect(within(details).getByRole("heading", { name: "A" })).toBeInTheDocument();
 
@@ -493,7 +493,7 @@ describe("App", () => {
           : saturday,
     });
     render(<App />);
-    await user.click(await screen.findByText("A"));
+    await user.click(within(await screen.findByRole("region", { name: "Tanda 1" })).getByText("A"));
     await act(() => emit("open-settings"));
     const tags = await screen.findByRole("table", { name: "Tags in “A”" });
     expect(within(tags).getByText("Traditional")).toBeInTheDocument();
