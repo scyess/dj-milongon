@@ -36,14 +36,21 @@ export const FLAT: EqLevels = {
 };
 
 /**
- * The preset the levels are (its pre-amp and bands exactly: the first by
- * name), or null: "Manual". So moving a slider after choosing one shows
- * "Manual" (the owner's, 2026-12-24); balance and mono aren't a preset's.
+ * The preset the levels are (its pre-amp and bands exactly), or null:
+ * "Manual". So moving a slider after choosing one shows "Manual" (the
+ * owner's, 2026-12-24); balance and mono aren't a preset's. Of presets
+ * alike, the one the DJ `chose` (or saved) last, else the first by name:
+ * each is a preset of its own (the owner's, 2026-12-24).
  */
-export function presetOf(presets: Preset[], levels: EqLevels): string | null {
+export function presetOf(
+  presets: Preset[],
+  levels: EqLevels,
+  chose: string | null = null,
+): string | null {
   const same = (p: Preset) =>
     p.levels.preamp === levels.preamp && p.levels.bands.every((db, i) => db === levels.bands[i]);
-  return presets.find(same)?.name ?? null;
+  const alike = presets.filter(same);
+  return (alike.find((p) => p.name === chose) ?? alike[0])?.name ?? null;
 }
 
 /** The balance as shown (and read out): "Center", "Left 30", "Right 30". */

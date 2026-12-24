@@ -42,6 +42,7 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
   const error = useEqualizerStore((s) => s.error);
   const presetsError = useEqualizerStore((s) => s.presetsError);
   const presets = useEqualizerStore((s) => s.presets);
+  const chosePreset = useEqualizerStore((s) => s.chosePreset);
   const clipping = useClipping(role);
   const { change } = useEqualizerStore.getState();
 
@@ -75,15 +76,9 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
         </div>
         <Presets
           presets={presets}
-          shown={eq ? presetOf(presets, eq.levels) : null}
+          shown={eq ? presetOf(presets, eq.levels, chosePreset) : null}
           disabled={!eq}
-          onChoose={(preset) =>
-            setLevels((now) => ({
-              ...now,
-              preamp: preset.levels.preamp,
-              bands: preset.levels.bands,
-            }))
-          }
+          onChoose={(preset) => void useEqualizerStore.getState().choosePreset(preset)}
         />
         <Switch
           text={eq?.on ? "On" : "Off"}

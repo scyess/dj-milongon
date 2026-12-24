@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged by Tauri into the app's Info.plist (built, and embedded in the
+  `tauri dev` binary). The reasons macOS shows when it asks to let the app
+  use a protected folder: no signing certificate needed.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>DJ Milongón keeps your equalizer presets in Documents › DJ Milongón › Equalizer, and opens the milongas and music you keep in Documents.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>DJ Milongón opens the milongas and music you keep on your Desktop.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>DJ Milongón opens the milongas and music you keep in Downloads.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>DJ Milongón plays and opens the music and milongas you keep on external drives.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>DJ Milongón plays and opens the music and milongas you keep on network drives.</string>
+</dict>
+</plist>

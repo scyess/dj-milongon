@@ -4,6 +4,7 @@ import type { EqState } from "./bindings/EqState";
 import type { EqualizerChanged } from "./bindings/EqualizerChanged";
 import type { OutputRole } from "./bindings/OutputRole";
 import type { Preset } from "./bindings/Preset";
+import type { PresetSaved } from "./bindings/PresetSaved";
 
 /**
  * Typed wrappers for each output's equalizer (`src-tauri/src/commands/equalizer.rs`):
@@ -25,17 +26,18 @@ export function copyToMain(): Promise<EqState> {
   return invoke<EqState>("equalizer_use_on_main");
 }
 
-/** The presets in their folder (Documents/DJ Milongón/Equalizer), by name: read afresh. */
+/** The presets in their folder (Documents/DJ Milongón/Equalizer, or Settings'), by name: read afresh. */
 export function getPresets(): Promise<Preset[]> {
   return invoke<Preset[]>("equalizer_presets");
 }
 
 /**
  * Save Preset: an output's pre-amp and bands as a .sde file, through the
- * system's Save dialog. The presets afterwards, or null if called off.
+ * system's Save dialog. Its name and the presets afterwards, or null if
+ * called off.
  */
-export function savePreset(role: OutputRole): Promise<Preset[] | null> {
-  return invoke<Preset[] | null>("equalizer_preset_save", { role });
+export function savePreset(role: OutputRole): Promise<PresetSaved | null> {
+  return invoke<PresetSaved | null>("equalizer_preset_save", { role });
 }
 
 /** Opens an output's equalizer window (or brings it forward). */

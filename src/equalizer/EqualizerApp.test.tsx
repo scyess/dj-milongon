@@ -24,7 +24,7 @@ function backend(start: EqState = raised, presets: Preset[] = []) {
     // Saved as "Saved" (the DJ's name in the dialog, as Rust would list it).
     equalizer_preset_save: () => {
       kept = [...kept, { name: "Saved", levels: { ...now.levels, balance: 0, mono: false } }];
-      return kept;
+      return { name: "Saved", presets: kept };
     },
     equalizer_view: () => now,
     equalizer_set: (args) => {
@@ -293,6 +293,25 @@ describe("an equalizer window's presets", () => {
     await user.click(screen.getByRole("button", { name: "Save Preset…" }));
     expect(calls.find((c) => c.cmd === "equalizer_preset_save")?.args).toEqual({ role: "preview" });
     // Listed, and shown: the levels are the new preset's.
+    await waitFor(() => expect(list).toHaveValue("Saved"));
+  });
+
+  it("alike are each their own: the one chosen or saved shows", async () => {
+    const user = userEvent.setup();
+    // "A warm" comes first by name, with Warm's levels.
+    const { calls } = backend(raised, [{ ...warm, name: "A warm" }, warm]);
+    render(<EqualizerApp role="main" />);
+    const list = await screen.findByRole("combobox", { name: "Preset" });
+    await waitFor(() => expect(screen.getByRole("option", { name: "Warm" })).toBeInTheDocument());
+
+    await user.selectOptions(list, "Warm");
+    await waitFor(() => expect(calls.some((c) => c.cmd === "equalizer_set")).toBe(true));
+    expect(list).toHaveValue("Warm");
+    await user.selectOptions(list, "A warm");
+    expect(list).toHaveValue("A warm");
+
+    // Saved as another, alike: that one.
+    await user.click(screen.getByRole("button", { name: "Save Preset…" }));
     await waitFor(() => expect(list).toHaveValue("Saved"));
   });
 

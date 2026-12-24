@@ -55,6 +55,15 @@ pub struct Preset {
     pub levels: EqLevels,
 }
 
+/// A preset just saved: its name, and the presets afterwards.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PresetSaved {
+    pub name: String,
+    pub presets: Vec<Preset>,
+}
+
 /// Why a file isn't a preset.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum PresetError {
@@ -219,7 +228,7 @@ pub fn list(folder: &Path) -> std::io::Result<(Vec<Preset>, Vec<String>)> {
 
 /// `path` as a preset's file: with `.sde` if it has another extension or
 /// none (the Save dialog may leave it off).
-pub fn with_extension(path: &Path) -> PathBuf {
+fn with_extension(path: &Path) -> PathBuf {
     let has = path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION));
@@ -233,10 +242,15 @@ pub fn with_extension(path: &Path) -> PathBuf {
     }
 }
 
-/// Saves `levels` as a preset at `path` (safely: a crash leaves any file
-/// there as it was).
-pub fn save(path: &Path, levels: &EqLevels) -> std::io::Result<()> {
-    files::replace_file(path, write(levels).as_bytes())
+/// Saves `levels` as a preset at `path`, with `.sde` added if it lacks it
+/// (safely: a crash leaves any file there as it was); its name.
+pub fn save(path: &Path, levels: &EqLevels) -> std::io::Result<String> {
+    let path = with_extension(path);
+    files::replace_file(&path, write(levels).as_bytes())?;
+    Ok(path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -377,7 +391,9 @@ mod tests {
             with_extension(&dir.path().join("a.Sde")),
             dir.path().join("a.Sde")
         );
-        save(&path, &levels).unwrap();
+        assert_eq!(save(&path, &levels).unwrap(), "Small room");
+        assert_eq!(save(&dir.path().join("Hall"), &levels).unwrap(), "Hall");
+        std::fs::remove_file(dir.path().join("Hall.sde")).unwrap();
         let (presets, _) = list(dir.path()).unwrap();
         assert_eq!(
             presets,

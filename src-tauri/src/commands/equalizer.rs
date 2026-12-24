@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::playback::eq::EqState;
-use crate::presets::{self, Preset};
+use crate::presets::{self, Preset, PresetSaved};
 
 /// Sent when an output's equalizer changes, to the windows that show it
 /// (the main window's EQ button, the output's equalizer window) but the
@@ -209,14 +209,14 @@ pub fn preset_folder_usual<R: Runtime>(app: AppHandle<R>) -> Result<String, Comm
 /// Save Preset: an output's pre-amp and bands as a `.sde` file, where and
 /// as what the DJ says in the system's Save dialog (on the equalizer
 /// window, opened in the presets' folder if it's there; it asks before
-/// replacing a file). The presets afterwards, or nothing if the DJ called
-/// it off.
+/// replacing a file). Its name and the presets afterwards, or nothing if
+/// the DJ called it off.
 #[tauri::command]
 pub async fn equalizer_preset_save<R: Runtime>(
     app: AppHandle<R>,
     window: tauri::Window<R>,
     role: OutputRole,
-) -> Result<Option<Vec<Preset>>, CommandError> {
+) -> Result<Option<PresetSaved>, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         let folder = presets_folder(state)?;
@@ -243,9 +243,9 @@ pub async fn equalizer_preset_save<R: Runtime>(
             OutputRole::Main => state.player()?.equalizer().levels,
             OutputRole::Preview => state.preview()?.equalizer().levels,
         };
-        presets::save(&presets::with_extension(&path), &levels)
-            .map_err(CommandError::PresetSave)?;
-        list_presets(state).map(Some)
+        let name = presets::save(&path, &levels).map_err(CommandError::PresetSave)?;
+        let presets = list_presets(state)?;
+        Ok(Some(PresetSaved { name, presets }))
     })
     .await
 }

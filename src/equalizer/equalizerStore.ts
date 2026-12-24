@@ -29,6 +29,10 @@ export interface EqualizerState {
   presetsError: string | null;
   /** Save Preset is on its way (its dialog open). */
   saving: boolean;
+  /** The preset the DJ chose or saved last: shown over another just like it. */
+  chosePreset: string | null;
+  /** A preset chosen: its pre-amp and bands (balance, mono and On/Off stay). */
+  choosePreset: (preset: Preset) => Promise<void>;
   /**
    * Reads the presets again (a file may have been put in the folder, or
    * another folder chosen). Only the newest read's answer is shown.
@@ -45,6 +49,7 @@ export const initialEqualizerState = {
   presets: [] as Preset[],
   presetsError: null,
   saving: false,
+  chosePreset: null,
 };
 
 export const useEqualizerStore = create<EqualizerState>()((set, get) => {
@@ -122,17 +127,25 @@ export const useEqualizerStore = create<EqualizerState>()((set, get) => {
       }
     },
 
+    choosePreset: (preset) => {
+      set({ chosePreset: preset.name });
+      return get().change((now) => ({
+        ...now,
+        levels: { ...now.levels, preamp: preset.levels.preamp, bands: preset.levels.bands },
+      }));
+    },
+
     savePreset: async () => {
       if (get().saving) return;
       set({ saving: true });
       try {
         // Rust saves what it has: the DJ's last change first.
         await draining;
-        const presets = await ipc.savePreset(get().role);
-        if (presets) {
+        const saved = await ipc.savePreset(get().role);
+        if (saved) {
           // Newer than any read on its way.
           presetsRead += 1;
-          set({ presets, presetsError: null });
+          set({ presets: saved.presets, chosePreset: saved.name, presetsError: null });
         }
       } catch (err) {
         set({ presetsError: message(err) });

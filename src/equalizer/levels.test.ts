@@ -57,5 +57,9 @@ describe("the preset shown", () => {
     expect(presetOf(presets, FLAT)).toBe("Flat");
     expect(presetOf(presets, withLevel(warm, 1, 0.1))).toBeNull();
     expect(presetOf([], FLAT)).toBeNull();
+    // Alike: the one chosen, else the first.
+    const alike = [...presets, { name: "Z warm", levels: warm }];
+    expect(presetOf(alike, warm, "Z warm")).toBe("Z warm");
+    expect(presetOf(alike, warm, "Flat")).toBe("A warm");
   });
 });
