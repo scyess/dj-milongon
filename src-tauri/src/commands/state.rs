@@ -2,6 +2,7 @@
 //! one order, and the rules that don't need Tauri, with unit tests.
 
 use super::*;
+use crate::playback::eq::EqState;
 use crate::playback::loader::Loader;
 use crate::playback::outputs::OutputOpener;
 use crate::playback::silence::SilenceMeter;
@@ -140,6 +141,10 @@ impl AppState {
         // time. (Setup runs before the window can ask for anything.)
         *session = Session::with_fade_ms(saved.preferences.default_fade_ms);
         preview.set_volume(saved.volumes.preview);
+        // Each equalizer starts off, its levels kept (the owner's, 2026-12-23).
+        let off = |levels| EqState { on: false, levels };
+        player.set_equalizer(off(saved.equalizers.main));
+        preview.set_equalizer(off(saved.equalizers.preview));
         Ok(())
     }
 
@@ -492,7 +497,8 @@ mod tests {
         let path = crate::settings::settings_path(dir.path());
         std::fs::write(
             &path,
-            r#"{"preferences":{"defaultFadeMs":4500},"volumes":{"main":40,"preview":70}}"#,
+            r#"{"preferences":{"defaultFadeMs":4500},"volumes":{"main":40,"preview":70},
+                "equalizers":{"preview":{"preamp":-3,"bands":[1,2,3,4,5,6,7,8,9,10]}}}"#,
         )
         .unwrap();
         let state = state();
@@ -503,5 +509,10 @@ mod tests {
         // Applied, not just read: the outputs start at the DJ's volumes.
         assert_eq!(state.player().unwrap().volume(), 40);
         assert_eq!(state.preview().unwrap().volume(), 70);
+        // Each equalizer off, its levels kept.
+        let eq = state.preview().unwrap().equalizer();
+        assert!(!eq.on);
+        assert_eq!((eq.levels.preamp, eq.levels.bands[9]), (-3.0, 10.0));
+        assert!(state.player().unwrap().equalizer().levels.is_flat());
     }
 }

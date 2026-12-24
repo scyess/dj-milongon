@@ -1,0 +1,130 @@
+//! Commands for each output's equalizer (milestone 13): its window (one
+//! for Main, one for Preview, each opened by the EQ button by its volume
+//! slider), what it's set to, and setting it. Thin wiring: the sound is
+//! `playback/eq.rs`, the controllers keep each output's.
+
+use super::*;
+use crate::playback::eq::EqState;
+
+/// Sent when an output's equalizer changes, to the windows that show it
+/// (the main window's EQ button, the output's equalizer window) but the
+/// one that changed it.
+pub const EQUALIZER_EVENT: &str = "equalizer";
+
+/// The equalizer windows' labels: one per output.
+pub const EQUALIZER_WINDOWS: [&str; 2] = ["equalizer-main", "equalizer-preview"];
+
+/// An output's equalizer window's label.
+fn window_label(role: OutputRole) -> &'static str {
+    match role {
+        OutputRole::Main => EQUALIZER_WINDOWS[0],
+        OutputRole::Preview => EQUALIZER_WINDOWS[1],
+    }
+}
+
+/// What changed: an output's equalizer, now.
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EqualizerChanged {
+    pub role: OutputRole,
+    pub state: EqState,
+}
+
+/// An output's equalizer: whether it's on, and its levels.
+#[tauri::command]
+pub async fn equalizer_view<R: Runtime>(
+    app: AppHandle<R>,
+    role: OutputRole,
+) -> Result<EqState, CommandError> {
+    blocking(app, move |state| {
+        Ok(match role {
+            OutputRole::Main => state.player()?.equalizer(),
+            OutputRole::Preview => state.preview()?.equalizer(),
+        })
+    })
+    .await
+}
+
+/// Sets an output's equalizer, heard at once (gliding, never a click),
+/// its levels kept within range and remembered for the next launch (not
+/// whether it's on: it starts off). The page sends one at a time per
+/// output (`equalizerStore.ts`): two at once could be saved and told in
+/// the other order than they were applied.
+#[tauri::command]
+pub async fn equalizer_set<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::Window<R>,
+    role: OutputRole,
+    eq: EqState,
+) -> Result<EqState, CommandError> {
+    let handle = app.clone();
+    blocking(app, move |state| {
+        let now = match role {
+            OutputRole::Main => {
+                let mut player = state.player()?;
+                player.set_equalizer(eq);
+                player.equalizer()
+            }
+            OutputRole::Preview => {
+                let mut preview = state.preview()?;
+                preview.set_equalizer(eq);
+                preview.equalizer()
+            }
+        }; // The output is free again before the disk is touched.
+        state.remember(
+            &mut *state.settings()?,
+            "saving the settings",
+            |s| match role {
+                OutputRole::Main => s.equalizers.main = now.levels,
+                OutputRole::Preview => s.equalizers.preview = now.levels,
+            },
+        );
+        let changed = EqualizerChanged { role, state: now };
+        for label in [MAIN_WINDOW, window_label(role)] {
+            if label != window.label() {
+                let _ = handle.emit_to(label, EQUALIZER_EVENT, changed);
+            }
+        }
+        Ok(now)
+    })
+    .await
+}
+
+/// Opens an output's equalizer window (or brings it forward).
+#[tauri::command]
+pub async fn equalizer_window_open<R: Runtime>(
+    app: AppHandle<R>,
+    role: OutputRole,
+) -> Result<(), CommandError> {
+    let label = window_label(role);
+    if let Some(window) = app.get_webview_window(label) {
+        return window.set_focus().map_err(window_error);
+    }
+    // In the DJ's appearance (light, dark or the system's), as the main window.
+    let appearance = app
+        .state::<AppState>()
+        .settings()?
+        .get()
+        .preferences
+        .appearance;
+    let title = match role {
+        OutputRole::Main => "Main equalizer",
+        OutputRole::Preview => "Preview equalizer",
+    };
+    // The page knows which output it's for by its window's label.
+    let built = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("equalizer.html".into()))
+        .title(title)
+        .theme(state::window_theme(appearance))
+        .inner_size(620.0, 420.0)
+        .min_inner_size(560.0, 380.0)
+        .build();
+    match built {
+        Ok(_) => Ok(()),
+        // Two quick clicks: the other made it meanwhile. Brought forward.
+        Err(err) => match app.get_webview_window(label) {
+            Some(window) => window.set_focus().map_err(window_error),
+            None => Err(window_error(err)),
+        },
+    }
+}

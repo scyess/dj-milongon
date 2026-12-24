@@ -11,7 +11,7 @@
    label | buttons | what's playing | position | device. */
 .deck-row {
   display: grid;
-  grid-template-columns: 58px 150px minmax(140px, 26%) minmax(120px, 1fr) 110px 190px;
+  grid-template-columns: 58px 150px minmax(140px, 26%) minmax(120px, 1fr) 150px 190px;
   gap: 12px;
   align-items: center;
 }

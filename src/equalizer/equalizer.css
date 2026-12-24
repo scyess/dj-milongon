@@ -1,0 +1,178 @@
+/* An equalizer window: the header (title, On/Off), the sliders in a row,
+   and Reset below. The preview's has a faintly tinted background, so the
+   two windows are told apart at a glance. */
+:root {
+  --eq-preview-bg: #eef4ff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --eq-preview-bg: #1d2533;
+  }
+}
+
+:root[data-theme="dark"] {
+  --eq-preview-bg: #1d2533;
+}
+
+.equalizer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100vh;
+  padding: 14px 18px;
+  background: var(--pane-bg);
+  color: var(--text);
+}
+
+.equalizer-preview {
+  background: var(--eq-preview-bg);
+}
+
+.eq-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.eq-header h1 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.eq-output {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* On/Off: a switch, its knob sliding right when on. */
+.eq-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.eq-switch button {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--border);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.eq-switch button.on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.eq-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+  transition: left 0.15s;
+}
+
+.eq-switch button.on .eq-knob {
+  left: 22px;
+}
+
+/* The scale, the pre-amp, a line, then the bands. */
+.eq-levels {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: 6px;
+  min-height: 0;
+}
+
+/* Off: still set, but not heard. */
+.eq-levels.eq-off .eq-slider {
+  opacity: 0.5;
+}
+
+.eq-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  /* In line with the sliders' ends: below the boxes, above the labels. */
+  padding: 34px 0 22px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: right;
+}
+
+.eq-divider {
+  width: 1px;
+  margin: 0 6px;
+  background: var(--border);
+}
+
+.eq-level {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.eq-box {
+  width: 100%;
+  max-width: 48px;
+  padding: 2px 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--pane-bg);
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Upright: +15 at the top, −15 at the bottom. */
+.eq-slider {
+  flex: 1;
+  width: 24px;
+  min-height: 100px;
+  margin: 0;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.eq-label {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.eq-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.eq-hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.eq-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--error);
+}

@@ -4,6 +4,7 @@
 //! convert errors to strings the UI can show.
 
 pub mod display;
+pub mod equalizer;
 pub mod error;
 pub mod library;
 mod library_state;

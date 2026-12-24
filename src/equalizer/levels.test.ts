@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { FLAT, readLevel, showLevel, withLevel } from "./levels";
+
+describe("the equalizer's levels", () => {
+  it("are shown with their sign, to a tenth of a dB", () => {
+    expect([3, -2.5, 0, 15, -0.04, 0.06].map(showLevel)).toEqual([
+      "+3",
+      "−2.5",
+      "0",
+      "+15",
+      "0",
+      "+0.1",
+    ]);
+  });
+
+  it("are read as typed, in any usual way", () => {
+    expect(["3", "+3", "-2.5", "−2,5", " 4 dB ", ".5", "-0", "15", "-15"].map(readLevel)).toEqual([
+      3, 3, -2.5, -2.5, 4, 0.5, 0, 15, -15,
+    ]);
+  });
+
+  it("refuse what isn't a level in the range", () => {
+    for (const text of ["", "abc", "15.1", "-16", "3+", "1e1", "--2", "Infinity"]) {
+      expect(readLevel(text), text).toBeNull();
+    }
+  });
+
+  it("change one at a time, the pre-amp or a band", () => {
+    expect(withLevel(FLAT, null, -3)).toEqual({ ...FLAT, preamp: -3 });
+    const raised = withLevel(FLAT, 9, 6);
+    expect(raised.bands[9]).toBe(6);
+    expect(FLAT.bands[9]).toBe(0);
+  });
+});

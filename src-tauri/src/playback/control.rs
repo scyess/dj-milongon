@@ -6,6 +6,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 use super::deck::{DeckCommand, Format, Token};
+use super::eq::EqState;
 use super::loader::{Loaded, Loader};
 
 /// The deck a controller drives: where commands go, and its format.
@@ -50,6 +51,8 @@ pub struct DeckDriver {
     next_token: Token,
     /// The output's volume, 0 to [`FULL_VOLUME`].
     volume: u8,
+    /// The output's equalizer.
+    eq: EqState,
 }
 
 /// An output's volume as the DJ sets it, in percent: 100 plays the files as
@@ -71,6 +74,7 @@ impl DeckDriver {
             deck: None,
             next_token: 1,
             volume: FULL_VOLUME,
+            eq: EqState::default(),
         }
     }
 
@@ -79,11 +83,15 @@ impl DeckDriver {
     }
 
     /// Replaces the deck. Whatever the old one was playing is lost with it;
-    /// the volume carries over (a new deck starts at full).
+    /// the volume and the equalizer carry over (a new deck starts at full,
+    /// and flat).
     pub fn connect(&mut self, deck: DeckLink) {
         self.deck = Some(deck);
         if self.volume != FULL_VOLUME {
             self.send(DeckCommand::Volume(gain(self.volume)));
+        }
+        if !self.eq.heard().is_flat() {
+            self.send(DeckCommand::Equalizer(self.eq.heard()));
         }
     }
 
@@ -101,6 +109,20 @@ impl DeckDriver {
     pub fn set_volume(&mut self, volume: u8) {
         self.volume = volume.min(FULL_VOLUME);
         self.send(DeckCommand::Volume(gain(self.volume)));
+    }
+
+    pub fn equalizer(&self) -> EqState {
+        self.eq
+    }
+
+    /// Sets the output's equalizer (its levels kept in range). Kept
+    /// without a deck too, for when one is connected.
+    pub fn set_equalizer(&mut self, eq: EqState) {
+        self.eq = EqState {
+            on: eq.on,
+            levels: eq.levels.clamped(),
+        };
+        self.send(DeckCommand::Equalizer(self.eq.heard()));
     }
 
     pub fn send(&self, command: DeckCommand) {
@@ -176,6 +198,34 @@ mod tests {
         driver.set_volume(250);
         assert_eq!(driver.volume(), FULL_VOLUME);
         assert_eq!(sent(&other), ["volume 1"]);
+    }
+
+    #[test]
+    fn the_equalizer_reaches_the_deck_as_heard_and_any_deck_connected_later() {
+        use crate::playback::eq::EqLevels;
+        let mut driver = DeckDriver::new(Box::new(FakeLoader));
+        let (link, deck) = fake_deck();
+        driver.connect(link);
+        let mut levels = EqLevels::FLAT;
+        levels.bands[0] = 20.0; // kept within the range
+        driver.set_equalizer(EqState { on: false, levels });
+        // Off: flat, but its levels kept.
+        assert_eq!(
+            sent(&deck),
+            ["equalizer 0 [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]"]
+        );
+        assert_eq!(driver.equalizer().levels.bands[0], 15.0);
+        // Another device, off: nothing to send.
+        let (link, other) = fake_deck();
+        driver.connect(link);
+        assert!(sent(&other).is_empty());
+        driver.set_equalizer(EqState { on: true, levels });
+        let (link, third) = fake_deck();
+        driver.connect(link);
+        assert_eq!(
+            sent(&third),
+            ["equalizer 0 [15.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]"]
+        );
     }
 
     #[test]

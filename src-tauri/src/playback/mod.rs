@@ -14,6 +14,7 @@
 pub mod control;
 pub mod deck;
 pub mod device;
+pub mod eq;
 pub mod loader;
 pub mod order;
 pub mod outputs;

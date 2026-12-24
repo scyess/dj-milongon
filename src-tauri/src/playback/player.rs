@@ -18,6 +18,7 @@ use ts_rs::TS;
 use super::control::{DeckDriver, file_name, millis};
 pub use super::control::{DeckLink, PlaybackError};
 use super::deck::{DeckCommand, DeckEvent, Queued, Token};
+use super::eq::EqState;
 use super::loader::Loader;
 use super::order::{
     Cursor, Entry, Gap, PlayPos, as_it_is_now, find, gap_after, place_of, play_order,
@@ -152,6 +153,15 @@ impl Player {
 
     pub fn set_volume(&mut self, volume: u8) {
         self.driver.set_volume(volume);
+    }
+
+    /// The output's equalizer.
+    pub fn equalizer(&self) -> EqState {
+        self.driver.equalizer()
+    }
+
+    pub fn set_equalizer(&mut self, eq: EqState) {
+        self.driver.set_equalizer(eq);
     }
 
     fn send(&self, command: DeckCommand) {

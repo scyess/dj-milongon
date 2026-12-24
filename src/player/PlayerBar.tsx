@@ -5,6 +5,7 @@ import type { OutputRole } from "../ipc/bindings/OutputRole";
 import type { PlaybackView } from "../ipc/bindings/PlaybackView";
 import type { PreviewView } from "../ipc/bindings/PreviewView";
 import type { PlayPos } from "../ipc/bindings/PlayPos";
+import { EqButton } from "../equalizer/EqButton";
 import { formatDuration } from "../shared/duration";
 import { describeItem, titleForPath } from "./nowPlaying";
 import { usePlayerStore } from "./playerStore";
@@ -262,7 +263,8 @@ function SeekSlider({
 /**
  * An output's volume, 0 to 100%. It changes the sound as the DJ drags (the
  * deck glides to each new volume, so it never clicks), and is remembered
- * between launches. 100% plays the files as recorded.
+ * between launches. 100% plays the files as recorded. The output's EQ
+ * button is on its left.
  */
 function VolumeSlider({ role, label }: { role: OutputRole; label: string }) {
   const volume = usePlayerStore((s) => s.volumes?.[role] ?? null);
@@ -270,14 +272,16 @@ function VolumeSlider({ role, label }: { role: OutputRole; label: string }) {
   const shown = volume ?? 100;
   const icon = shown === 0 ? "🔇" : shown < 50 ? "🔉" : "🔊";
   return (
-    <div className="volume" title={`${label}: ${shown}%`}>
-      <span className="volume-icon" aria-hidden="true">
+    <div className="volume">
+      <EqButton role={role} />
+      <span className="volume-icon" aria-hidden="true" title={`${label}: ${shown}%`}>
         {icon}
       </span>
       <input
         type="range"
         aria-label={label}
         aria-valuetext={`${shown}%`}
+        title={`${label}: ${shown}%`}
         min={0}
         max={100}
         step={1}

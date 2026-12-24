@@ -260,9 +260,20 @@ mod tests {
         path
     }
 
+    /// A full path as this system writes it: on Windows, `/Music/a.mp3`
+    /// is read as `\Music\a.mp3` (as the library keys it).
+    fn native(path: &str) -> String {
+        if cfg!(windows) {
+            path.replace('/', "\\")
+        } else {
+            path.to_owned()
+        }
+    }
+
+    /// An entry, its path as this system writes it.
     fn listed(path: &str, artist: Option<&str>, title: Option<&str>) -> Listed {
         Listed {
-            path: path.into(),
+            path: native(path),
             artist: artist.map(Into::into),
             title: title.map(Into::into),
         }
@@ -435,7 +446,10 @@ mod tests {
         let bytes = b"/Music/Pasi\xC3\xB3n.mp3\r/Music/Caf\xE9.mp3\r";
         let playlist = read(bytes, Path::new("/"));
         let paths: Vec<&str> = playlist.entries.iter().map(|e| e.path.as_str()).collect();
-        assert_eq!(paths, ["/Music/Pasión.mp3", "/Music/Café.mp3"]);
+        assert_eq!(
+            paths,
+            [native("/Music/Pasión.mp3"), native("/Music/Café.mp3")]
+        );
     }
 
     #[test]

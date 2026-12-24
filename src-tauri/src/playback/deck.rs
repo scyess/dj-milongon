@@ -16,6 +16,8 @@ use std::time::Duration;
 use rodio::source::UniformSourceIterator;
 use rodio::{ChannelCount, Sample, SampleRate, Source};
 
+use super::eq::{EqFilter, EqLevels};
+
 /// Decoded audio, already converted to the deck's channel count and rate.
 pub type Audio = Box<dyn Source + Send>;
 
@@ -74,6 +76,9 @@ pub enum DeckCommand {
     /// recorded). The deck glides to it over [`VOLUME_GLIDE`], so moving the
     /// volume slider never clicks.
     Volume(f32),
+    /// Sets the equalizer's levels, as heard (flat when it's off). It
+    /// glides to them, so a slider moved never clicks.
+    Equalizer(EqLevels),
 }
 
 /// How often the deck says where it is while playing (the owner's call,
@@ -154,6 +159,8 @@ pub struct Deck {
     volume_target: f32,
     /// How far the volume may move in one frame.
     volume_step: f32,
+    /// The equalizer, after the fade and before the volume.
+    eq: EqFilter,
 }
 
 /// Commands are checked every this many frames (about 10 ms at 48 kHz).
@@ -180,6 +187,7 @@ impl Deck {
             volume: 1.0,
             volume_target: 1.0,
             volume_step: 1.0 / (format.frames(VOLUME_GLIDE).max(1) as f32),
+            eq: EqFilter::new(usize::from(format.channels.get()), format.rate.get()),
         }
     }
 
@@ -244,6 +252,7 @@ impl Deck {
                     self.volume = self.volume_target;
                 }
             }
+            DeckCommand::Equalizer(levels) => self.eq.set(levels),
             DeckCommand::Fade { over, then_silence } => {
                 if self.current.is_some() {
                     self.fade = Some(Fade {
@@ -294,6 +303,7 @@ impl Deck {
         } else {
             self.volume += glide.signum() * self.volume_step;
         }
+        self.eq.begin_frame();
         if self.paused {
             return;
         }
@@ -368,6 +378,8 @@ impl Iterator for Deck {
                 None => {}
             }
         }
+        // Silence too: a filter's ring dies away rather than stopping dead.
+        let sample = self.eq.process(usize::from(self.channel), sample);
         self.channel = (self.channel + 1) % self.format.channels;
         // A deck never ends: it outputs silence when there's nothing to play.
         Some(sample * self.volume)
@@ -481,6 +493,28 @@ mod tests {
         rig.send(DeckCommand::Volume(3.0));
         rig.send(DeckCommand::Resume);
         assert_eq!(rig.take(1), [0.8]);
+    }
+
+    #[test]
+    fn plays_through_the_equalizer_gliding_to_its_levels_and_back() {
+        let mut rig = rig();
+        rig.send(DeckCommand::Equalizer(EqLevels {
+            preamp: -6.0,
+            ..EqLevels::FLAT
+        }));
+        rig.send(DeckCommand::Play {
+            token: 1,
+            audio: tone(0.8, 300),
+        });
+        let turned_down = rig.take(100);
+        assert!(
+            turned_down.windows(2).all(|w| w[1] <= w[0]),
+            "a glide down: {turned_down:?}"
+        );
+        assert!((turned_down[99] - 0.8 * 10f32.powf(-6.0 / 20.0)).abs() < 1e-4);
+        // Off (flat): back as recorded, exactly.
+        rig.send(DeckCommand::Equalizer(EqLevels::FLAT));
+        assert_eq!(rig.take(100)[99], 0.8);
     }
 
     #[test]

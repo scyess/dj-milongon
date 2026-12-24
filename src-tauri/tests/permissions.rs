@@ -58,6 +58,17 @@ const LIBRARY_PERMISSIONS: &[&str] = &[
     "allow-preferences-set",
 ];
 
+/// What each equalizer window may do: listen for its output's equalizer,
+/// read and set it, and read the preferences (for the appearance).
+const EQUALIZER_PERMISSIONS: &[&str] = &[
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:webview:allow-internal-toggle-devtools",
+    "allow-equalizer-view",
+    "allow-equalizer-set",
+    "allow-preferences",
+];
+
 fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap()
 }
@@ -335,4 +346,15 @@ fn the_library_window_may_do_only_what_its_panel_needs() {
     assert_eq!(granted("library"), own);
     // Every one of its commands is an app command.
     assert!(commands_in(&granted("library")).is_subset(&declared()));
+}
+
+#[test]
+fn the_equalizer_windows_may_do_only_what_they_need() {
+    let own: BTreeSet<String> = EQUALIZER_PERMISSIONS
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    for window in ["equalizer-main", "equalizer-preview"] {
+        assert_eq!(granted(window), own, "{window}");
+    }
 }

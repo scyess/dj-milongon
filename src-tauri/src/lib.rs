@@ -119,6 +119,9 @@ pub fn app<R: Runtime>(
             commands::milonga::milonga_view,
             commands::settings::preferences,
             commands::playback::audio_volumes,
+            commands::equalizer::equalizer_view,
+            commands::equalizer::equalizer_set,
+            commands::equalizer::equalizer_window_open,
             commands::playback::audio_set_volume,
             commands::settings::preferences_set,
             commands::settings::cortina_folder,
@@ -188,9 +191,15 @@ pub fn app<R: Runtime>(
                 if window.label() == commands::DISPLAY_WINDOW {
                     let _ = app.emit_to(commands::MAIN_WINDOW, commands::DISPLAY_OPEN_EVENT, false);
                 } else if window.label() == commands::MAIN_WINDOW {
-                    // The main window closed: the display and the library's
-                    // own window go with it, so the app quits.
-                    for other in [commands::DISPLAY_WINDOW, commands::LIBRARY_WINDOW] {
+                    // The main window closed: the display, the library's own
+                    // window and the equalizers go with it, so the app quits.
+                    let [main_eq, preview_eq] = commands::equalizer::EQUALIZER_WINDOWS;
+                    for other in [
+                        commands::DISPLAY_WINDOW,
+                        commands::LIBRARY_WINDOW,
+                        main_eq,
+                        preview_eq,
+                    ] {
                         if let Some(other) = app.get_webview_window(other) {
                             let _ = other.destroy();
                         }

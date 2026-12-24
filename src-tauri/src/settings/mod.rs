@@ -13,6 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
 use crate::playback::control::FULL_VOLUME;
+use crate::playback::eq::EqLevels;
 use crate::tracks::tags::TagMapping;
 
 mod preferences;
@@ -43,7 +44,16 @@ impl Default for Volumes {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Each output's equalizer levels, remembered between launches (the
+/// owner's, 2026-12-23: each equalizer starts off, its levels kept).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Equalizers {
+    pub main: EqLevels,
+    pub preview: EqLevels,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     /// Output device ids (`None` = the system default).
@@ -59,6 +69,8 @@ pub struct Settings {
     pub preferences: Preferences,
     #[serde(default, deserialize_with = "or_default")]
     pub volumes: Volumes,
+    #[serde(default, deserialize_with = "or_default")]
+    pub equalizers: Equalizers,
     /// Which tags each track field is read from (and written back to).
     #[serde(default, deserialize_with = "or_default")]
     pub tag_mapping: TagMapping,
@@ -296,6 +308,13 @@ mod tests {
             volumes: Volumes {
                 main: 80,
                 preview: 35,
+            },
+            equalizers: Equalizers {
+                main: EqLevels {
+                    preamp: -2.5,
+                    bands: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, -15.0],
+                },
+                preview: EqLevels::FLAT,
             },
             tag_mapping: TagMapping {
                 singer: vec![TagField::Comment, TagField::Custom("Cantor".into())],

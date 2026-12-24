@@ -1,6 +1,7 @@
 //! Commands for the DJ's settings: preferences, the tag mapping, the
 //! cortina folder, the problem log and the version.
 
+use super::equalizer::EQUALIZER_WINDOWS;
 use super::milonga::milonga_changed;
 use super::*;
 
@@ -62,9 +63,15 @@ pub async fn preferences_set<R: Runtime>(
 /// The preferences changed (by the window `from`): the other window
 /// showing the library keeps them too. Each window sends them whole, so
 /// neither may hold ones older than the other's: every command that
-/// changes them tells it so, through here.
+/// changes them tells it so, through here. The equalizer windows hear of
+/// them too, for the appearance (they never change them).
 fn preferences_changed<R: Runtime>(app: &AppHandle<R>, from: &str, kept: &Preferences) {
     emit_others(app, Some(from), PREFERENCES_EVENT, kept);
+    for label in EQUALIZER_WINDOWS {
+        if app.get_webview_window(label).is_some() {
+            let _ = app.emit_to(label, PREFERENCES_EVENT, kept);
+        }
+    }
 }
 
 /// At startup: the appearance the DJ chose last time.
@@ -83,11 +90,11 @@ pub fn apply_saved_appearance<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Gives the system's parts of the app the DJ's appearance: on macOS the
-/// whole app (title bars, menus, dialogs), on Windows the main window's
-/// title bar and menu. The page sets its own colors from the same choice.
-/// Best effort: the page still changes.
+/// whole app (title bars, menus, dialogs), on Windows each window's title
+/// bar and menu. The page sets its own colors from the same choice. Best
+/// effort: the page still changes.
 pub fn apply_appearance<R: Runtime>(app: &AppHandle<R>, appearance: Appearance) {
-    for page in PAGES {
+    for page in PAGES.into_iter().chain(EQUALIZER_WINDOWS) {
         if let Some(window) = app.get_webview_window(page)
             && let Err(err) = window.set_theme(state::window_theme(appearance))
         {

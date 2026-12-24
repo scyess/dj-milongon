@@ -1,3 +1,4 @@
+import { FLAT } from "../equalizer/levels";
 import type { AudioDevicesView } from "../ipc/bindings/AudioDevicesView";
 import type { NowPlaying } from "../ipc/bindings/NowPlaying";
 import type { PlaybackView } from "../ipc/bindings/PlaybackView";
@@ -43,5 +44,6 @@ export function playerHandlers() {
     preview_view: () => null,
     audio_devices: () => DEVICES,
     audio_volumes: () => ({ main: 100, preview: 100 }),
+    equalizer_view: () => ({ on: false, levels: FLAT }),
   };
 }

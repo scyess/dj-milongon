@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 use super::control::{DeckDriver, DeckLink, PlaybackError, millis};
 use super::deck::{DeckCommand, DeckEvent, Token};
+use super::eq::EqState;
 use super::loader::Loader;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -50,6 +51,15 @@ impl Preview {
 
     pub fn set_volume(&mut self, volume: u8) {
         self.driver.set_volume(volume);
+    }
+
+    /// The output's equalizer.
+    pub fn equalizer(&self) -> EqState {
+        self.driver.equalizer()
+    }
+
+    pub fn set_equalizer(&mut self, eq: EqState) {
+        self.driver.set_equalizer(eq);
     }
 
     /// Connects to a (new) deck, stopping any preview.

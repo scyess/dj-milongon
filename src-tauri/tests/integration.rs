@@ -726,6 +726,37 @@ fn the_library_pops_out_into_its_own_window_and_drags_a_saved_tanda_back() {
 }
 
 #[test]
+fn an_equalizer_is_set_from_its_window_heard_by_the_main_window_and_its_levels_kept() {
+    let app = TestApp::start();
+    let main = app.main();
+    invoke(&main, "equalizer_window_open", json!({ "role": "preview" })).unwrap();
+    let window = app.app.get_webview_window("equalizer-preview").unwrap();
+    let heard = events(&main, "equalizer");
+    let flat = [0.0; 10];
+    let mut levels = json!({ "preamp": -4.0, "bands": flat });
+    levels["bands"][0] = json!(20.0);
+    let set = invoke(
+        &window,
+        "equalizer_set",
+        json!({ "role": "preview", "eq": { "on": true, "levels": levels } }),
+    )
+    .unwrap();
+    // Kept within range; the main window's EQ button hears of it.
+    assert_eq!(set["levels"]["bands"][0], 15.0);
+    assert_eq!(next(&heard), json!({ "role": "preview", "state": set }));
+    assert_eq!(
+        invoke(&window, "equalizer_view", json!({ "role": "preview" })),
+        Ok(set)
+    );
+    // Its levels are kept for the next start (not that it's on).
+    let file = std::fs::read_to_string(app.dir.path().join("config/settings.json")).unwrap();
+    let file: Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(file["equalizers"]["preview"]["preamp"], -4.0);
+    // The equalizer window may not save a milonga.
+    assert!(invoke(&window, "milonga_save", json!({ "path": null })).is_err());
+}
+
+#[test]
 fn a_preference_is_saved_for_the_next_start() {
     let app = TestApp::start();
     let main = app.main();

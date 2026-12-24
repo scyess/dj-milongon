@@ -82,6 +82,9 @@ pub fn sent(deck: &Receiver<DeckCommand>) -> Vec<String> {
             DeckCommand::Stop => "stop".into(),
             DeckCommand::Seek(to) => format!("seek {}", to.as_millis()),
             DeckCommand::Volume(gain) => format!("volume {gain}"),
+            DeckCommand::Equalizer(levels) => {
+                format!("equalizer {} {:?}", levels.preamp, levels.bands)
+            }
             DeckCommand::Fade { over, then_silence } => {
                 format!(
                     "fade {} then {}",
