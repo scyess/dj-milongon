@@ -244,17 +244,25 @@ function SeekSlider({
 }) {
   const waveform = useWaveform(path);
   const [scrub, setScrub] = useState<number | null>(null);
-  // A seek sent: where to, and the report it was sent after. Until Rust
-  // reports anew, the playhead stays where it was dropped, rather than
-  // flashing back.
-  const [seeked, setSeeked] = useState<{ to: number; after: number | null } | null>(null);
-  const reported = seeked && positionMs === seeked.after ? seeked.to : positionMs;
+  // A seek sent: where to, the report it was sent after, and the track.
+  // Until Rust reports anew, the playhead stays where it was dropped,
+  // rather than flashing back; then it's forgotten (Rust tells the page
+  // once a second, so a later report, of this track or another, may say
+  // the same position again: it mustn't show the old drop then).
+  const [seeked, setSeeked] = useState<{
+    to: number;
+    after: number | null;
+    path: string | null;
+  } | null>(null);
+  const waiting = seeked !== null && positionMs === seeked.after && path === seeked.path;
+  if (seeked && !waiting) setSeeked(null);
+  const reported = waiting ? seeked.to : positionMs;
   const shown = scrub ?? reported ?? 0;
   const max = durationMs ?? 0;
   const commit = () => {
     if (scrub !== null) {
       onSeek(scrub);
-      setSeeked({ to: scrub, after: positionMs });
+      setSeeked({ to: scrub, after: positionMs, path });
     }
     setScrub(null);
   };

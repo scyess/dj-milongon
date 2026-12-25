@@ -329,6 +329,13 @@ describe("the player bar", () => {
     expect(position).toHaveValue("90000");
     await rustSends(playing({ current: nowPlaying(at, 91_000) }));
     expect(position).toHaveValue("91000");
+
+    // The next track, at the second the seek was made at: its own place,
+    // not where the playhead was dropped then.
+    const next = { kind: "track", tanda: 0, index: 1 } as const;
+    await rustSends(playing({ current: nowPlaying(next, 0) }));
+    await rustSends(playing({ current: nowPlaying(next, 10_000) }));
+    expect(position).toHaveValue("10000");
   });
 
   it("pauses and resumes; there is no stop", async () => {
