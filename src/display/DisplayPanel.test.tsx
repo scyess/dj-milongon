@@ -181,18 +181,43 @@ describe("opening the display", () => {
   });
 });
 
+/** The preview, and the display's screen in it (where the look is set). */
+const preview = (name = "Display preview, no background image") =>
+  screen.getByRole("img", { name });
+const previewScreen = (name?: string) => preview(name).firstElementChild as HTMLElement;
+
 describe("the display's look", () => {
   it("shows the milonga's look", async () => {
     await setup();
-    expect(screen.getByRole("img", { name: "No background image" })).toHaveStyle({
-      backgroundColor: "#0b0b0f",
-    });
-    expect(screen.getByText("None")).toBeInTheDocument();
+    expect(previewScreen().style.getPropertyValue("--display-bg")).toBe("#0b0b0f");
+    expect(screen.getByText("No background image")).toBeInTheDocument();
     expect(screen.getByLabelText("Font")).toHaveValue("Lobster");
     expect(screen.getByLabelText("Background Color")).toHaveValue("#0b0b0f");
     expect(screen.getByLabelText("Main Text Color")).toHaveValue("#f4f1ea");
     expect(screen.getByLabelText("Highlight Color")).toHaveValue("#e8b65c");
     expect(screen.queryByRole("button", { name: "Remove image" })).not.toBeInTheDocument();
+  });
+
+  it("previews the display with an example tanda, or cortina, shaped as its monitor", async () => {
+    const { user, select } = await setup();
+    // On the projector, 1920×1080; the example tanda, its second track playing.
+    expect(preview()).toHaveStyle({ aspectRatio: "1920 / 1080" });
+    expect(preview()).toHaveTextContent("Tango Orchestra");
+    expect(preview()).toHaveTextContent("1.First Tango▶Second Tango3.Third Tango4.Fourth Tango");
+    expect(previewScreen().querySelector(".current")).toHaveTextContent("Second Tango");
+    expect(button("Tanda")).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(button("Cortina"));
+    expect(button("Cortina")).toHaveAttribute("aria-pressed", "true");
+    expect(preview()).toHaveTextContent("Cortina");
+    expect(preview()).toHaveTextContent("Cortina Title");
+    expect(preview()).not.toHaveTextContent("First Tango");
+
+    // The laptop's screen; in a window, 16:9.
+    await user.selectOptions(select, "Built-in Retina Display (1512×982), this screen");
+    expect(preview()).toHaveStyle({ aspectRatio: "1512 / 982" });
+    await user.selectOptions(select, "In a window");
+    expect(preview()).toHaveStyle({ aspectRatio: "16 / 9" });
   });
 
   it("changes the font and colors", async () => {
@@ -285,22 +310,21 @@ describe("the display's look", () => {
     mockConvertFileSrc("macos");
     await user.click(button("Choose image…"));
     expect(await screen.findByText("salon.jpg")).toBeInTheDocument();
-    const layer = () =>
-      screen.getByRole("img", { name: "Background: salon.jpg" }).firstElementChild as HTMLElement;
-    expect(layer().style.backgroundImage).toBe(
+    const layer = () => previewScreen("Display preview, background: salon.jpg");
+    expect(layer().style.getPropertyValue("--display-image")).toBe(
       'url("asset://localhost/%2FUsers%2Fdj%2FPictures%2Fsalon.jpg")',
     );
-    expect(layer()).toHaveStyle({ opacity: "1" });
+    expect(layer().style.getPropertyValue("--display-image-opacity")).toBe("1");
 
     // The fade slider appears with an image, and fades the preview too.
     await act(async () => {
       fireEvent.change(screen.getByLabelText("Image Fade"), { target: { value: "40" } });
     });
     expect(screen.getByText("40%")).toBeInTheDocument();
-    expect(layer()).toHaveStyle({ opacity: "0.6" });
+    expect(layer().style.getPropertyValue("--display-image-opacity")).toBe("0.6");
 
     await user.click(button("Remove image"));
-    expect(screen.getByText("None")).toBeInTheDocument();
+    expect(screen.getByText("No background image")).toBeInTheDocument();
     expect(screen.queryByLabelText("Image Fade")).not.toBeInTheDocument();
     expect(saved().map(({ image, imageFade }) => [image, imageFade])).toEqual([
       ["/Users/dj/Pictures/salon.jpg", 0],

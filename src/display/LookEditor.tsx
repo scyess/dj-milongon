@@ -1,7 +1,9 @@
-import { useId, useRef, useState, type CSSProperties } from "react";
+import { useId, useRef, useState } from "react";
 import type { DisplayLook } from "../ipc/bindings/DisplayLook";
-import { imageUrl, pickDisplayImage } from "../ipc/display";
+import type { DisplayView } from "../ipc/bindings/DisplayView";
+import { pickDisplayImage } from "../ipc/display";
 import { fileName } from "../shared/path";
+import { DisplayPreview } from "./DisplayPreview";
 import { DISPLAY_FONTS } from "./fonts";
 
 function message(err: unknown): string {
@@ -18,6 +20,12 @@ interface Props {
    * is open by then); settles once Rust has it.
    */
   onChange: (look: DisplayLook, milonga: number) => Promise<void>;
+  /**
+   * What the preview shows: "example" (with a Tanda | Cortina switch: the
+   * milonga's look), or a tanda's or cortina slot's own screen (null:
+   * nothing yet).
+   */
+  preview: DisplayView | null | "example";
 }
 
 /** A look change not yet saved, and the milonga it was made in. */
@@ -29,10 +37,10 @@ interface Draft {
 /**
  * How the display looks (background image and its fade, colors, font): the
  * milonga's in the Display section, a tanda's or cortina slot's own in its
- * tab. Changes show here at once and are saved with the milonga; Rust
- * updates the display if it shows this look.
+ * tab, with a preview of the display in it. Changes show here at once and
+ * are saved with the milonga; Rust updates the display if it shows this look.
  */
-export function LookEditor({ look, milonga, onChange }: Props) {
+export function LookEditor({ look, milonga, onChange, preview }: Props) {
   const id = useId();
   const [error, setError] = useState<string | null>(null);
   /** A change not yet saved: shown instead of `look` until Rust has it. */
@@ -93,10 +101,9 @@ export function LookEditor({ look, milonga, onChange }: Props) {
   return (
     <>
       <div className="panel-field">
-        <span className="panel-field-label">Background image</span>
-        <Preview look={shown} image={look?.image ?? null} />
+        <DisplayPreview look={shown} image={look?.image ?? null} screen={preview} />
         <p className="display-image-name" title={shown.image ?? undefined}>
-          {shown.image ? fileName(shown.image) : "None"}
+          {shown.image ? fileName(shown.image) : "No background image"}
         </p>
         {shown.image && (
           <div className="display-fade">
@@ -164,29 +171,6 @@ export function LookEditor({ look, milonga, onChange }: Props) {
         </p>
       )}
     </>
-  );
-}
-
-/**
- * A small picture of the display's background: the image fitted on its
- * color, faded as on the display. `image` is the one Rust has saved: Rust lets windows load an image
- * only then, and a refused load isn't retried for the same URL.
- */
-function Preview({ look, image }: { look: DisplayLook; image: string | null }) {
-  const shown = image && look.image === image;
-  const layer: CSSProperties = {
-    backgroundImage: shown ? `url("${imageUrl(image)}")` : undefined,
-    opacity: (100 - look.imageFade) / 100,
-  };
-  return (
-    <div
-      className="display-image-preview"
-      role="img"
-      aria-label={look.image ? `Background: ${fileName(look.image)}` : "No background image"}
-      style={{ backgroundColor: look.backgroundColor }}
-    >
-      <div className="display-image-preview-layer" style={layer} />
-    </div>
   );
 }
 

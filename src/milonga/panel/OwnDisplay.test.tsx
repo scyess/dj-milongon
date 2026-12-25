@@ -1,10 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Edit } from "../../ipc/bindings/Edit";
 import type { MilongaView } from "../../ipc/bindings/MilongaView";
 import type { OwnLook } from "../../ipc/bindings/OwnLook";
-import { LOOK } from "../../test/display";
+import type { PlayPos } from "../../ipc/bindings/PlayPos";
+import { LOOK, displayHandlers } from "../../test/display";
 import {
   createFakeDrop,
   fakeBackend,
@@ -29,7 +30,7 @@ vi.mock("../../ipc/fileDrop", () => ({
 async function setup() {
   const user = userEvent.setup();
   let view: MilongaView = makeView({
-    tandas: [makeTanda(["Recuerdo"]), makeTanda(["Bahía Blanca"])],
+    tandas: [makeTanda(["Recuerdo", "Pensalo bien"]), makeTanda(["Bahía Blanca"])],
     cortinas: [makeTrackView({ title: "Fly me to the moon" })],
   });
   const choose = (own: OwnLook, useMilonga: boolean): OwnLook => ({
@@ -37,6 +38,36 @@ async function setup() {
     look: own.look ?? (useMilonga ? null : view.display),
   });
   const calls = fakeBackend({
+    ...displayHandlers(),
+    // As Rust's `display_view` would show the tanda or cortina.
+    display_preview: ({ at }) => {
+      const pos = at as PlayPos;
+      return pos.kind === "track"
+        ? {
+            kind: "tanda",
+            info: {
+              orchestra: "Real Orchestra",
+              singer: null,
+              years: null,
+              genre: null,
+              style: null,
+            },
+            tracks: view.tandas[pos.tanda].tracks.map((t) => ({
+              title: t.track.title,
+              orchestra: null,
+            })),
+            current: pos.index,
+            previous: null,
+            next: null,
+          }
+        : {
+            kind: "cortina",
+            title: "Fly me to the moon",
+            artist: null,
+            previous: null,
+            next: null,
+          };
+    },
     milonga_view: () => view,
     milonga_edit: ({ edit }) => {
       const e = edit as Edit;
@@ -61,7 +92,8 @@ async function setup() {
   render(<MilongaPane />);
   await screen.findByRole("region", { name: "Tanda 1" });
   const edits = () => calls.filter((c) => c.cmd === "milonga_edit").map((c) => c.args.edit);
-  return { user, edits };
+  const previewed = () => calls.filter((c) => c.cmd === "display_preview").map((c) => c.args.at);
+  return { user, edits, previewed };
 }
 
 const details = () => within(screen.getByRole("complementary", { name: "Details" }));
@@ -107,5 +139,45 @@ describe("a tanda's or cortina's own display", () => {
     await user.click(box());
     expect(edits()).toEqual([{ kind: "setCortinaUsesMilongaLook", slot: 0, useMilonga: false }]);
     expect(section().getByLabelText("Background Color")).toHaveValue(LOOK.backgroundColor);
+  });
+
+  it("previews the tanda's own screen as it plays, with no example to switch to", async () => {
+    const { user, previewed } = await setup();
+    await user.click(screen.getByRole("heading", { name: "Tanda 2" }));
+    await user.click(box());
+    const preview = section().getByRole("img", { name: /^Display preview/ });
+    await waitFor(() => expect(preview).toHaveTextContent("Real Orchestra"));
+    // Its only track, playing.
+    expect(previewed()).toContainEqual({ kind: "track", tanda: 1, index: 0 });
+    expect(preview.querySelector(".current")).toHaveTextContent("Bahía Blanca");
+    expect(section().queryByRole("group", { name: "Preview shows" })).not.toBeInTheDocument();
+  });
+
+  it("previews a longer tanda at its second track, and each tanda its own", async () => {
+    const { user, previewed } = await setup();
+    await user.click(screen.getByRole("heading", { name: "Tanda 1" }));
+    await user.click(box());
+    const preview = () => section().getByRole("img", { name: /^Display preview/ });
+    await waitFor(() =>
+      expect(preview().querySelector(".current")).toHaveTextContent("Pensalo bien"),
+    );
+    expect(previewed()).toContainEqual({ kind: "track", tanda: 0, index: 1 });
+    expect(preview().querySelector(".played")).toHaveTextContent("Recuerdo");
+
+    // Another tanda: never the last one's tracks meanwhile.
+    await user.click(screen.getByRole("heading", { name: "Tanda 2" }));
+    await user.click(box());
+    expect(preview()).not.toHaveTextContent("Recuerdo");
+    await waitFor(() => expect(preview()).toHaveTextContent("Bahía Blanca"));
+  });
+
+  it("previews a cortina slot's own screen", async () => {
+    const { user, previewed } = await setup();
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    await user.click(box());
+    const preview = section().getByRole("img", { name: /^Display preview/ });
+    await waitFor(() => expect(preview).toHaveTextContent("Fly me to the moon"));
+    expect(previewed()).toContainEqual({ kind: "cortina", slot: 0 });
+    expect(section().queryByRole("group", { name: "Preview shows" })).not.toBeInTheDocument();
   });
 });

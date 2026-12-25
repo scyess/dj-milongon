@@ -1,0 +1,186 @@
+/*
+ * The display's screen: read from across a dance floor, often on a
+ * projector. Dark by default (a bright screen in a dim room dazzles), and
+ * sized from its box (container units: `cqmin`, a percent of its smaller
+ * side), so it fills any screen in the display window (no container there:
+ * the window's own size) and scales exactly in the side panel's preview (a
+ * container: `.display-preview`). The milonga's look (font, colors,
+ * background) arrives as the custom properties set in look.ts; these are
+ * the defaults until it does.
+ */
+@import "./fonts.css";
+
+.display,
+.display * {
+  box-sizing: border-box;
+}
+
+.display {
+  --display-font: "Lobster", cursive;
+  --display-text: #f4f1ea;
+  --display-muted: #a29e96;
+  --display-dim: #6c6963;
+  --display-accent: #e8b65c;
+  --display-bg: #0b0b0f;
+  --display-image: none;
+  --display-image-opacity: 1;
+
+  /* Nothing to select on the dancers' screen: a double-click (which leaves
+     full screen) would otherwise highlight a word. */
+  -webkit-user-select: none;
+  user-select: none;
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4cqmin;
+  padding: 4cqmin 5cqmin;
+  text-align: center;
+  color: var(--display-text);
+  font-family: var(--display-font);
+  /* Don't fake bold or italic in fonts that have no such face (Lobster). */
+  font-synthesis: none;
+  line-height: normal;
+  background: var(--display-bg);
+  /* Its own stacking context, so the image layer sits under all its content. */
+  isolation: isolate;
+  cursor: none;
+}
+
+/*
+ * The whole image, as large as fits, on its own layer so it can fade into
+ * the background color without fading the text.
+ */
+.display::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--display-image) center / contain no-repeat;
+  opacity: var(--display-image-opacity);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Out of full screen the DJ is moving the window around: show the pointer. */
+.display.windowed {
+  cursor: auto;
+}
+
+/* The tandas before and after at the top and bottom, what's playing between. */
+.display-tanda,
+.display-cortina {
+  justify-content: space-between;
+}
+
+.display-label {
+  color: var(--display-accent);
+  font-size: 3cqmin;
+  margin: 0;
+}
+
+.display-header h1,
+.display-header p,
+.display-now h1,
+.display-now p {
+  margin: 0;
+}
+
+.display-orchestra {
+  font-size: 9cqmin;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.display-singer {
+  font-size: 5.5cqmin;
+  margin-top: 1cqmin;
+}
+
+.display-details {
+  color: var(--display-muted);
+  font-size: 4cqmin;
+  margin-top: 1cqmin;
+}
+
+/* Two columns read top to bottom; --rows is set from the track count. */
+.display-tracks {
+  list-style: none;
+  margin: 5cqmin 0 0;
+  padding: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--rows, 2), auto);
+  grid-auto-columns: fit-content(42cqw);
+  justify-content: center;
+  column-gap: 8cqmin;
+  row-gap: 2.5cqmin;
+  font-size: 4.6cqmin;
+  text-align: left;
+}
+
+/* Number, then title; anything more about the track goes under the title. */
+.display-tracks li {
+  display: grid;
+  grid-template-columns: 1.8em auto;
+  align-items: baseline;
+  font-weight: 700;
+}
+
+.display-track-number {
+  grid-row: 1 / span 2;
+}
+
+.display-track-orchestra {
+  grid-column: 2;
+  color: var(--display-muted);
+  font-size: 0.6em;
+  font-weight: 400;
+}
+
+.display-tracks li.played {
+  color: var(--display-dim);
+}
+
+.display-tracks li.current {
+  color: var(--display-accent);
+}
+
+.display-around {
+  min-height: 4cqmin;
+  display: flex;
+  align-items: baseline;
+  gap: 3cqmin;
+  color: var(--display-muted);
+  font-size: 3cqmin;
+}
+
+.display-previous {
+  justify-content: flex-start;
+}
+
+.display-next {
+  justify-content: flex-end;
+}
+
+/* "Cortina", then the cortina's title (highlighted) and artist (quieter). */
+.display-cortina-heading {
+  font-size: 7cqmin;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.display-now .display-cortina-title {
+  margin-top: 8cqmin;
+  color: var(--display-accent);
+  font-size: 6.5cqmin;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.display-now .display-cortina-artist {
+  margin-top: 1.5cqmin;
+  color: var(--display-muted);
+  font-size: 4.5cqmin;
+  font-weight: 700;
+}

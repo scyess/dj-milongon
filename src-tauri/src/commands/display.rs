@@ -46,6 +46,22 @@ pub(super) fn close_display<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// What the display would show while the open milonga's item at `at`
+/// plays (a tanda's track, or a cortina slot): the preview of a tanda's or
+/// slot's own look, in its tab's Display section. Nothing it plays changes.
+#[tauri::command]
+pub async fn display_preview<R: Runtime>(
+    app: AppHandle<R>,
+    at: PlayPos,
+) -> Result<DisplayView, CommandError> {
+    blocking(app, move |state| {
+        // The session's lock only while its view is made.
+        let view = state.session()?.view();
+        Ok(crate::display::display_view(&view, Some(at)))
+    })
+    .await
+}
+
 /// What the display window shows now (it asks once when it opens, then
 /// follows the `display` event).
 #[tauri::command]

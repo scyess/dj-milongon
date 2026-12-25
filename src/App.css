@@ -215,18 +215,48 @@ html {
 }
 
 /* A 16:9 picture of the display's background: the color, the image on it. */
-.display-image-preview {
-  aspect-ratio: 16 / 9;
+/* The display, small: its screen (screen.css) sized from this box. */
+.display-preview {
+  container-type: size;
+  width: 100%;
   border: 1px solid var(--border);
   border-radius: 4px;
   overflow: hidden;
 }
 
-.display-image-preview-layer {
-  height: 100%;
-  background-position: center;
-  background-size: contain;
-  background-repeat: no-repeat;
+.display-preview .display {
+  cursor: inherit;
+}
+
+/* Tanda | Cortina, under the milonga's preview: text links, the one shown
+   plain. */
+.display-preview-switch {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.display-preview-switch button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.display-preview-switch button:hover {
+  text-decoration: underline;
+}
+
+.display-preview-switch button[aria-pressed="true"] {
+  color: var(--text);
+  cursor: default;
+  text-decoration: none;
 }
 
 .display-fade {

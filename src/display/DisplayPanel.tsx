@@ -34,7 +34,7 @@ export function DisplayPanel({ look, milonga, onChange }: Props) {
         </button>
       </div>
       <DisplayOnField id="field-display-on" />
-      <LookEditor look={look} milonga={milonga} onChange={onChange} />
+      <LookEditor look={look} milonga={milonga} onChange={onChange} preview="example" />
       {display.error && (
         <p className="panel-error" role="status">
           {display.error}

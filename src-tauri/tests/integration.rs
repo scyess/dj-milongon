@@ -502,6 +502,22 @@ fn the_dancers_display_gets_what_to_show() {
 }
 
 #[test]
+fn a_tandas_own_look_is_previewed_with_what_the_display_would_show() {
+    let app = TestApp::start();
+    let main = app.main();
+    drop_tracks(&main, &[&app.track("tagged.mp3")]);
+    let at = json!({ "kind": "track", "tanda": 0, "index": 0 });
+    let view = invoke(&main, "display_preview", json!({ "at": at })).unwrap();
+    assert_eq!(view["kind"], "tanda");
+    assert_eq!(view["current"], 0);
+    assert_eq!(view["tracks"].as_array().map(Vec::len), Some(1));
+    // Nothing plays for it, and the dancers' display may not ask.
+    let playback = invoke(&main, "playback_view", json!({})).unwrap();
+    assert_eq!(playback["state"], "stopped");
+    assert!(invoke(&app.display(), "display_preview", json!({ "at": at })).is_err());
+}
+
+#[test]
 fn a_track_dropped_into_the_milonga_joins_the_library_kept_for_the_next_start() {
     let app = TestApp::start();
     let main = app.main();

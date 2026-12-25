@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { DisplayLook } from "./bindings/DisplayLook";
 import type { DisplaySetup } from "./bindings/DisplaySetup";
 import type { DisplayView } from "./bindings/DisplayView";
+import type { PlayPos } from "./bindings/PlayPos";
 
 /**
  * Typed wrappers for the display window's commands and events in
@@ -13,6 +14,14 @@ import type { DisplayView } from "./bindings/DisplayView";
 /** What the display window shows now. */
 export function getDisplay(): Promise<DisplayView> {
   return invoke<DisplayView>("display_view");
+}
+
+/**
+ * What the display would show while the open milonga's item at `at` plays
+ * (a tanda's track, or a cortina slot): for the preview of its own look.
+ */
+export function getDisplayPreview(at: PlayPos): Promise<DisplayView> {
+  return invoke<DisplayView>("display_preview", { at });
 }
 
 /** Rust sends the display window a new view whenever what it shows changes. */

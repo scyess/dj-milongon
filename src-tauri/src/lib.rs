@@ -194,6 +194,7 @@ pub fn app<R: Runtime>(
             commands::playback::audio_devices,
             commands::playback::audio_set_device,
             commands::display::display_view,
+            commands::display::display_preview,
             commands::display::display_setup,
             commands::display::display_open,
             commands::display::display_close,
