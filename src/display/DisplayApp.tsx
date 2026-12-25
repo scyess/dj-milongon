@@ -88,28 +88,34 @@ function useFullscreen(): boolean | null {
 }
 
 /**
- * How long after going full screen a double-click is ignored: one on the
- * Full screen button would otherwise take it straight back out.
+ * How long after going in or out of full screen a double-click is ignored:
+ * one on the Full screen button would otherwise take it straight back out,
+ * and one that just switched mustn't switch back.
  */
 export const DOUBLE_CLICK_GRACE_MS = 600;
 
 /**
- * Esc, or a double-click anywhere, takes the window out of full screen. Esc
- * as on macOS, where the page handles it too (so the system doesn't act on
- * it as well); Windows has no key of its own for it.
+ * Esc takes the window out of full screen (as on macOS, where the page
+ * handles it too, so the system doesn't act on it as well; Windows has no
+ * key of its own for it). A double-click anywhere switches: out of full
+ * screen, or into it from a window (the owner's, 2026-12-24). Not known
+ * yet (`null`): neither.
  */
-function useLeaveFullscreenOnEscOrDoubleClick(fullscreen: boolean) {
+function useFullscreenGestures(fullscreen: boolean | null) {
   useEffect(() => {
-    if (!fullscreen) return;
+    if (fullscreen === null) return;
     const since = Date.now();
-    const leave = () => void leaveDisplayFullscreen().catch(() => {});
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.repeat) return;
+      if (!fullscreen || event.key !== "Escape" || event.repeat) return;
       event.preventDefault();
-      leave();
+      void leaveDisplayFullscreen().catch(() => {});
     };
-    const onDoubleClick = () => {
-      if (Date.now() - since >= DOUBLE_CLICK_GRACE_MS) leave();
+    const onDoubleClick = (event: MouseEvent) => {
+      if (Date.now() - since < DOUBLE_CLICK_GRACE_MS) return;
+      // The Full screen button double-clicked: its first click did it.
+      if (event.target instanceof Element && event.target.closest(".display-fullscreen")) return;
+      const change = fullscreen ? leaveDisplayFullscreen : makeDisplayFullscreen;
+      void change().catch(() => {});
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("dblclick", onDoubleClick);
@@ -130,7 +136,7 @@ export function DisplayApp() {
   const view = useFromRust<DisplayView>({ kind: "idle" }, getDisplay, onDisplay);
   const look = useFromRust<DisplayLook | null>(null, getDisplayLook, onDisplayLook);
   const fullscreen = useFullscreen();
-  useLeaveFullscreenOnEscOrDoubleClick(fullscreen === true);
+  useFullscreenGestures(fullscreen);
 
   const style = look ? lookStyle(look, look.image ? imageUrl(look.image) : null) : undefined;
   const windowed = fullscreen === false;

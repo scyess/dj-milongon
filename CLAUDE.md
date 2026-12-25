@@ -44,7 +44,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
   - The milonga's gap setting (No gap, Fixed, Minimum) adds silence after every track of a tanda, whatever follows (the next track, a cortina, the next tanda); never after a cortina (owner's rule, 2026-12-14).
   - Each milonga has its own fade time, saved in its file. A new milonga (or one opened from a file without one) starts with the app's default fade time (Settings; 3 s to start); changing that default changes no milonga.
 - **Track overrides:** metadata edits are saved in the milonga by default. They are written to the audio file's tags **only** through an explicit "Write changes back to original file" action. Never write tags as a side effect.
-- **Display window:** a second window, usually fullscreen on another monitor, for the dancers.
+- **Display window:** a second window, usually fullscreen on another monitor, for the dancers. Esc leaves full screen; a double-click anywhere switches between full screen and a window, both ways.
   - During a tanda: the tanda header, the tracks numbered (up to three one per line, more in two columns; centered, their numbers in line) with the playing one highlighted (its number becomes ▶), and the previous and next tandas' headers. A track's orchestra appears under it only if it differs from the tanda's.
   - During a cortina: a "Cortina" heading, the cortina's title (highlighted, exactly as tagged) and artist, and the previous and next tandas' headers, placed as during a tanda.
   - Every header field (orchestra, singer, years, style, genre, in that order) shows only when the tanda has it.

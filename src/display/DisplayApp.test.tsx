@@ -258,7 +258,7 @@ describe("the display window", () => {
     expect(calls.filter((c) => c.cmd === "display_leave_fullscreen")).toHaveLength(1);
   });
 
-  it("leaves full screen on a double-click anywhere, and only in full screen", async () => {
+  it("switches between full screen and a window on a double-click anywhere", async () => {
     let clock = 0;
     vi.spyOn(Date, "now").mockImplementation(() => clock);
     const user = userEvent.setup();
@@ -277,28 +277,51 @@ describe("the display window", () => {
     await screen.findByRole("region", { name: "Now playing" });
     await act(async () => {});
     const leaving = () => calls.filter((c) => c.cmd === "display_leave_fullscreen");
+    const entering = () => calls.filter((c) => c.cmd === "display_fullscreen");
 
     clock = DOUBLE_CLICK_GRACE_MS;
     await user.dblClick(screen.getByText("Bahía Blanca"));
     expect(leaving()).toHaveLength(1);
     await act(async () => fireEvent(window, new Event("resize")));
-    const button = screen.getByRole("button", { name: "Full screen" });
+    expect(screen.getByRole("button", { name: "Full screen" })).toBeInTheDocument();
 
-    // In a window, a double-click does nothing.
-    await user.dblClick(screen.getByText("Bahía Blanca"));
-    expect(leaving()).toHaveLength(1);
-
-    // The Full screen button double-clicked: the second click lands once
-    // it's full screen, and doesn't take it back out.
-    await user.click(button);
+    // In a window: just after leaving, a double-click does nothing; later,
+    // it goes back to full screen.
+    fireEvent.dblClick(screen.getByRole("main"));
+    expect(entering()).toHaveLength(0);
+    clock += DOUBLE_CLICK_GRACE_MS;
+    fireEvent.dblClick(screen.getByRole("main"));
+    expect(entering()).toHaveLength(1);
     await act(async () => fireEvent(window, new Event("resize")));
     expect(screen.queryByRole("button", { name: "Full screen" })).not.toBeInTheDocument();
-    fireEvent.dblClick(screen.getByRole("main"));
-    expect(leaving()).toHaveLength(1);
-    // Later, a double-click on empty space does.
+
+    // Out again, then the Full screen button double-clicked: its clicks
+    // each press it (asking twice is harmless); the double-click itself
+    // neither asks again nor takes it back out.
     clock += DOUBLE_CLICK_GRACE_MS;
     fireEvent.dblClick(screen.getByRole("main"));
     expect(leaving()).toHaveLength(2);
+    await act(async () => fireEvent(window, new Event("resize")));
+    clock += DOUBLE_CLICK_GRACE_MS;
+    await user.dblClick(screen.getByRole("button", { name: "Full screen" }));
+    expect(entering()).toHaveLength(3);
+    await act(async () => fireEvent(window, new Event("resize")));
+    expect(screen.queryByRole("button", { name: "Full screen" })).not.toBeInTheDocument();
+    fireEvent.dblClick(screen.getByRole("main"));
+    expect(leaving()).toHaveLength(2);
+    // Later, a double-click on empty space does.
+    clock += DOUBLE_CLICK_GRACE_MS;
+    fireEvent.dblClick(screen.getByRole("main"));
+    expect(leaving()).toHaveLength(3);
+  });
+
+  it("neither switches nor leaves before it knows whether it's full screen", async () => {
+    const calls = setup(diSarli, { display_is_fullscreen: () => new Promise(() => {}) });
+    await screen.findByRole("region", { name: "Now playing" });
+    fireEvent.dblClick(screen.getByRole("main"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(calls.some((c) => c.cmd === "display_fullscreen")).toBe(false);
+    expect(calls.some((c) => c.cmd === "display_leave_fullscreen")).toBe(false);
   });
 
   it("ignores other keys, and Esc held down", async () => {

@@ -25,7 +25,7 @@
   --display-image: none;
   --display-image-opacity: 1;
 
-  /* Nothing to select on the dancers' screen: a double-click (which leaves
+  /* Nothing to select on the dancers' screen: a double-click (which switches
      full screen) would otherwise highlight a word. */
   -webkit-user-select: none;
   user-select: none;
