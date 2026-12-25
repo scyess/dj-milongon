@@ -214,7 +214,6 @@ html {
   gap: 8px;
 }
 
-/* A 16:9 picture of the display's background: the color, the image on it. */
 /* The display, small: its screen (screen.css) sized from this box. */
 .display-preview {
   container-type: size;
@@ -224,7 +223,9 @@ html {
   overflow: hidden;
 }
 
+/* Sized from this box, not the window (screen.css's unit). */
 .display-preview .display {
+  --display-vmin: 1cqmin;
   cursor: inherit;
 }
 

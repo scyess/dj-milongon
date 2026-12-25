@@ -92,7 +92,6 @@ describe("the display window", () => {
     expect(tracks[2]).toHaveTextContent(/^3\.Corazón$/);
     // Three tracks: one per line.
     expect(now.getByRole("list")).toHaveStyle({ "--rows": "3" });
-    expect(now.getByRole("list")).toHaveClass("single");
 
     expect(screen.getByRole("region", { name: "Previous Tanda" })).toHaveTextContent(
       "Osvaldo Pugliese · Traditional · Vals",
@@ -108,7 +107,6 @@ describe("the display window", () => {
     const now = within(await screen.findByRole("region", { name: "Now playing" }));
     const list = now.getByRole("list");
     expect(list).toHaveStyle({ "--rows": "2" });
-    expect(list).not.toHaveClass("single");
     expect(now.getAllByRole("listitem")).toHaveLength(4);
   });
 

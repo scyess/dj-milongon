@@ -1,12 +1,11 @@
 /*
  * The display's screen: read from across a dance floor, often on a
  * projector. Dark by default (a bright screen in a dim room dazzles), and
- * sized from its box (container units: `cqmin`, a percent of its smaller
- * side), so it fills any screen in the display window (no container there:
- * the window's own size) and scales exactly in the side panel's preview (a
- * container: `.display-preview`). The milonga's look (font, colors,
- * background) arrives as the custom properties set in look.ts; these are
- * the defaults until it does.
+ * sized in percents of the window's smaller side (`--display-vmin`), so it
+ * fills any screen; the side panel's preview makes it its box's (a container
+ * unit), so it scales exactly.
+ * The milonga's look (font, colors, background) arrives as the custom
+ * properties set in look.ts; these are the defaults until it does.
  */
 @import "./fonts.css";
 
@@ -24,6 +23,10 @@
   --display-bg: #0b0b0f;
   --display-image: none;
   --display-image-opacity: 1;
+  /* The unit everything is sized in: a percent of the window's smaller
+     side, as the display window always was; the side panel's preview
+     makes it its box's (App.css: a container unit). */
+  --display-vmin: 1vmin;
 
   /* Nothing to select on the dancers' screen: a double-click (which switches
      full screen) would otherwise highlight a word. */
@@ -34,8 +37,8 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4cqmin;
-  padding: 4cqmin 5cqmin;
+  gap: calc(4 * var(--display-vmin));
+  padding: calc(4 * var(--display-vmin)) calc(5 * var(--display-vmin));
   text-align: center;
   color: var(--display-text);
   font-family: var(--display-font);
@@ -75,7 +78,7 @@
 
 .display-label {
   color: var(--display-accent);
-  font-size: 3cqmin;
+  font-size: calc(3 * var(--display-vmin));
   margin: 0;
 }
 
@@ -87,58 +90,74 @@
 }
 
 .display-orchestra {
-  font-size: 9cqmin;
+  font-size: calc(9 * var(--display-vmin));
   font-weight: 700;
   line-height: 1.15;
 }
 
 .display-singer {
-  font-size: 5.5cqmin;
-  margin-top: 1cqmin;
+  font-size: calc(5.5 * var(--display-vmin));
+  margin-top: calc(1 * var(--display-vmin));
 }
 
 .display-details {
   color: var(--display-muted);
-  font-size: 4cqmin;
-  margin-top: 1cqmin;
+  font-size: calc(4 * var(--display-vmin));
+  margin-top: calc(1 * var(--display-vmin));
 }
 
 /* Two columns read top to bottom (one for three tracks or fewer); --rows is
-   set from the track count. */
+   set from the track count. Each column as wide as its longest title, the
+   pair centered; a title wraps only once there's no room left (the owner's,
+   2026-12-25): the columns then share the width, the narrower keeping what
+   it needs, so they never run off the screen. */
 .display-tracks {
   list-style: none;
-  margin: 5cqmin 0 0;
+  margin: calc(5 * var(--display-vmin)) 0 0;
   padding: 0;
   display: grid;
   grid-auto-flow: column;
   grid-template-rows: repeat(var(--rows, 2), auto);
-  grid-auto-columns: fit-content(42cqw);
+  grid-auto-columns: auto;
   justify-content: center;
-  column-gap: 8cqmin;
-  row-gap: 2.5cqmin;
-  font-size: 4.6cqmin;
+  column-gap: calc(8 * var(--display-vmin));
+  row-gap: calc(2.5 * var(--display-vmin));
+  font-size: calc(4.6 * var(--display-vmin));
   text-align: left;
 }
 
-/* One column (three tracks or fewer): a title may take most of the width. */
-.display-tracks.single {
-  grid-auto-columns: fit-content(84cqw);
-}
-
-/* Number, then title; anything more about the track goes under the title. */
+/*
+ * Number, then title, a title too long for one line wrapping under itself
+ * (a hanging indent), and anything more about the track under the title.
+ * Plain lines, not a grid in each: WebKit (the app's windows) doesn't lay
+ * out a grid inside the list's grid again when its text changes size, so
+ * the columns kept the widths of the font before the display's arrived, or
+ * of the window before it was resized (2026-12-25: titles wrapping in
+ * narrow columns; columns off the screen's edge).
+ */
 .display-tracks li {
-  display: grid;
-  grid-template-columns: 1.8em auto;
-  align-items: baseline;
+  /* Narrower than its longest word, if need be, rather than push the
+     columns off the screen: a word wider than its whole column (a title's,
+     an orchestra's) then breaks rather than run into the next column, so
+     the gap between them always stays. Otherwise text wraps only between
+     its words. */
+  min-width: 0;
+  overflow-wrap: break-word;
+  padding-left: 1.8em;
   font-weight: 700;
 }
 
+/* In the indent, taking no room on the line, and never a line of its own
+   (a float: a line never breaks after it, however long the title's first
+   word). */
 .display-track-number {
-  grid-row: 1 / span 2;
+  float: left;
+  width: 1.8em;
+  margin-left: -1.8em;
 }
 
 .display-track-orchestra {
-  grid-column: 2;
+  display: block;
   color: var(--display-muted);
   font-size: 0.6em;
   font-weight: 400;
@@ -153,12 +172,12 @@
 }
 
 .display-around {
-  min-height: 4cqmin;
+  min-height: calc(4 * var(--display-vmin));
   display: flex;
   align-items: baseline;
-  gap: 3cqmin;
+  gap: calc(3 * var(--display-vmin));
   color: var(--display-muted);
-  font-size: 3cqmin;
+  font-size: calc(3 * var(--display-vmin));
 }
 
 .display-previous {
@@ -171,22 +190,22 @@
 
 /* "Cortina", then the cortina's title (highlighted) and artist (quieter). */
 .display-cortina-heading {
-  font-size: 7cqmin;
+  font-size: calc(7 * var(--display-vmin));
   font-weight: 700;
   line-height: 1.15;
 }
 
 .display-now .display-cortina-title {
-  margin-top: 8cqmin;
+  margin-top: calc(8 * var(--display-vmin));
   color: var(--display-accent);
-  font-size: 6.5cqmin;
+  font-size: calc(6.5 * var(--display-vmin));
   font-weight: 700;
   line-height: 1.15;
 }
 
 .display-now .display-cortina-artist {
-  margin-top: 1.5cqmin;
+  margin-top: calc(1.5 * var(--display-vmin));
   color: var(--display-muted);
-  font-size: 4.5cqmin;
+  font-size: calc(4.5 * var(--display-vmin));
   font-weight: 700;
 }

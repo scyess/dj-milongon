@@ -52,13 +52,9 @@ const ONE_COLUMN_MAX = 3;
  */
 function Tracks({ tracks, current }: { tracks: DisplayTrack[]; current: number | null }) {
   if (tracks.length === 0) return null;
-  const single = tracks.length <= ONE_COLUMN_MAX;
-  const rows = single ? tracks.length : Math.ceil(tracks.length / 2);
+  const rows = tracks.length <= ONE_COLUMN_MAX ? tracks.length : Math.ceil(tracks.length / 2);
   return (
-    <ol
-      className={single ? "display-tracks single" : "display-tracks"}
-      style={{ "--rows": rows } as CSSProperties}
-    >
+    <ol className="display-tracks" style={{ "--rows": rows } as CSSProperties}>
       {tracks.map((track, i) => (
         <li key={i} className={trackClass(i, current)} aria-current={i === current || undefined}>
           <span className="display-track-number" aria-hidden="true">

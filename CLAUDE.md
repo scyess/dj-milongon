@@ -143,7 +143,7 @@ src/
                         (opening the window, and the look; App passes it to the side panel) and the 🖥️ by the milonga's name
                         (App passes it to the pane), sharing the window's state (useDisplayWindow.ts: one store); DisplayScreen.tsx
                         and screen.css: the display's screen, shared by the window and the Display sections' preview (DisplayPreview.tsx;
-                        sized in container units, so it scales to the preview's box)
+                        sized in a unit each sets, `--display-vmin`: the window's in the display window, the preview's box's in the preview)
 ```
 
 Rules:
