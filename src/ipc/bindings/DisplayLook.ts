@@ -30,4 +30,13 @@ textColor: string,
 /**
  * The playing track and the labels, as `#rrggbb`.
  */
-highlightColor: string, };
+highlightColor: string, 
+/**
+ * The size of what's playing (the tanda's header and tracks, or the
+ * cortina), in percent of its usual size (50 to 200: `TEXT_SIZES`).
+ */
+mainTextSize: number, 
+/**
+ * The size of the tandas before and after, in the corners, likewise.
+ */
+cornerTextSize: number, };

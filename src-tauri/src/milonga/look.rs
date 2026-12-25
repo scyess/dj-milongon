@@ -1,5 +1,5 @@
 //! How the display window looks for a milonga: its background (a color, and
-//! an image fitted inside it), its font and its text colors. Saved in the
+//! an image fitted inside it), its font, its text colors and sizes. Saved in the
 //! milonga file, so each event keeps its own look.
 //!
 //! In the file (only when it isn't the default look; `image` only if there is one):
@@ -11,6 +11,8 @@
 //!   font: Cinzel
 //!   textColor: '#ffffff'
 //!   highlightColor: '#e8b65c'
+//!   mainTextSize: 120
+//!   cornerTextSize: 80
 //! ```
 
 use std::path::Path;
@@ -21,6 +23,10 @@ use ts_rs::TS;
 
 /// The image types the display can show (the file dialog offers the same).
 pub const IMAGE_EXTENSIONS: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "heic"];
+
+/// How small and how large the display's text may be set, in percent of
+/// its usual size.
+pub const TEXT_SIZES: std::ops::RangeInclusive<u8> = 50..=200;
 
 /// Missing fields take their defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -33,7 +39,7 @@ pub struct DisplayLook {
     pub image: Option<String>,
     /// How far the image fades into the background color, in percent
     /// (0: as it is, 100: gone), so it doesn't wash out the text.
-    #[serde(deserialize_with = "any_fade")]
+    #[serde(deserialize_with = "any_percent")]
     pub image_fade: u8,
     /// The screen's color, around the image (or everywhere, without one),
     /// as `#rrggbb`.
@@ -45,6 +51,13 @@ pub struct DisplayLook {
     pub text_color: String,
     /// The playing track and the labels, as `#rrggbb`.
     pub highlight_color: String,
+    /// The size of what's playing (the tanda's header and tracks, or the
+    /// cortina), in percent of its usual size (50 to 200: `TEXT_SIZES`).
+    #[serde(deserialize_with = "any_percent")]
+    pub main_text_size: u8,
+    /// The size of the tandas before and after, in the corners, likewise.
+    #[serde(deserialize_with = "any_percent")]
+    pub corner_text_size: u8,
 }
 
 impl Default for DisplayLook {
@@ -56,23 +69,26 @@ impl Default for DisplayLook {
             font: "Lobster".to_owned(),
             text_color: "#f4f1ea".to_owned(),
             highlight_color: "#e8b65c".to_owned(),
+            main_text_size: 100,
+            corner_text_size: 100,
         }
     }
 }
 
-/// Reads a fade that isn't a whole number from 0 to 255 (`-5`, `40%`, `300`
-/// in a hand-edited file) as 255, which [`DisplayLook::check`] refuses, so
-/// the file loads with the default look instead of failing to load.
-fn any_fade<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
+/// Reads a percentage (a fade, a text size) that isn't a whole number from
+/// 0 to 255 (`-5`, `40%`, `300` in a hand-edited file) as 255, which
+/// [`DisplayLook::check`] refuses, so the file loads with the default look
+/// instead of failing to load.
+fn any_percent<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
-    enum Fade {
-        Percent(u8),
+    enum Percent {
+        Whole(u8),
         Other(serde::de::IgnoredAny),
     }
-    Ok(match Fade::deserialize(deserializer)? {
-        Fade::Percent(percent) => percent,
-        Fade::Other(_) => u8::MAX,
+    Ok(match Percent::deserialize(deserializer)? {
+        Percent::Whole(percent) => percent,
+        Percent::Other(_) => u8::MAX,
     })
 }
 
@@ -88,6 +104,8 @@ pub enum LookError {
     ImageNotFound(String),
     #[error("the image fade is a percentage, not {0}")]
     Fade(u8),
+    #[error("the text size is from {min}% to {max}%, not {0}%", min = TEXT_SIZES.start(), max = TEXT_SIZES.end())]
+    TextSize(u8),
 }
 
 impl DisplayLook {
@@ -120,6 +138,11 @@ impl DisplayLook {
         }
         if self.image_fade > 100 {
             return Err(LookError::Fade(self.image_fade));
+        }
+        for size in [self.main_text_size, self.corner_text_size] {
+            if !TEXT_SIZES.contains(&size) {
+                return Err(LookError::TextSize(size));
+            }
         }
         if let Some(path) = &self.image {
             let file = Path::new(path);
@@ -171,6 +194,15 @@ mod tests {
         assert!(fade(100).checked().is_ok());
         assert_eq!(fade(101).checked(), Err(LookError::Fade(101)));
 
+        let sizes = |main_text_size, corner_text_size| DisplayLook {
+            main_text_size,
+            corner_text_size,
+            ..look.clone()
+        };
+        assert!(sizes(50, 200).checked().is_ok());
+        assert_eq!(sizes(49, 100).checked(), Err(LookError::TextSize(49)));
+        assert_eq!(sizes(100, 201).checked(), Err(LookError::TextSize(201)));
+
         let image = |path: &str| DisplayLook {
             image: Some(path.to_owned()),
             ..look.clone()
@@ -193,5 +225,15 @@ mod tests {
         assert_eq!(look.font, "Cinzel");
         assert_eq!(look.text_color, DisplayLook::default().text_color);
         assert_eq!(look.image, None);
+        assert_eq!((look.main_text_size, look.corner_text_size), (100, 100));
+    }
+
+    #[test]
+    fn a_text_size_that_isnt_a_percentage_is_refused() {
+        for bad in ["\"120%\"", "-5", "300", "1.5"] {
+            let look: DisplayLook =
+                serde_json::from_str(&format!(r#"{{"mainTextSize": {bad}}}"#)).unwrap();
+            assert_eq!(look.check(), Err(LookError::TextSize(u8::MAX)), "{bad}");
+        }
     }
 }

@@ -54,6 +54,8 @@
 //! - 11: optional `libraryId` on a tanda (the saved tanda it's linked to,
 //!   milestone 11). Older files have none: no tanda linked. One whose saved
 //!   tanda was removed stays, and is ignored.
+//! - 12: optional `mainTextSize` and `cornerTextSize` in a `display` (the
+//!   display's text sizes, in percent). Older files have none: 100%.
 //!
 //! A tanda's fields are those of the library's saved tandas too
 //! (`saved.tandas`, `library::saved`): the same contract, the same version.
@@ -74,7 +76,7 @@ use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
 use crate::files::{replace_file, temp_path};
 
-pub const SCHEMA_VERSION: u32 = 11;
+pub const SCHEMA_VERSION: u32 = 12;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -210,14 +212,15 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let mut milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Versions 2 to 10 are subsets of 11 (a missing `trackGap` means none,
+        // Versions 2 to 11 are subsets of 12 (a missing `trackGap` means none,
         // a missing `display` the default look, or for a tanda or slot the
         // milonga's, a missing `imageFade` no fade, a missing `title` the
         // file's name, a missing tanda `name` "Tanda N", a missing
-        // `libraryId` no link; `fadeMs` is read as
+        // `libraryId` no link, a missing `mainTextSize` or `cornerTextSize`
+        // 100%; `fadeMs` is read as
         // `cortinaFadeMs`), apart from version 2's track `style` overrides,
         // which serde skips as unknown fields.
-        2..=11 => parse::<File<Milonga>>(text)?.milonga,
+        2..=12 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -396,7 +399,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 11\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 12\n"),
             "{text}"
         );
 
@@ -659,6 +662,8 @@ items:
             image: Some(salon.to_string_lossy().into_owned()),
             image_fade: 40,
             font: "Cinzel".into(),
+            main_text_size: 120,
+            corner_text_size: 80,
             ..DisplayLook::default()
         });
         let text = to_text(&milonga).unwrap();
@@ -667,6 +672,8 @@ items:
             "{text}"
         );
         assert!(text.contains("imageFade: 40"), "{text}");
+        assert!(text.contains("mainTextSize: 120"), "{text}");
+        assert!(text.contains("cornerTextSize: 80"), "{text}");
         assert_eq!(from_text(&text).unwrap(), milonga);
     }
 
@@ -810,6 +817,18 @@ items: []
     }
 
     #[test]
+    fn version_11_looks_load_at_full_size() {
+        let v11 = "schemaVersion: 11
+display:
+  font: Cinzel
+items: []
+";
+        let look = from_text(v11).unwrap().display().clone();
+        assert_eq!(look.font, "Cinzel");
+        assert_eq!((look.main_text_size, look.corner_text_size), (100, 100));
+    }
+
+    #[test]
     fn a_look_that_fails_its_checks_loads_as_the_default() {
         let text = "schemaVersion: 5
 display:
@@ -825,6 +844,17 @@ items: []
             );
             let milonga = from_text(&text).unwrap_or_else(|err| panic!("{fade}: {err}"));
             assert!(milonga.display().is_default(), "{fade}");
+        }
+
+        for size in ["49", "201", "300", "-5", "120%", "1.5"] {
+            for field in ["mainTextSize", "cornerTextSize"] {
+                let text = format!(
+                    "schemaVersion: 12\ndisplay:\n  font: Cinzel\n  {field}: {size}\nitems: []\n"
+                );
+                let milonga =
+                    from_text(&text).unwrap_or_else(|err| panic!("{field} {size}: {err}"));
+                assert!(milonga.display().is_default(), "{field} {size}");
+            }
         }
     }
 

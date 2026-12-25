@@ -6,6 +6,11 @@ import { fileName } from "../shared/path";
 import { DisplayPreview } from "./DisplayPreview";
 import { DISPLAY_FONTS } from "./fonts";
 
+/** The text sizes' range and step, in percent (Rust's `TEXT_SIZES`). */
+const SIZE_MIN = 50;
+const SIZE_MAX = 200;
+const SIZE_STEP = 5;
+
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -35,7 +40,8 @@ interface Draft {
 }
 
 /**
- * How the display looks (background image and its fade, colors, font): the
+ * How the display looks (background image and its fade, colors, font, text
+ * sizes): the
  * milonga's in the Display section, a tanda's or cortina slot's own in its
  * tab, with a preview of the display in it. Changes show here at once and
  * are saved with the milonga; Rust updates the display if it shows this look.
@@ -165,6 +171,20 @@ export function LookEditor({ look, milonga, onChange, preview }: Props) {
           ))}
         </select>
       </div>
+      <div className="display-sizes">
+        <SizeField
+          id={`${id}-main-size`}
+          label="Main Text Size"
+          value={shown.mainTextSize}
+          onChange={(mainTextSize) => change({ mainTextSize })}
+        />
+        <SizeField
+          id={`${id}-corner-size`}
+          label="Previous / Next Size"
+          value={shown.cornerTextSize}
+          onChange={(cornerTextSize) => change({ cornerTextSize })}
+        />
+      </div>
       {error && (
         <p className="panel-error" role="status">
           {error}
@@ -190,5 +210,36 @@ function ColorField({
       <label htmlFor={id}>{label}</label>
       <input id={id} type="color" value={value} onChange={(e) => onChange(e.target.value)} />
     </div>
+  );
+}
+
+/** A text size's slider, in percent; its label, slider and value line up with the other's. */
+function SizeField({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <>
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        type="range"
+        min={SIZE_MIN}
+        max={SIZE_MAX}
+        step={SIZE_STEP}
+        value={value}
+        aria-valuetext={`${value}%`}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      {/* The slider says its value itself (aria-valuetext). */}
+      <span aria-hidden="true">{value}%</span>
+    </>
   );
 }

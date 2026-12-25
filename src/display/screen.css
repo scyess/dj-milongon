@@ -27,6 +27,12 @@
      side, as the display window always was; the side panel's preview
      makes it its box's (App.css: a container unit). */
   --display-vmin: 1vmin;
+  /* The text's sizes the DJ set, what's playing and the corners (look.ts:
+     1 is the usual size), as units; the screen's own margins stay. */
+  --display-main-size: 1;
+  --display-corner-size: 1;
+  --display-main: calc(var(--display-vmin) * var(--display-main-size));
+  --display-corner: calc(var(--display-vmin) * var(--display-corner-size));
 
   /* Nothing to select on the dancers' screen: a double-click (which switches
      full screen) would otherwise highlight a word. */
@@ -78,7 +84,7 @@
 
 .display-label {
   color: var(--display-accent);
-  font-size: calc(3 * var(--display-vmin));
+  font-size: calc(3 * var(--display-corner));
   margin: 0;
 }
 
@@ -90,20 +96,20 @@
 }
 
 .display-orchestra {
-  font-size: calc(9 * var(--display-vmin));
+  font-size: calc(9 * var(--display-main));
   font-weight: 700;
   line-height: 1.15;
 }
 
 .display-singer {
-  font-size: calc(5.5 * var(--display-vmin));
-  margin-top: calc(1 * var(--display-vmin));
+  font-size: calc(5.5 * var(--display-main));
+  margin-top: calc(1 * var(--display-main));
 }
 
 .display-details {
   color: var(--display-muted);
-  font-size: calc(4 * var(--display-vmin));
-  margin-top: calc(1 * var(--display-vmin));
+  font-size: calc(4 * var(--display-main));
+  margin-top: calc(1 * var(--display-main));
 }
 
 /* Two columns read top to bottom (one for three tracks or fewer); --rows is
@@ -113,16 +119,16 @@
    it needs, so they never run off the screen. */
 .display-tracks {
   list-style: none;
-  margin: calc(5 * var(--display-vmin)) 0 0;
+  margin: calc(5 * var(--display-main)) 0 0;
   padding: 0;
   display: grid;
   grid-auto-flow: column;
   grid-template-rows: repeat(var(--rows, 2), auto);
   grid-auto-columns: auto;
   justify-content: center;
-  column-gap: calc(8 * var(--display-vmin));
-  row-gap: calc(2.5 * var(--display-vmin));
-  font-size: calc(4.6 * var(--display-vmin));
+  column-gap: calc(8 * var(--display-main));
+  row-gap: calc(2.5 * var(--display-main));
+  font-size: calc(4.6 * var(--display-main));
   text-align: left;
 }
 
@@ -172,12 +178,12 @@
 }
 
 .display-around {
-  min-height: calc(4 * var(--display-vmin));
+  min-height: calc(4 * var(--display-corner));
   display: flex;
   align-items: baseline;
-  gap: calc(3 * var(--display-vmin));
+  gap: calc(3 * var(--display-corner));
   color: var(--display-muted);
-  font-size: calc(3 * var(--display-vmin));
+  font-size: calc(3 * var(--display-corner));
 }
 
 .display-previous {
@@ -190,22 +196,22 @@
 
 /* "Cortina", then the cortina's title (highlighted) and artist (quieter). */
 .display-cortina-heading {
-  font-size: calc(7 * var(--display-vmin));
+  font-size: calc(7 * var(--display-main));
   font-weight: 700;
   line-height: 1.15;
 }
 
 .display-now .display-cortina-title {
-  margin-top: calc(8 * var(--display-vmin));
+  margin-top: calc(8 * var(--display-main));
   color: var(--display-accent);
-  font-size: calc(6.5 * var(--display-vmin));
+  font-size: calc(6.5 * var(--display-main));
   font-weight: 700;
   line-height: 1.15;
 }
 
 .display-now .display-cortina-artist {
-  margin-top: calc(1.5 * var(--display-vmin));
+  margin-top: calc(1.5 * var(--display-main));
   color: var(--display-muted);
-  font-size: calc(4.5 * var(--display-vmin));
+  font-size: calc(4.5 * var(--display-main));
   font-weight: 700;
 }

@@ -124,10 +124,17 @@ impl SavedTandas {
     }
 
     /// The saved tandas in `text` (none of them unreadable: the file is
-    /// read whole, as a milonga is).
+    /// read whole, as a milonga is). An own look that fails its checks (a
+    /// hand-edited file) is dropped, as a milonga's is, so it never comes
+    /// into a milonga with its tanda.
     pub fn from_text(text: &str) -> Result<SavedTandas, LibraryFileError> {
         match milonga_file::versioned_parse::<SavedTandas>(text, FIRST_VERSION) {
-            Ok(saved) => Ok(saved),
+            Ok(mut saved) => {
+                for each in &mut saved.tandas {
+                    each.tanda.display.drop_invalid();
+                }
+                Ok(saved)
+            }
             Err(FileError::NewerSchema { found }) => Err(LibraryFileError::Newer(found)),
             Err(_) => Err(LibraryFileError::Damaged),
         }
@@ -227,6 +234,23 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_tandas_own_look_that_fails_its_checks_is_dropped() {
+        let text = "schemaVersion: 12
+tandas:
+- id: s1
+  display:
+    useMilonga: false
+    look:
+      mainTextSize: 300
+  tracks:
+  - path: /m/a.mp3
+";
+        let saved = SavedTandas::from_text(text).unwrap();
+        let tanda = &saved.get("s1").unwrap().tanda;
+        assert!(tanda.display.look.is_none(), "{:?}", tanda.display);
+    }
+
+    #[test]
     fn files_found_moved_are_followed_by_every_saved_tanda_keeping_its_edits() {
         let mut saved = SavedTandas::default();
         let mut first = tanda("Pugliese 44");
@@ -312,7 +336,7 @@ mod tests {
         saved.put(&id, tanda("Pugliese 44"));
         let text = saved.to_text().unwrap();
         assert!(
-            text.starts_with("# DJ Milongón saved tandas\nschemaVersion: 11\n"),
+            text.starts_with("# DJ Milongón saved tandas\nschemaVersion: 12\n"),
             "{text}"
         );
         assert!(text.contains(&format!("id: {id}")), "{text}");

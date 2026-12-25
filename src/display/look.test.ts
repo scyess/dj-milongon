@@ -32,10 +32,16 @@ describe("the display's look", () => {
       "--display-bg": "#0b0b0f",
       "--display-image": "none",
       "--display-image-opacity": "1",
+      "--display-main-size": "1",
+      "--display-corner-size": "1",
     });
-    expect(lookStyle({ ...LOOK, imageFade: 70 }, "asset://x.jpg")).toMatchObject({
+    expect(
+      lookStyle({ ...LOOK, imageFade: 70, mainTextSize: 120, cornerTextSize: 75 }, "asset://x.jpg"),
+    ).toMatchObject({
       "--display-image": 'url("asset://x.jpg")',
       "--display-image-opacity": "0.3",
+      "--display-main-size": "1.2",
+      "--display-corner-size": "0.75",
     });
   });
 });

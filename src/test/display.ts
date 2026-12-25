@@ -18,6 +18,8 @@ export const LOOK: DisplayLook = {
   font: "Lobster",
   textColor: "#f4f1ea",
   highlightColor: "#e8b65c",
+  mainTextSize: 100,
+  cornerTextSize: 100,
 };
 
 /** Answers the commands the Display section and the display window send on start. */

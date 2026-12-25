@@ -215,8 +215,9 @@ impl OwnLook {
         }
     }
 
-    /// Drops its own look if it fails its checks (a hand-edited file).
-    fn drop_invalid(&mut self) {
+    /// Drops its own look if it fails its checks (a hand-edited file: a
+    /// milonga's, or the library's saved tandas').
+    pub fn drop_invalid(&mut self) {
         if self.look.as_ref().is_some_and(|look| look.check().is_err()) {
             self.look = None;
         }

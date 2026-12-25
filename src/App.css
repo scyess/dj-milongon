@@ -260,7 +260,8 @@ html {
   text-decoration: none;
 }
 
-.display-fade {
+.display-fade,
+.display-sizes {
   display: grid;
   grid-template-columns: auto 1fr 3.5em;
   align-items: center;
@@ -270,7 +271,8 @@ html {
   color: var(--muted);
 }
 
-.display-fade output {
+.display-fade output,
+.display-sizes span {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

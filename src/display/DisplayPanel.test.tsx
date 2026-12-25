@@ -165,7 +165,7 @@ describe("opening the display", () => {
       },
     });
     await user.click(button("Open display"));
-    expect(await screen.findByRole("status")).toHaveTextContent("Projector is not connected");
+    expect(await screen.findByText(/Projector is not connected/)).toHaveAttribute("role", "status");
   });
 
   it("shows why the monitors couldn't be listed", async () => {
@@ -175,7 +175,7 @@ describe("opening the display", () => {
       },
     });
     render(<DisplayPanel look={null} milonga={1} onChange={async () => {}} />);
-    expect(await screen.findByRole("status")).toHaveTextContent("no monitors");
+    expect(await screen.findByText(/no monitors/)).toHaveAttribute("role", "status");
     expect(button("Open display")).toBeDisabled();
     expect(screen.queryByLabelText("Font")).not.toBeInTheDocument();
   });
@@ -333,6 +333,28 @@ describe("the display's look", () => {
     ]);
   });
 
+  it("sizes the text, what's playing and the corners, in the preview too", async () => {
+    const { saved } = await setup();
+    const layer = () => previewScreen("Display preview, no background image");
+    expect(layer().style.getPropertyValue("--display-main-size")).toBe("1");
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Main Text Size"), { target: { value: "130" } });
+    });
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Previous / Next Size"), { target: { value: "60" } });
+    });
+    expect(screen.getByText("130%")).toBeInTheDocument();
+    expect(screen.getByText("60%")).toBeInTheDocument();
+    expect(layer().style.getPropertyValue("--display-main-size")).toBe("1.3");
+    expect(layer().style.getPropertyValue("--display-corner-size")).toBe("0.6");
+    expect(
+      saved().map(({ mainTextSize, cornerTextSize }) => [mainTextSize, cornerTextSize]),
+    ).toEqual([
+      [130, 100],
+      [130, 60],
+    ]);
+  });
+
   it("changes nothing if the image dialog is cancelled, and says why it failed", async () => {
     let answer: () => string | null = () => null;
     const { user, saved } = await setup({ "plugin:dialog|open": () => answer() });
@@ -343,6 +365,6 @@ describe("the display's look", () => {
       throw new Error("no dialog");
     };
     await user.click(button("Choose image…"));
-    expect(await screen.findByRole("status")).toHaveTextContent("no dialog");
+    expect(await screen.findByText(/no dialog/)).toHaveAttribute("role", "status");
   });
 });
