@@ -90,7 +90,9 @@ describe("the display window", () => {
     expect(tracks[1]).toHaveTextContent("▶" + "Champagne tango" + "Juan D'Arienzo");
     expect(tracks[0]).toHaveTextContent(/^1\.Bahía Blanca$/);
     expect(tracks[2]).toHaveTextContent(/^3\.Corazón$/);
-    expect(now.getByRole("list")).toHaveStyle({ "--rows": "2" });
+    // Three tracks: one per line.
+    expect(now.getByRole("list")).toHaveStyle({ "--rows": "3" });
+    expect(now.getByRole("list")).toHaveClass("single");
 
     expect(screen.getByRole("region", { name: "Previous Tanda" })).toHaveTextContent(
       "Osvaldo Pugliese · Traditional · Vals",
@@ -98,6 +100,23 @@ describe("the display window", () => {
     expect(screen.getByRole("region", { name: "Next Tanda" })).toHaveTextContent(
       "Juan D'Arienzo · Traditional · Milonga",
     );
+  });
+
+  it("lists four tracks or more in two columns", async () => {
+    const tracks = ["Uno", "Dos", "Tres", "Cuatro"].map((title) => ({ title, orchestra: null }));
+    setup({ ...diSarli, tracks, current: 0 });
+    const now = within(await screen.findByRole("region", { name: "Now playing" }));
+    const list = now.getByRole("list");
+    expect(list).toHaveStyle({ "--rows": "2" });
+    expect(list).not.toHaveClass("single");
+    expect(now.getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("lists no tracks for an empty tanda", async () => {
+    setup({ ...diSarli, tracks: [], current: null });
+    const now = within(await screen.findByRole("region", { name: "Now playing" }));
+    expect(now.getByRole("heading", { name: "Carlos Di Sarli" })).toBeInTheDocument();
+    expect(now.queryByRole("list")).not.toBeInTheDocument();
   });
 
   it("shows the cortina and the tandas around it, as during a tanda", async () => {

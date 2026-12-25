@@ -103,7 +103,8 @@
   margin-top: 1cqmin;
 }
 
-/* Two columns read top to bottom; --rows is set from the track count. */
+/* Two columns read top to bottom (one for three tracks or fewer); --rows is
+   set from the track count. */
 .display-tracks {
   list-style: none;
   margin: 5cqmin 0 0;
@@ -117,6 +118,11 @@
   row-gap: 2.5cqmin;
   font-size: 4.6cqmin;
   text-align: left;
+}
+
+/* One column (three tracks or fewer): a title may take most of the width. */
+.display-tracks.single {
+  grid-auto-columns: fit-content(84cqw);
 }
 
 /* Number, then title; anything more about the track goes under the title. */
