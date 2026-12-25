@@ -24,7 +24,7 @@ backgroundColor: string,
  */
 font: string, 
 /**
- * The text, as `#rrggbb`. The UI derives quieter shades from it.
+ * The text, as `#rrggbb`. The UI derives a quieter shade from it.
  */
 textColor: string, 
 /**

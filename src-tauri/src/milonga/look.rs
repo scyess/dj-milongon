@@ -47,7 +47,7 @@ pub struct DisplayLook {
     /// A font family name; the UI falls back to the default for one it
     /// doesn't know.
     pub font: String,
-    /// The text, as `#rrggbb`. The UI derives quieter shades from it.
+    /// The text, as `#rrggbb`. The UI derives a quieter shade from it.
     pub text_color: String,
     /// The playing track and the labels, as `#rrggbb`.
     pub highlight_color: String,

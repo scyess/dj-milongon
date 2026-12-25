@@ -27,7 +27,6 @@ describe("the display's look", () => {
       "--display-font": '"Lobster", cursive',
       "--display-text": "#f4f1ea",
       "--display-muted": quieter("#f4f1ea", 0.35),
-      "--display-dim": quieter("#f4f1ea", 0.55),
       "--display-accent": "#e8b65c",
       "--display-bg": "#0b0b0f",
       "--display-image": "none",

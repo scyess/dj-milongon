@@ -84,7 +84,8 @@ describe("the display window", () => {
     expect(now.getByText("1940 – 1941 · Traditional · Tango")).toBeInTheDocument();
 
     const tracks = now.getAllByRole("listitem");
-    expect(tracks.map((t) => t.className)).toEqual(["played", "current", ""]);
+    // Only the playing track stands out (those played before it aren't dimmed).
+    expect(tracks.map((t) => t.className)).toEqual(["", "current", ""]);
     expect(tracks[1]).toHaveAttribute("aria-current", "true");
     // The playing track's number becomes ▶; its own orchestra goes under it.
     expect(tracks[1]).toHaveTextContent("▶" + "Champagne tango" + "Juan D'Arienzo");

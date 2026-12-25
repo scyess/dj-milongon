@@ -162,7 +162,7 @@ describe("a tanda's or cortina's own display", () => {
       expect(preview().querySelector(".current")).toHaveTextContent("Pensalo bien"),
     );
     expect(previewed()).toContainEqual({ kind: "track", tanda: 0, index: 1 });
-    expect(preview().querySelector(".played")).toHaveTextContent("Recuerdo");
+    expect(preview().querySelector("li:not(.current)")).toHaveTextContent("Recuerdo");
 
     // Another tanda: never the last one's tracks meanwhile.
     await user.click(screen.getByRole("heading", { name: "Tanda 2" }));

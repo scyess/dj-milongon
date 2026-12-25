@@ -56,7 +56,11 @@ function Tracks({ tracks, current }: { tracks: DisplayTrack[]; current: number |
   return (
     <ol className="display-tracks" style={{ "--rows": rows } as CSSProperties}>
       {tracks.map((track, i) => (
-        <li key={i} className={trackClass(i, current)} aria-current={i === current || undefined}>
+        <li
+          key={i}
+          className={i === current ? "current" : undefined}
+          aria-current={i === current || undefined}
+        >
           <span className="display-track-number" aria-hidden="true">
             {i === current ? "▶" : `${i + 1}.`}
           </span>
@@ -66,13 +70,6 @@ function Tracks({ tracks, current }: { tracks: DisplayTrack[]; current: number |
       ))}
     </ol>
   );
-}
-
-/** Played tracks are dimmed; the playing one stands out. */
-function trackClass(index: number, current: number | null): string | undefined {
-  if (current === null) return undefined;
-  if (index === current) return "current";
-  return index < current ? "played" : undefined;
 }
 
 /** A tanda's header, each field only if the tanda has it. */

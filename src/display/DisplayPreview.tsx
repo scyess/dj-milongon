@@ -33,8 +33,8 @@ const EXAMPLE_AFTER: TandaInfo = {
 
 /**
  * The example the milonga's look is shown with: a tanda of four with its
- * first track played and its second playing (so the text, played and
- * highlight colors all show), between two others.
+ * second track playing (so the text and highlight colors both show),
+ * between two others.
  */
 export const EXAMPLE_TANDA: DisplayView = {
   kind: "tanda",
