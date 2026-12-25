@@ -17,9 +17,11 @@ describe("the display's look", () => {
     expect(luminance(quieter("#f4f1ea", 0.35))).toBeLessThan(luminance("#f4f1ea"));
   });
 
-  it("falls back to the default font for one it doesn't know", () => {
-    expect(fontStack("Cinzel")).toContain('"Cinzel"');
-    expect(fontStack("Comic Sans")).toBe(fontStack("Lobster"));
+  it("names an installed font, falling back to the default font without it", () => {
+    expect(fontStack("Cinzel")).toBe('"Cinzel", Georgia, serif');
+    expect(fontStack("Didot")).toBe('"Didot", "Lobster", cursive');
+    // A name can't end the value or break out of its quotes.
+    expect(fontStack('Odd "Font"\\\n')).toBe('"Odd \\"Font\\"\\\\ ", "Lobster", cursive');
   });
 
   it("becomes custom properties for the stylesheet", () => {

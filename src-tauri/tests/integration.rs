@@ -502,6 +502,18 @@ fn the_dancers_display_gets_what_to_show() {
 }
 
 #[test]
+fn the_main_window_lists_the_installed_fonts_and_the_display_may_not() {
+    let app = TestApp::start();
+    let fonts = invoke(&app.main(), "system_fonts", json!({})).unwrap();
+    // `null` where the system can't be asked (Linux without fontconfig).
+    assert!(
+        fonts.is_null() || (fonts["latin"].is_array() && fonts["other"].is_array()),
+        "{fonts}"
+    );
+    assert!(invoke(&app.display(), "system_fonts", json!({})).is_err());
+}
+
+#[test]
 fn a_tandas_own_look_is_previewed_with_what_the_display_would_show() {
     let app = TestApp::start();
     let main = app.main();

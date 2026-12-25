@@ -78,6 +78,7 @@
     "allow-audio-set-device",
     "allow-display-view",
     "allow-display-preview",
+    "allow-system-fonts",
     "allow-display-setup",
     "allow-display-open",
     "allow-display-close",

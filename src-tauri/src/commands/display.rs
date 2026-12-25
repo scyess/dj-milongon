@@ -297,3 +297,24 @@ pub async fn display_close<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandE
     }
     Ok(())
 }
+
+/// The fonts installed on this computer, for the look's Font list (the main
+/// window's). `None` if the system couldn't be asked (recorded): the bundled
+/// fonts still work, and the page can't tell which fonts are here. Asked
+/// again each time, so a font installed meanwhile shows next time the page
+/// asks.
+#[tauri::command]
+pub async fn system_fonts<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Option<crate::system_fonts::SystemFonts>, CommandError> {
+    blocking(app, |state| {
+        Ok(crate::system_fonts::installed()
+            .map_err(|reason| {
+                state
+                    .problems()
+                    .record("listing the installed fonts", reason);
+            })
+            .ok())
+    })
+    .await
+}

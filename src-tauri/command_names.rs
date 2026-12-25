@@ -78,6 +78,7 @@ pub const COMMANDS: &[&str] = &[
     "audio_set_device",
     "display_view",
     "display_preview",
+    "system_fonts",
     "display_setup",
     "display_open",
     "display_close",

@@ -16,6 +16,7 @@ pub mod problems;
 pub mod recovery;
 pub mod session;
 pub mod settings;
+pub mod system_fonts;
 pub mod tracks;
 pub mod waveform;
 
@@ -195,6 +196,7 @@ pub fn app<R: Runtime>(
             commands::playback::audio_set_device,
             commands::display::display_view,
             commands::display::display_preview,
+            commands::display::system_fonts,
             commands::display::display_setup,
             commands::display::display_open,
             commands::display::display_close,

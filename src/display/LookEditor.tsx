@@ -4,7 +4,8 @@ import type { DisplayView } from "../ipc/bindings/DisplayView";
 import { pickDisplayImage } from "../ipc/display";
 import { fileName } from "../shared/path";
 import { DisplayPreview } from "./DisplayPreview";
-import { DISPLAY_FONTS } from "./fonts";
+import { DISPLAY_FONTS, isBundled } from "./fonts";
+import { useSystemFonts } from "./useSystemFonts";
 
 /** The text sizes' range and step, in percent (Rust's `TEXT_SIZES`). */
 const SIZE_MIN = 50;
@@ -159,17 +160,7 @@ export function LookEditor({ look, milonga, onChange, preview }: Props) {
       </div>
       <div className="panel-field">
         <label htmlFor={`${id}-font`}>Font</label>
-        <select
-          id={`${id}-font`}
-          value={shown.font}
-          onChange={(e) => change({ font: e.target.value })}
-        >
-          {DISPLAY_FONTS.map((font) => (
-            <option key={font.name} value={font.name}>
-              {font.name}
-            </option>
-          ))}
-        </select>
+        <FontSelect id={`${id}-font`} value={shown.font} onChange={(font) => change({ font })} />
       </div>
       <div className="display-sizes">
         <SizeField
@@ -241,5 +232,60 @@ function SizeField({
       {/* The slider says its value itself (aria-valuetext). */}
       <span aria-hidden="true">{value}%</span>
     </>
+  );
+}
+
+/**
+ * The Font list: the fonts that ship with the app (they work on any
+ * computer), then those installed on this one, alphabetically, and last
+ * those for other alphabets and symbols (the owner's, 2026-12-25). A font
+ * this computer doesn't have (a milonga made on another) stays chosen,
+ * marked, and shows as the first bundled font until it's there.
+ */
+function FontSelect({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (font: string) => void;
+}) {
+  const system = useSystemFonts();
+  const latin = system?.latin.filter((name) => !isBundled(name)) ?? [];
+  const other = system?.other.filter((name) => !isBundled(name)) ?? [];
+  const known = isBundled(value) || latin.includes(value) || other.includes(value);
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+      {!known && (
+        // Until the installed fonts are known, a font that may be one of them.
+        <option value={value}>{system ? `${value} (not on this computer)` : value}</option>
+      )}
+      <optgroup label="Included with DJ Milongón">
+        {DISPLAY_FONTS.map((font) => (
+          <option key={font.name} value={font.name}>
+            {font.name}
+          </option>
+        ))}
+      </optgroup>
+      {latin.length > 0 && (
+        <optgroup label="On This Computer">
+          {latin.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {other.length > 0 && (
+        <optgroup label="Other Alphabets and Symbols">
+          {other.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </select>
   );
 }

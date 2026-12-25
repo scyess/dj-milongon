@@ -5,6 +5,7 @@ import type { DisplayLook } from "./bindings/DisplayLook";
 import type { DisplaySetup } from "./bindings/DisplaySetup";
 import type { DisplayView } from "./bindings/DisplayView";
 import type { PlayPos } from "./bindings/PlayPos";
+import type { SystemFonts } from "./bindings/SystemFonts";
 
 /**
  * Typed wrappers for the display window's commands and events in
@@ -22,6 +23,15 @@ export function getDisplay(): Promise<DisplayView> {
  */
 export function getDisplayPreview(at: PlayPos): Promise<DisplayView> {
   return invoke<DisplayView>("display_preview", { at });
+}
+
+/**
+ * The fonts installed on this computer, by family name: those with the
+ * Latin letters, then the others (other alphabets, symbols), each sorted;
+ * null if the system couldn't be asked.
+ */
+export function getSystemFonts(): Promise<SystemFonts | null> {
+  return invoke<SystemFonts | null>("system_fonts");
 }
 
 /** Rust sends the display window a new view whenever what it shows changes. */

@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { DisplayLook } from "../ipc/bindings/DisplayLook";
 import type { DisplaySetup } from "../ipc/bindings/DisplaySetup";
-import { LOOK, SETUP } from "../test/display";
+import { FONTS, LOOK, SETUP } from "../test/display";
 import { fakeBackend } from "../test/milonga";
 import { DisplayPanel } from "./DisplayPanel";
 
@@ -21,6 +21,7 @@ async function setup(handlers: Handlers = {}, look: DisplayLook | null = LOOK) {
     display_setup: () => SETUP,
     display_open: ({ screen }) => ({ ...SETUP, choice: screen, open: true }),
     display_close: () => null,
+    system_fonts: () => FONTS,
     ...handlers,
   });
   const onChange = vi.fn<(look: DisplayLook, milonga: number) => Promise<void>>(async (next) => {
@@ -293,6 +294,48 @@ describe("the display's look", () => {
     // store drops it.
     expect(onChange.mock.calls.map(([, milonga]) => milonga)).toEqual([1, 1]);
     expect(text).toHaveValue(LOOK.textColor);
+  });
+
+  it("offers the bundled fonts, then the installed ones, other alphabets last", async () => {
+    const { user, saved } = await setup();
+    const font = screen.getByLabelText("Font");
+    const groups = await waitFor(() => {
+      const found = [...font.querySelectorAll("optgroup")];
+      expect(found).toHaveLength(3);
+      return found;
+    });
+    expect(groups.map((group) => group.label)).toEqual([
+      "Included with DJ Milongón",
+      "On This Computer",
+      "Other Alphabets and Symbols",
+    ]);
+    const names = (group: Element) => [...group.querySelectorAll("option")].map((o) => o.value);
+    expect(names(groups[0])).toContain("Lobster");
+    expect(names(groups[1])).toEqual(FONTS.latin);
+    expect(names(groups[2])).toEqual(FONTS.other);
+
+    await user.selectOptions(font, "Didot");
+    expect(saved().map((look) => look.font)).toEqual(["Didot"]);
+    const layer = previewScreen("Display preview, no background image");
+    expect(layer.style.getPropertyValue("--display-font")).toBe('"Didot", "Lobster", cursive');
+  });
+
+  it("keeps a font this computer doesn't have, marked", async () => {
+    await setup({}, { ...LOOK, font: "Futura" });
+    expect(
+      await screen.findByRole("option", { name: "Futura (not on this computer)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Font")).toHaveValue("Futura");
+  });
+
+  it("offers the bundled fonts if the installed ones can't be listed, calling none missing", async () => {
+    const { calls } = await setup({ system_fonts: () => null }, { ...LOOK, font: "Didot" });
+    await waitFor(() => expect(sent(calls, "system_fonts")).toHaveLength(1));
+    await act(async () => {});
+    const font = screen.getByLabelText("Font");
+    expect(font.querySelectorAll("optgroup")).toHaveLength(1);
+    expect(screen.getByRole("option", { name: "Didot" })).toBeInTheDocument();
+    expect(font).toHaveValue("Didot");
   });
 
   it("goes back to the milonga's look if Rust refuses a change", async () => {

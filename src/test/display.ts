@@ -1,5 +1,6 @@
 import type { DisplayLook } from "../ipc/bindings/DisplayLook";
 import type { DisplaySetup } from "../ipc/bindings/DisplaySetup";
+import type { SystemFonts } from "../ipc/bindings/SystemFonts";
 
 /** A laptop running the app, with a projector plugged in. */
 export const SETUP: DisplaySetup = {
@@ -22,7 +23,13 @@ export const LOOK: DisplayLook = {
   cornerTextSize: 100,
 };
 
+/** The fonts on a Mac (a few), as Rust lists them. */
+export const FONTS: SystemFonts = {
+  latin: ["Baskerville", "Didot", "Zapfino"],
+  other: ["Al Bayan", "Webdings"],
+};
+
 /** Answers the commands the Display section and the display window send on start. */
 export function displayHandlers() {
-  return { display_setup: () => SETUP, display_look: () => LOOK };
+  return { display_setup: () => SETUP, display_look: () => LOOK, system_fonts: () => FONTS };
 }
