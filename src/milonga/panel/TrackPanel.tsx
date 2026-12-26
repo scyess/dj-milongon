@@ -10,7 +10,6 @@ import { countOverrides, textOverride, titleOverride, yearOverride } from "../ov
 import { OverrideField } from "./fields";
 import { FilePath } from "./FilePath";
 import { useOverrideEditor } from "./useOverrideEditor";
-import { fileName } from "../../shared/path";
 import { RowRepairButton } from "../RepairButton";
 
 type TextKey = "orchestra" | "singer" | "genre";
@@ -35,6 +34,8 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
     edit({ kind: "setTrackOverrides", at, overrides: next }),
   );
   const changes = countOverrides(overrides);
+  // Cut short if the tanda's name is long: whole in its tooltip.
+  const subtitle = `${tanda.label}, track ${at.index + 1}`;
   // A file that couldn't be read has no tags to tell about.
   const sources = missing || tags.tagError ? null : tags.sources;
   // About the file's value, so it stays while the DJ's edit hides it.
@@ -61,8 +62,8 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
   return (
     <>
       <h3 className="panel-title">{track.title}</h3>
-      <p className="panel-subtitle" title={track.path}>
-        {view.tandas[at.tanda]?.label}, track {at.index + 1} · {fileName(track.path)}
+      <p className="panel-subtitle" title={subtitle}>
+        {subtitle}
       </p>
       {missing && (
         <>

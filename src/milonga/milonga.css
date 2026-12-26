@@ -791,22 +791,39 @@
   overflow-wrap: anywhere;
 }
 
-/* A file's name, or a click away its whole path: text, not a button's look. */
-.panel-path {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
+/* A file's name, or its whole path, after the small ▸ that switches them;
+   the text can be selected and copied (and stays so, should the panel ever
+   turn selection off). */
+.file-path {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
 }
 
-/* Says it can be clicked (the tooltip alone wouldn't). */
-.panel-path:hover,
-.panel-path:focus-visible {
-  text-decoration: underline dotted;
+.file-path-toggle {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  /* Never copied with the name. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.file-path-toggle:hover,
+.file-path-toggle:focus-visible {
+  color: inherit;
+}
+
+.file-path-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* The cortina folder's files in a cortina slot's panel. */
