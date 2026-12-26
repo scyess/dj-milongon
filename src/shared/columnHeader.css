@@ -8,10 +8,10 @@
 table th.column-header {
   position: relative;
   padding-right: 14px;
-  /* A column made narrower than its name cuts the name off at its edge
-     (a plain cut, as the library's always looked: the owner's, 2026-12-25)
-     rather than run it under the next header, as a tanda's did (they have
-     no background to hide it). */
+  /* A column made narrower than its name cuts the name short at its edge
+     (with "…", as its values: .column-name), rather than run it under the
+     next header, as a tanda's did (they have no background to hide it: the
+     owner's, 2026-12-25). */
   overflow: hidden;
   cursor: default;
   -webkit-user-select: none;
@@ -19,11 +19,36 @@ table th.column-header {
   touch-action: none;
 }
 
-/* 🎧's and 📄's headers, ◅🎧▻ and ◅📄▻, centred over their buttons. */
+/* 🎧's and 📄's headers, ◅🎧▻ and ◅📄▻, centred over their buttons (and,
+   too narrow, cut evenly at both ends). */
 table th.column-header.col-actions,
 table th.column-header.col-comments {
   padding-inline: 0;
   text-align: center;
+}
+
+table th.column-header.col-actions .column-label,
+table th.column-header.col-comments .column-label {
+  justify-content: center;
+}
+
+/* The name shrinks, with "…"; ▲ or ▼ after it keeps its room. */
+.column-label {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.column-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.column-label .sort-mark {
+  flex: none;
+  /* Its leading space, which a flex item would otherwise drop. */
+  white-space: pre;
 }
 
 /* Dragged to move it: over the headers it passes, hiding them rather than

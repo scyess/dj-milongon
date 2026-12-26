@@ -18,6 +18,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { moveOnto } from "../shared/arrays";
+import { SIDEWAYS_SCROLL, sidewaysOnly } from "../shared/columnDrag";
 import { useWidthVariables } from "../shared/columnSet";
 import { nextSort, sortWord } from "../shared/sort";
 import { TrackColumnHeader } from "../shared/TrackColumnHeader";
@@ -227,6 +228,11 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
+        // Only its columns are dragged here: they stay in their row, and
+        // the list doesn't scroll up or down under them (which would move
+        // the dragged header with it).
+        modifiers={[sidewaysOnly]}
+        autoScroll={SIDEWAYS_SCROLL}
         onDragEnd={moveColumn}
         accessibility={{ announcements: COLUMN_ANNOUNCEMENTS }}
       >

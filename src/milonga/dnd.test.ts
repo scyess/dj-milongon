@@ -1,7 +1,8 @@
-import type { ClientRect, CollisionDetection } from "@dnd-kit/core";
+import type { ClientRect, CollisionDetection, Modifier } from "@dnd-kit/core";
 import { describe, expect, it } from "vitest";
 import { makeTanda, makeView } from "../test/milonga";
 import {
+  columnsSideways,
   collisionFor,
   draggedRow,
   rowsDrop,
@@ -309,5 +310,24 @@ describe("several rows dropped", () => {
     expect(draggedRow("track:1:2")).toEqual({ kind: "track", at: { tanda: 1, index: 2 } });
     expect(draggedRow("cortina:0")).toEqual({ kind: "cortina", slot: 0 });
     expect(draggedRow("tanda:0")).toBeNull();
+  });
+});
+
+describe("dragging in the milonga", () => {
+  const moved = (id: string) =>
+    columnsSideways({
+      active: { id },
+      transform: { x: 30, y: 50, scaleX: 1, scaleY: 1 },
+    } as unknown as Parameters<Modifier>[0]);
+
+  it("keeps a column header in its row, and lets tandas and tracks move freely", () => {
+    expect(moved("column:0:orchestra")).toMatchObject({ x: 30, y: 0 });
+    expect(moved("track:1:2")).toMatchObject({ x: 30, y: 50 });
+    expect(moved("tanda:0")).toMatchObject({ x: 30, y: 50 });
+    const none = columnsSideways({
+      active: null,
+      transform: { x: 30, y: 50, scaleX: 1, scaleY: 1 },
+    } as unknown as Parameters<Modifier>[0]);
+    expect(none).toMatchObject({ x: 30, y: 50 });
   });
 });

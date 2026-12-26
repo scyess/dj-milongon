@@ -65,18 +65,22 @@ export function TrackColumnHeader({ id, column, columns, set, title, sort }: Pro
       onKeyDown={onKeyDown}
       onClick={sort?.onSort}
     >
-      {ICONS[column] ? (
-        <>
-          {/* Not a button: the arrows say the column moves; its name on hover. */}
-          <span aria-hidden="true" title={label}>
-            ◅{ICONS[column]}▻
-          </span>
-          <span className="visually-hidden">{label}</span>
-        </>
-      ) : (
-        label
-      )}
-      {sort && <SortMark word={sort.word} />}
+      {/* Its name, cut short with "…" in a narrow column, then ▲ or ▼,
+          which keeps its room. */}
+      <span className="column-label">
+        {ICONS[column] ? (
+          <>
+            {/* Not a button: the arrows say the column moves; its name on hover. */}
+            <span aria-hidden="true" title={label}>
+              ◅{ICONS[column]}▻
+            </span>
+            <span className="visually-hidden">{label}</span>
+          </>
+        ) : (
+          <span className="column-name">{label}</span>
+        )}
+        {sort && <SortMark word={sort.word} />}
+      </span>
       {draggableDivider(columns, column) ? (
         <ColumnResizer
           column={column}

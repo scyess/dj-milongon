@@ -5,6 +5,7 @@ import {
   closestCorners,
   pointerWithin,
   type CollisionDetection,
+  type Modifier,
 } from "@dnd-kit/core";
 import type { Edit } from "../ipc/bindings/Edit";
 import type { ItemId } from "../ipc/bindings/ItemId";
@@ -13,6 +14,7 @@ import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import { moveItem } from "../shared/arrays";
 import { moveOnto } from "../shared/arrays";
+import { sidewaysOnly } from "../shared/columnDrag";
 import { isColumn } from "../shared/trackColumns";
 
 /**
@@ -346,3 +348,10 @@ export const keyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
     context: { ...args.context, droppableContainers: headers },
   });
 };
+
+/**
+ * A dragged column header stays in its row (sideways only); tandas and
+ * tracks, dragged in the same list, move freely.
+ */
+export const columnsSideways: Modifier = (args) =>
+  parseId(args.active?.id ?? null)?.kind === "column" ? sidewaysOnly(args) : args.transform;

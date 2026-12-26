@@ -19,6 +19,7 @@ import { CortinaSlot } from "./CortinaSlot";
 import type { Edit } from "../ipc/bindings/Edit";
 import {
   collisionFor,
+  columnsSideways,
   cortinaDrop,
   draggedRow,
   gapId,
@@ -43,6 +44,7 @@ import { useMilongaStore } from "./milongaStore";
 import { isRowSelected, selectedIds } from "./rows";
 import { describeRows, type Row } from "./selection";
 import { usePreferencesStore } from "../settings/preferencesStore";
+import { SIDEWAYS_SCROLL } from "../shared/columnDrag";
 import { useWidthVariables } from "../shared/columnSet";
 import { COLUMNS } from "../shared/trackColumns";
 import { TANDA_COLUMNS } from "./tandaColumns";
@@ -200,6 +202,9 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
     <DndContext
       sensors={sensors}
       collisionDetection={collision}
+      modifiers={[columnsSideways]}
+      // A column header being dragged: the list scrolls sideways only.
+      autoScroll={active?.kind === "column" ? SIDEWAYS_SCROLL : true}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDragMove={onDragMove}
