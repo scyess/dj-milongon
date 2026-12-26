@@ -8,6 +8,7 @@ import { tagName } from "../../settings/tagFields";
 import { useMilongaStore } from "../milongaStore";
 import { countOverrides, textOverride, titleOverride, yearOverride } from "../overrides";
 import { OverrideField } from "./fields";
+import { FilePath } from "./FilePath";
 import { useOverrideEditor } from "./useOverrideEditor";
 import { fileName } from "../../shared/path";
 import { RowRepairButton } from "../RepairButton";
@@ -116,6 +117,12 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
       {textField("genre", "Genre")}
 
       <p className="panel-note">Edits are saved in this milonga only.</p>
+      <dl className="panel-readonly">
+        <dt>File</dt>
+        <dd>
+          <FilePath path={track.path} />
+        </dd>
+      </dl>
       <div className="panel-actions">
         <button
           type="button"

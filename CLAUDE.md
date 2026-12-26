@@ -207,6 +207,7 @@ Phase 2 (`docs/DJ Milongón Phase 2.md`), one milestone per section:
 
 Then (`docs/PLAN.md`):
 
-14. The display (in progress)
+14. The display (paused, 2026-12-25)
+15. More metadata (in progress)
 
 The full plan, with requirements, per-milestone details, verification steps and a decision log, is in `docs/PLAN.md`. Read it before starting a milestone, and update it when decisions change.

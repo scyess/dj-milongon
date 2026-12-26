@@ -90,6 +90,47 @@ describe("the side panel's tabs", () => {
     expect(names()).toEqual(["Milonga", "Cortina 2"]);
   });
 
+  it("shows a cortina's file name, and its whole path at a click", async () => {
+    const path = "/Music/Cortinas/Fly me to the moon.mp3";
+    const view = milonga();
+    view.cortinas[0] = makeTrackView({ title: "Fly me to the moon", path });
+    const user = await setup(view);
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    const file = panel().getByRole("button", { name: "Fly me to the moon.mp3" });
+    expect(file).toHaveAttribute("title", path);
+    expect(file).toHaveAttribute("aria-expanded", "false");
+    await user.click(file);
+    expect(file).toHaveTextContent(path);
+    expect(file).not.toHaveAttribute("title");
+    expect(file).toHaveAttribute("aria-expanded", "true");
+    await user.click(file);
+    expect(file).toHaveTextContent(/^Fly me to the moon\.mp3$/);
+  });
+
+  it("keeps showing whole paths from one cortina to the next", async () => {
+    const view = milonga();
+    view.cortinas[1] = makeTrackView({ title: "Tea for two" });
+    const user = await setup(view);
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    await user.click(panel().getByRole("button", { name: "Fly me to the moon.mp3" }));
+    await user.click(screen.getByRole("group", { name: "Cortina 2" }));
+    const file = panel().getByRole("button", { name: "/music/Tea for two.mp3" });
+    expect(file).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("shows a track's file name, and its whole path at a click", async () => {
+    const user = await setup();
+    await user.click(screen.getByText("Recuerdo"));
+    const file = panel().getByRole("button", { name: "Recuerdo.mp3" });
+    expect(file).toHaveAttribute("title", "/music/Recuerdo.mp3");
+    await user.click(file);
+    expect(file).toHaveTextContent("/music/Recuerdo.mp3");
+    expect(file).not.toHaveAttribute("title");
+    expect(file).toHaveAttribute("aria-expanded", "true");
+    await user.click(file);
+    expect(file).toHaveTextContent(/^Recuerdo\.mp3$/);
+  });
+
   it("gives a long title's tab the whole title as a tooltip", async () => {
     const long = "A title far too long to fit in a tab beside the others";
     const view = milonga();

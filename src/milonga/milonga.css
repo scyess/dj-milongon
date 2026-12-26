@@ -791,6 +791,24 @@
   overflow-wrap: anywhere;
 }
 
+/* A file's name, or a click away its whole path: text, not a button's look. */
+.panel-path {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* Says it can be clicked (the tooltip alone wouldn't). */
+.panel-path:hover,
+.panel-path:focus-visible {
+  text-decoration: underline dotted;
+}
+
 /* The cortina folder's files in a cortina slot's panel. */
 .cortina-picker-section {
   display: flex;
