@@ -258,8 +258,12 @@
 .library-tracks .col-actions {
   width: 44px;
   padding: 0;
-  overflow: visible;
   text-align: center;
+}
+
+/* Its button's focus ring shows outside the cell. */
+.library-tracks td.col-actions {
+  overflow: visible;
 }
 
 .library-tracks tbody tr {
@@ -302,11 +306,6 @@ body.dragging-tracks * {
 
 .library-tracks th.column-header {
   position: sticky;
-}
-
-.library-tracks th.dragging-item {
-  z-index: 2;
-  opacity: 0.8;
 }
 
 /* The panel's tabs: Tracks | Tandas. */

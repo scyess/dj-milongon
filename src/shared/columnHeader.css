@@ -8,6 +8,11 @@
 table th.column-header {
   position: relative;
   padding-right: 14px;
+  /* A column made narrower than its name cuts the name off at its edge
+     (a plain cut, as the library's always looked: the owner's, 2026-12-25)
+     rather than run it under the next header, as a tanda's did (they have
+     no background to hide it). */
+  overflow: hidden;
   cursor: default;
   -webkit-user-select: none;
   user-select: none;
@@ -19,6 +24,14 @@ table th.column-header.col-actions,
 table th.column-header.col-comments {
   padding-inline: 0;
   text-align: center;
+}
+
+/* Dragged to move it: over the headers it passes, hiding them rather than
+   showing through them (the library's and a tanda's alike). */
+table th.column-header.dragging-item {
+  z-index: 2;
+  opacity: 0.8;
+  background: var(--pane-bg);
 }
 
 table th.column-header:hover,
