@@ -19,7 +19,8 @@ import "./player.css";
  * they line up. Main (the speakers): play/pause, fade cortina, what's
  * playing and what's next, volume, device; under them, the playing track's
  * waveform (stopped, the one Play starts with), which seeks. Preview
- * (headphones): the same, with stop instead of fade.
+ * (headphones): the same, with stop instead of fade; it folds to a strip,
+ * opening again when a preview starts.
  *
  * `view` names what's playing; `startAt` is where Play starts when nothing is
  * playing. They come from the milonga editor, so the player doesn't depend on it.
@@ -170,10 +171,49 @@ function PreviewRow({
   devices: AudioDevicesView | null;
 }) {
   const { previewPlayPause, previewSeek, previewStop } = usePlayerStore.getState();
+  // Open at each start; never saved (the owner's, 2026-12-25).
+  const [folded, setFolded] = useState(false);
+
+  // A preview starting (another file's, or one after none) opens the row,
+  // to show it (the owner's, 2026-12-25), as does a notice (its device
+  // lost): neither goes unseen. Folding it while one plays leaves it folded.
+  const path = preview?.path ?? null;
+  const notice = preview?.notice ?? null;
+  const [last, setLast] = useState({ path, notice });
+  if (path !== last.path || notice !== last.notice) {
+    setLast({ path, notice });
+    if ((path !== null && path !== last.path) || (notice !== null && notice !== last.notice)) {
+      setFolded(false);
+    }
+  }
+
+  const label = (
+    <button
+      type="button"
+      className="deck-label deck-fold"
+      aria-expanded={!folded}
+      title={folded ? "Show the preview's controls" : "Fold the preview's controls away"}
+      onClick={() => setFolded((shown) => !shown)}
+    >
+      <span aria-hidden="true">{folded ? "▸" : "▾"}</span> Preview
+    </button>
+  );
+  // The label first in both, so the focus stays on it as the row folds.
+  if (folded) {
+    return (
+      <div className="deck-row preview-row folded" role="group" aria-label="Preview">
+        {label}
+        {/* Its EQ button stays, in its place: it turns red when the sound clips. */}
+        <div className="volume">
+          <EqButton role="preview" />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="deck-row preview-row" role="group" aria-label="Preview">
-      <span className="deck-label">Preview</span>
+      {label}
       <div className="deck-buttons">
         <button
           type="button"

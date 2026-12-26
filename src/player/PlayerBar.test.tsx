@@ -417,6 +417,51 @@ describe("preview", () => {
     ...overrides,
   });
 
+  it("folds its row to a strip, keeping its EQ button, saved nowhere", async () => {
+    const { user, calls } = await setup();
+    const fold = bar().getByRole("button", { name: "Preview" });
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(bar().getByRole("slider", { name: "Preview position" })).toBeInTheDocument();
+    await user.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(fold).toHaveFocus();
+    expect(bar().queryByRole("slider", { name: "Preview position" })).not.toBeInTheDocument();
+    expect(bar().queryByLabelText("Preview volume")).not.toBeInTheDocument();
+    // It turns red when the sound clips, so it stays.
+    expect(bar().getByRole("button", { name: /^Preview equalizer/ })).toBeInTheDocument();
+    expect(sent(calls, "preferences_set")).toEqual([]);
+    await user.click(fold);
+    expect(bar().getByRole("slider", { name: "Preview position" })).toBeInTheDocument();
+  });
+
+  it("opens its folded row when a preview of another file starts, or a notice comes", async () => {
+    const { user } = await setup({ preview_play: (args) => previewing(args.path as string) });
+    const fold = bar().getByRole("button", { name: "Preview" });
+    const rustPreviews = (preview: PreviewView | null) => act(() => emit("preview", preview));
+    await user.click(fold);
+    await user.click(screen.getByRole("button", { name: "Preview La yumba" }));
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+
+    // Folded while it plays: its reports, a pause, leave it folded.
+    await user.click(fold);
+    await rustPreviews(previewing("/music/La yumba.mp3", { positionMs: 1000 }));
+    await rustPreviews(previewing("/music/La yumba.mp3", { positionMs: 2000, paused: true }));
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+
+    // Its device lost: the notice opens it.
+    await rustPreviews(
+      previewing("/music/La yumba.mp3", { paused: true, notice: "The preview device was lost." }),
+    );
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(bar().getByText("The preview device was lost.")).toBeInTheDocument();
+
+    // The same file again after it stopped: a new preview, which opens it.
+    await user.click(fold);
+    await rustPreviews(null);
+    await rustPreviews(previewing("/music/La yumba.mp3"));
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("previews a track from its row, without selecting it, then seeks and stops", async () => {
     const { user, calls } = await setup({
       preview_play: (args) => previewing(args.path as string),

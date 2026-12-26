@@ -42,6 +42,39 @@
   border-top: 1px solid var(--border);
 }
 
+/* Folded: a strip under the main row, its label and its EQ button (which
+   says when the sound clips) in their places. */
+.preview-row.folded {
+  grid-template-areas: "label buttons info volume device";
+  padding-top: 4px;
+}
+
+/* The preview's label folds and opens its row: text, not a button's look. */
+.deck-fold {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.deck-fold:hover,
+.deck-fold:focus-visible {
+  color: var(--text);
+}
+
+.deck-fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A small ▾, so the label fits its column. */
+.deck-fold span {
+  font-size: 9px;
+}
+
 .deck-label {
   font-size: 11px;
   font-weight: 600;
