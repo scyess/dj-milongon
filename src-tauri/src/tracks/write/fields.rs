@@ -8,6 +8,11 @@
 //! touched: Grouping, say, may mean something else to the DJ (the owner's
 //! rule, 2026-12-10). Removing a field follows the same rule, so the app
 //! may then read the field from a later tag.
+//!
+//! What: a tag with several values keeps all but the first, which the
+//! track's field is (the owner's, 2026-12-26: "Pugliese", "Chanel" written
+//! as "Osvaldo Pugliese" keeps "Chanel"); a field hidden removes every value
+//! (else the next would show).
 
 use std::path::Path;
 
@@ -65,7 +70,8 @@ impl TagSources {
 enum Target<'a> {
     /// A field lofty knows, in the generic tag, under any of these keys
     /// (Grouping: ID3v2's `TIT1` or Apple's `GRP1`): it's removed from all
-    /// of them and written under the first the format has.
+    /// of them and written under the first the format has, the other values
+    /// of the key it was read from (the first with any) kept after it.
     Standard(&'static [ItemKey], Field),
     /// A custom field, by name, in the native tag.
     Custom(&'a str, Field),
@@ -130,6 +136,17 @@ pub fn write_fields(
     rewrite(path, &FieldEdits(edits))
 }
 
+/// A tag's values once its first is the field's `value`, the rest kept
+/// (`now`, as the file has them); none for a field hidden (`None`).
+fn first_replaced(value: Option<&str>, now: Vec<String>) -> Vec<String> {
+    match value {
+        Some(value) => std::iter::once(value.to_owned())
+            .chain(now.into_iter().skip(1))
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
 /// The edits of a [`write_fields`], each with its value (`None`: removed).
 struct FieldEdits<'a>(Vec<(Target<'a>, Option<&'a str>)>);
 
@@ -141,16 +158,35 @@ impl TagEditor for FieldEdits<'_> {
     {
         let (remainder, mut generic) = native.split_tag();
         for (target, value) in &self.0 {
-            if let Target::Standard(keys, field) = target
-                && !set_standard(&mut generic, keys, value.as_slice())
-            {
-                return Err(WriteError::UnsupportedField(*field));
+            if let Target::Standard(keys, field) = target {
+                // The rest kept only from the key the field was read from (the
+                // first with values): another of its keys (Apple's GRP1 beside
+                // TIT1, a Vorbis YEAR beside DATE) goes, as it always did.
+                let now = keys
+                    .iter()
+                    .map(|key| {
+                        generic
+                            .get_items(*key)
+                            .filter(|item| item.description().is_empty())
+                            .filter_map(|item| item.value().text())
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>()
+                    })
+                    .find(|values| !values.is_empty())
+                    .unwrap_or_default();
+                let values = first_replaced(*value, now);
+                let values: Vec<&str> = values.iter().map(String::as_str).collect();
+                if !set_standard(&mut generic, keys, &values) {
+                    return Err(WriteError::UnsupportedField(*field));
+                }
             }
         }
         let mut native = remainder.merge_tag(generic);
         for (target, value) in &self.0 {
             if let Target::Custom(name, _) = target {
-                native.set_custom(name, value.as_slice());
+                let values = first_replaced(*value, native.custom_values(name));
+                let values: Vec<&str> = values.iter().map(String::as_str).collect();
+                native.set_custom(name, &values);
             }
         }
         Ok(native)
@@ -185,6 +221,64 @@ mod tests {
     use lofty::tag::TagExt;
     use std::fs::File;
     use std::io;
+
+    #[test]
+    fn a_tag_with_several_values_keeps_all_but_the_first_and_hiding_clears_them() {
+        use super::super::metadata::{TagChange, write_metadata};
+        use crate::tracks::metadata::{MetadataKey, key_name, read_metadata};
+        use lofty::tag::ItemKey;
+        let artist = MetadataKey::Standard(key_name(ItemKey::TrackArtist));
+        let singer = MetadataKey::Custom("SINGER".into());
+        let values_of = |path: &Path, key: &MetadataKey| {
+            read_metadata(path, &TagMapping::default())
+                .unwrap()
+                .tags
+                .into_iter()
+                .find(|tag| match (&tag.key, key) {
+                    (MetadataKey::Custom(a), MetadataKey::Custom(b)) => a.eq_ignore_ascii_case(b),
+                    (a, b) => a == b,
+                })
+                .map(|tag| tag.values)
+                .unwrap_or_default()
+        };
+        for name in FORMATS {
+            let (_dir, path) = copy_of(name);
+            let two = |key: &MetadataKey, values: [&str; 2]| TagChange {
+                key: key.clone(),
+                values: values.map(str::to_owned).to_vec(),
+            };
+            write_metadata(
+                &path,
+                &[
+                    two(&artist, ["Pugliese", "Roberto Chanel"]),
+                    two(&singer, ["Alberto Morán", "Jorge Maciel"]),
+                ],
+            )
+            .unwrap();
+            write_fields(
+                &path,
+                &TagMapping::default(),
+                &[
+                    set(Field::Orchestra, "Osvaldo Pugliese"),
+                    set(Field::Singer, "Roberto Chanel"),
+                ],
+            )
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+            assert_eq!(
+                values_of(&path, &artist),
+                ["Osvaldo Pugliese", "Roberto Chanel"],
+                "{name}"
+            );
+            assert_eq!(
+                values_of(&path, &singer),
+                ["Roberto Chanel", "Jorge Maciel"],
+                "{name}"
+            );
+            // Hidden: every value goes (else the next would show).
+            write_fields(&path, &TagMapping::default(), &[remove(Field::Singer)]).unwrap();
+            assert!(values_of(&path, &singer).is_empty(), "{name}");
+        }
+    }
 
     #[test]
     fn writes_every_field_in_every_format() {
@@ -647,6 +741,82 @@ mod tests {
         write_fields(&path, &grouping, &[remove(Field::Singer)]).unwrap();
         assert_eq!(read_track(&path, &grouping).singer, None);
     }
+    #[test]
+    fn a_fields_other_values_are_kept_only_from_the_key_it_was_read_from() {
+        use super::super::metadata::{TagChange, write_metadata};
+        use crate::tracks::metadata::{MetadataKey, key_name, read_metadata};
+        use lofty::tag::ItemKey;
+        let values_of = |path: &Path, key: ItemKey| {
+            read_metadata(path, &TagMapping::default())
+                .unwrap()
+                .tags
+                .into_iter()
+                .find(|tag| tag.key == MetadataKey::Standard(key_name(key)))
+                .map(|tag| tag.values)
+                .unwrap_or_default()
+        };
+        // An MP3 with Grouping as both TIT1 and Apple's GRP1 (taggers write
+        // both for iTunes): the old value doesn't stay as a second one.
+        let (_dir, path) = copy_of("tagged.mp3");
+        let mut file =
+            lofty::mpeg::MpegFile::read_from(&mut File::open(&path).unwrap(), ParseOptions::new())
+                .unwrap();
+        let tag = file.id3v2_mut().unwrap();
+        for id in ["TIT1", "GRP1"] {
+            tag.insert(Frame::Text(lofty::id3::v2::TextInformationFrame::new(
+                lofty::id3::v2::FrameId::Valid(id.into()),
+                lofty::TextEncoding::UTF8,
+                "Chanel",
+            )));
+        }
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+        let grouping = TagMapping {
+            singer: vec![TagField::Grouping],
+            ..TagMapping::default()
+        };
+        write_fields(&path, &grouping, &[set(Field::Singer, "Roberto Chanel")]).unwrap();
+        assert_eq!(values_of(&path, ItemKey::ContentGroup), ["Roberto Chanel"]);
+        assert!(values_of(&path, ItemKey::AppleId3v2ContentGroup).is_empty());
+
+        // A FLAC with DATE and YEAR: the old year doesn't stay as a second date.
+        let (_dir, path) = copy_of("tagged.flac");
+        let year = TagChange {
+            key: MetadataKey::Standard(key_name(ItemKey::Year)),
+            values: vec!["1946".into()],
+        };
+        write_metadata(&path, &[year]).unwrap();
+        write_fields(&path, &TagMapping::default(), &[set(Field::Year, "1947")]).unwrap();
+        assert_eq!(values_of(&path, ItemKey::RecordingDate), ["1947"]);
+        assert!(values_of(&path, ItemKey::Year).is_empty());
+
+        // Read from a later tag in its list: the earlier ones get the value
+        // alone, the one it was read from keeps its others.
+        let (_dir, path) = copy_of("tagged.flac");
+        let groups = TagChange {
+            key: MetadataKey::Standard(key_name(ItemKey::ContentGroup)),
+            values: vec!["A".into(), "B".into()],
+        };
+        let no_singer = TagChange {
+            key: MetadataKey::Custom("SINGER".into()),
+            values: vec![],
+        };
+        write_metadata(&path, &[groups, no_singer]).unwrap();
+        write_fields(&path, &TagMapping::default(), &[set(Field::Singer, "V")]).unwrap();
+        assert_eq!(values_of(&path, ItemKey::ContentGroup), ["V", "B"]);
+        assert_eq!(
+            read_track(&path, &TagMapping::default()).singer.as_deref(),
+            Some("V")
+        );
+    }
+
+    #[test]
+    fn a_value_replaces_the_first_and_hiding_leaves_none() {
+        let now = || vec!["A".to_owned(), "B".to_owned(), "C".to_owned()];
+        assert_eq!(first_replaced(Some("X"), now()), ["X", "B", "C"]);
+        assert_eq!(first_replaced(Some("X"), Vec::new()), ["X"]);
+        assert!(first_replaced(None, now()).is_empty());
+    }
+
     #[test]
     fn itunes_comments_are_not_the_comment_field_and_survive_writing_it() {
         use lofty::id3::v2::CommentFrame;

@@ -13,6 +13,10 @@ pub(super) trait CustomFields {
     /// matching an existing field's name ignoring case (and keeping its
     /// spelling).
     fn set_custom(&mut self, name: &str, values: &[&str]);
+
+    /// The custom field `name`'s values (its name's case aside), in order
+    /// (ID3v2's blank ones skipped, as the reader skips them).
+    fn custom_values(&self, name: &str) -> Vec<String>;
 }
 
 impl CustomFields for Id3v2Tag {
@@ -40,6 +44,23 @@ impl CustomFields for Id3v2Tag {
             self.insert_user_text(description, values.join(&ID3V2_SEPARATOR.to_string()));
         }
     }
+
+    fn custom_values(&self, name: &str) -> Vec<String> {
+        self.into_iter()
+            .filter_map(|frame| match frame {
+                Frame::UserText(ExtendedTextFrame {
+                    description,
+                    content,
+                    ..
+                }) if description.eq_ignore_ascii_case(name) => Some(content),
+                _ => None,
+            })
+            .flat_map(|content| content.split(ID3V2_SEPARATOR))
+            // Blank ones skipped, as the reader skips them (`tags.rs`).
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
 }
 
 impl CustomFields for VorbisComments {
@@ -59,6 +80,13 @@ impl CustomFields for VorbisComments {
         for value in values {
             self.push(name.to_ascii_uppercase(), (*value).to_owned());
         }
+    }
+
+    fn custom_values(&self, name: &str) -> Vec<String> {
+        self.items()
+            .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.to_owned())
+            .collect()
     }
 }
 
@@ -101,5 +129,19 @@ impl CustomFields for Ilst {
         ) {
             self.insert(atom);
         }
+    }
+
+    fn custom_values(&self, name: &str) -> Vec<String> {
+        self.into_iter()
+            .filter(|atom| {
+                matches!(atom.ident(), AtomIdent::Freeform { mean, name: atom_name }
+                    if mean == ITUNES_MEAN && atom_name.eq_ignore_ascii_case(name))
+            })
+            .flat_map(|atom| atom.data())
+            .filter_map(|data| match data {
+                AtomData::UTF8(value) | AtomData::UTF16(value) => Some(value.clone()),
+                _ => None,
+            })
+            .collect()
     }
 }
