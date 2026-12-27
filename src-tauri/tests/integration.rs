@@ -522,6 +522,14 @@ fn a_tracks_metadata_is_read_and_written_and_the_milonga_shows_it() {
         view["tandas"][0]["tracks"][0]["track"]["title"],
         "Gallo ciego"
     );
+    // A custom tag to add: the file's own, or a new one.
+    let singer = invoke(
+        &main,
+        "track_metadata_custom",
+        json!({ "path": &path, "name": "singer" }),
+    )
+    .unwrap();
+    assert_eq!(singer["values"], json!(["Alberto Morán"]));
     // A file neither the milonga nor the library has: refused.
     let stranger = app.track("tagged.flac");
     assert!(invoke(&main, "track_metadata", json!({ "path": &stranger })).is_err());

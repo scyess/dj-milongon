@@ -14,6 +14,7 @@ use lofty::id3::v2::{ExtendedTextFrame, Frame, Id3v2Tag};
 use lofty::mp4::{AtomData, AtomIdent, Ilst};
 use lofty::tag::{ItemKey, SplitTag, Tag, TagType};
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use ts_rs::TS;
 
 use super::tags::{
@@ -191,8 +192,113 @@ fn format_name(file_type: FileType) -> String {
     }
 }
 
+/// Why a custom tag can't have a name the DJ gave (the metadata dialog's
+/// "Add Custom Tag"), or reading the file failed.
+#[derive(Debug, Error)]
+pub enum CustomTagError {
+    #[error(transparent)]
+    Read(#[from] TagError),
+    #[error("“{name}” can't name a custom tag in this file: {why}")]
+    Refused { name: String, why: &'static str },
+}
+
+/// Why `name` can't name a custom tag in a file of `tag_type`, if it
+/// can't: blank; a Vorbis comment's key not plain letters, digits and
+/// punctuation; a standard tag's own name there (it would be written beside
+/// it, or over it).
+pub(crate) fn custom_name_refused(name: &str, tag_type: TagType) -> Option<&'static str> {
+    if name.trim().is_empty() {
+        return Some("it's blank");
+    }
+    // A Vorbis comment's key: plain letters, digits and punctuation, no "=".
+    let vorbis_key = name.chars().all(|c| (' '..='}').contains(&c) && c != '=');
+    if tag_type == TagType::VorbisComments && !vorbis_key {
+        return Some(
+            "its tags allow only unaccented letters (A–Z), digits, spaces and punctuation, without “=”",
+        );
+    }
+    let standard = match tag_type {
+        TagType::Mp4Ilst => ItemKey::from_key(tag_type, &format!("----:{ITUNES_MEAN}:{name}")),
+        _ => ItemKey::from_key(tag_type, name),
+    };
+    standard.map(|_| "it's a standard tag's name")
+}
+
+/// The tag named `name` (trimmed) to add in the dialog ("Add Custom Tag"),
+/// for the file at `path`, in this order (names compared ignoring ASCII
+/// case, as the files' own are):
+/// - one the dialog shows already (a standard tag by its name for the DJ,
+///   "Title"; a custom one by its own): it, to go to;
+/// - a standard tag lofty knows by this name (its key in this format, MOOD
+///   in a FLAC; or its name for the DJ, "Mood"): it, blank (a custom tag of
+///   that name would be written beside it, and read by no player);
+/// - else a new custom tag, blank, with what `mapping` reads from it, or
+///   why the file can't have that name.
+pub fn custom_tag(
+    path: &Path,
+    name: &str,
+    mapping: &TagMapping,
+) -> Result<MetadataTag, CustomTagError> {
+    let name = name.trim();
+    let refused = |why| CustomTagError::Refused {
+        name: name.to_owned(),
+        why,
+    };
+    if name.is_empty() {
+        return Err(refused("it's blank"));
+    }
+    let (tag_type, metadata) = read_typed(path, mapping)?;
+    if let Some(shown) = metadata
+        .tags
+        .iter()
+        .find(|tag| tag.label.eq_ignore_ascii_case(name))
+    {
+        return Ok(shown.clone());
+    }
+    let own_key = match tag_type {
+        TagType::Mp4Ilst => ItemKey::from_key(tag_type, &format!("----:{ITUNES_MEAN}:{name}"))
+            .or_else(|| ItemKey::from_key(tag_type, name)),
+        _ => ItemKey::from_key(tag_type, name),
+    };
+    let standard = own_key.or_else(|| {
+        ItemKey::supported_keys(tag_type)
+            .iter()
+            .copied()
+            .find(|key| label(*key).eq_ignore_ascii_case(name))
+    });
+    if let Some(standard) = standard {
+        let key = MetadataKey::Standard(key_name(standard));
+        if let Some(shown) = metadata.tags.into_iter().find(|tag| tag.key == key) {
+            return Ok(shown);
+        }
+        return Ok(MetadataTag {
+            mapped: mapped(mapping, &key, tag_type),
+            key,
+            label: label(standard),
+            values: Vec::new(),
+            multiple: holds_several(standard),
+        });
+    }
+    if let Some(why) = custom_name_refused(name, tag_type) {
+        return Err(refused(why));
+    }
+    let key = MetadataKey::Custom(name.to_owned());
+    Ok(MetadataTag {
+        mapped: mapped(mapping, &key, tag_type),
+        key,
+        label: name.to_owned(),
+        values: Vec::new(),
+        multiple: true,
+    })
+}
+
 /// The metadata of the file at `path`, with what `mapping` reads from it.
 pub fn read_metadata(path: &Path, mapping: &TagMapping) -> Result<TrackMetadata, TagError> {
+    Ok(read_typed(path, mapping)?.1)
+}
+
+/// [`read_metadata`], and the kind of tag the file keeps it in.
+fn read_typed(path: &Path, mapping: &TagMapping) -> Result<(TagType, TrackMetadata), TagError> {
     let (file_type, file) = FileTags::read_typed(path)?;
     let tag_type = tag_type(file_type).ok_or(TagError::UnsupportedFormat(file_type))?;
     let empty = Tag::new(tag_type);
@@ -243,12 +349,15 @@ pub fn read_metadata(path: &Path, mapping: &TagMapping) -> Result<TrackMetadata,
     }
 
     let millis = file.sound.duration.as_millis();
-    Ok(TrackMetadata {
-        format: format_name(file_type),
-        duration_ms: (millis > 0).then(|| u32::try_from(millis).ok()).flatten(),
-        bitrate_kbps: (file.sound.kbps > 0).then_some(file.sound.kbps),
-        tags,
-    })
+    Ok((
+        tag_type,
+        TrackMetadata {
+            format: format_name(file_type),
+            duration_ms: (millis > 0).then(|| u32::try_from(millis).ok()).flatten(),
+            bitrate_kbps: (file.sound.kbps > 0).then_some(file.sound.kbps),
+            tags,
+        },
+    ))
 }
 
 /// A standard tag's values, trimmed, in the file's order (lofty has split
@@ -522,5 +631,51 @@ mod tests {
             assert_eq!(item_key(&key_name(*key)), Some(*key), "{key:?}");
         }
         assert_eq!(KEYS.len(), ItemKey::VARIANTS.len(), "no two alike");
+    }
+
+    #[test]
+    fn a_tag_to_add_is_the_files_own_a_standard_one_or_a_new_custom_one() {
+        let mapping = TagMapping::default();
+        let added = |file: &str, name: &str| custom_tag(&fixture(file), name, &mapping).unwrap();
+        // Shown already (a custom one, a name's case aside; a standard one
+        // by its name for the DJ): it, to go to.
+        let singer = added("tagged.flac", " singer ");
+        assert_eq!(singer.values, ["Alberto Morán"]);
+        let title = added("tagged.mp3", "title");
+        assert_eq!(title.key, standard(ItemKey::TrackTitle));
+        assert_eq!(title.values, ["Recuerdo"]);
+        // A standard tag the file lacks, by its key (MOOD in a FLAC) or its
+        // name ("Mood" in an MP3, whose key is TMOO): it, blank.
+        let mood = added("tagged.flac", "MOOD");
+        assert_eq!(mood.key, standard(ItemKey::Mood));
+        assert!(mood.values.is_empty());
+        assert_eq!(added("tagged.mp3", "Mood").key, standard(ItemKey::Mood));
+        let id = added("tagged.m4a", "MusicBrainz Album Id");
+        assert_eq!(id.key, standard(ItemKey::MusicBrainzReleaseId));
+        // Else a new custom one, blank, with what the mapping reads.
+        let new = added("tagged.m4a", "SINGER");
+        assert_eq!(new.key, MetadataKey::Custom("SINGER".into()));
+        assert!(new.values.is_empty() && new.multiple);
+        assert_eq!(new.mapped, [MappedField::Singer]);
+        let recorded = added("tagged.mp3", "RECORDED AT");
+        assert!(recorded.mapped.is_empty());
+    }
+
+    #[test]
+    fn a_custom_tags_name_the_file_cant_have_is_refused_saying_why() {
+        let mapping = TagMapping::default();
+        let refused = |file: &str, name: &str| match custom_tag(&fixture(file), name, &mapping) {
+            Err(CustomTagError::Refused { why, .. }) => why,
+            other => panic!("{file} {name:?}: {other:?}"),
+        };
+        assert_eq!(refused("tagged.flac", "  "), "it's blank");
+        assert!(refused("tagged.flac", "AÑO").contains("unaccented letters"));
+        // ID3v2 takes any other name.
+        assert!(custom_tag(&fixture("tagged.mp3"), "AÑO", &mapping).is_ok());
+        let err = custom_tag(&fixture("tagged.flac"), "A=B", &mapping).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "“A=B” can't name a custom tag in this file: its tags allow only unaccented letters (A–Z), digits, spaces and punctuation, without “=”"
+        );
     }
 }

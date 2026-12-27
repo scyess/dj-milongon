@@ -35,6 +35,7 @@ pub const COMMANDS: &[&str] = &[
     "library_view",
     "track_metadata",
     "track_metadata_write",
+    "track_metadata_custom",
     "library_add",
     "library_choose_music",
     "library_nested_folders",

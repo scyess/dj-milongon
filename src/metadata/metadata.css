@@ -66,3 +66,22 @@
   color: var(--error);
   font-size: 12px;
 }
+
+/* "Add Custom Tag": its label, a name, then the button. */
+.metadata-add-label {
+  display: block;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.metadata-add-custom {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.metadata-add-custom input {
+  flex: 1;
+  min-width: 0;
+}

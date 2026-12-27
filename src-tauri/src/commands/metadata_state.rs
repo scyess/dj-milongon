@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::*;
 use crate::library::read_paths;
-use crate::tracks::metadata::{TrackMetadata, read_metadata};
+use crate::tracks::metadata::{MetadataTag, TrackMetadata, custom_tag, read_metadata};
 use crate::tracks::write::{TagChange, write_metadata};
 
 /// Where a file the dialog wrote was read again.
@@ -23,16 +23,39 @@ pub(super) struct Rewritten {
 }
 
 impl AppState {
-    /// The metadata of the file at `path`, which the open milonga or the
-    /// library must have.
-    pub(super) fn track_metadata(&self, path: &str) -> Result<TrackMetadata, CommandError> {
+    /// Where the file at `path` is (the open milonga, the library), if
+    /// either has it; the dialog may read or write no other.
+    fn known_file(&self, path: &str) -> Result<Rewritten, CommandError> {
         let in_milonga = self.session()?.has_file(path);
         let in_library = self.library_locked()?.contains(path);
         if !in_milonga && !in_library {
             return Err(CommandError::UnknownFile);
         }
+        Ok(Rewritten {
+            in_milonga,
+            in_library,
+        })
+    }
+
+    /// The metadata of the file at `path`, which the open milonga or the
+    /// library must have.
+    pub(super) fn track_metadata(&self, path: &str) -> Result<TrackMetadata, CommandError> {
+        self.known_file(path)?;
         let mapping = self.tag_mapping()?;
         Ok(read_metadata(Path::new(path), &mapping)?)
+    }
+
+    /// A custom tag named `name` for the dialog to add, for the file at
+    /// `path` (the open milonga's or the library's): its own, or a new one,
+    /// or why the file can't have that name (`tracks::metadata::custom_tag`).
+    pub(super) fn track_metadata_custom(
+        &self,
+        path: &str,
+        name: &str,
+    ) -> Result<MetadataTag, CommandError> {
+        self.known_file(path)?;
+        let mapping = self.tag_mapping()?;
+        Ok(custom_tag(Path::new(path), name, &mapping)?)
     }
 
     /// Writes `changes` into the file at `path` (the open milonga's or the
@@ -45,11 +68,7 @@ impl AppState {
         path: &str,
         changes: &[TagChange],
     ) -> Result<Rewritten, CommandError> {
-        let in_milonga = self.session()?.has_file(path);
-        let in_library = self.library_locked()?.contains(path);
-        if !in_milonga && !in_library {
-            return Err(CommandError::UnknownFile);
-        }
+        let Rewritten { in_library, .. } = self.known_file(path)?;
         write_metadata(Path::new(path), changes).map_err(SessionError::Write)?;
         let mapping = self.tag_mapping()?;
         let in_milonga = {
@@ -280,6 +299,25 @@ mod tests {
         );
         let library = state.library_locked().unwrap();
         assert_eq!(library.entry(&path).unwrap().track.title, "Gallo ciego");
+    }
+
+    #[test]
+    fn a_custom_tag_is_looked_up_only_for_a_file_the_milonga_or_library_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tagged(&dir, "Recuerdo.mp3");
+        let stranger = tagged(&dir, "stranger.mp3");
+        let state = with_milonga(&dir, &[&path]);
+        let singer = state.track_metadata_custom(&path, "singer").unwrap();
+        assert_eq!(singer.values, ["Alberto Morán"]);
+        assert!(matches!(
+            state.track_metadata_custom(&stranger, "MOOD"),
+            Err(CommandError::UnknownFile)
+        ));
+        let blank = state.track_metadata_custom(&path, " ").unwrap_err();
+        assert_eq!(
+            blank.to_string(),
+            "“” can't name a custom tag in this file: it's blank"
+        );
     }
 
     #[test]

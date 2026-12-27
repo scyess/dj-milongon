@@ -40,6 +40,7 @@ const LIBRARY_PERMISSIONS: &[&str] = &[
     "allow-library-view",
     "allow-track-metadata",
     "allow-track-metadata-write",
+    "allow-track-metadata-custom",
     "allow-library-add",
     "allow-library-choose-music",
     "allow-library-nested-folders",

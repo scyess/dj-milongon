@@ -13,8 +13,10 @@ use ts_rs::TS;
 use super::custom::CustomFields;
 use super::file::{TagEditor, rewrite, writable};
 use super::{WriteError, in_step, set_standard};
-use crate::tracks::metadata::{MetadataKey, holds_several, item_key, label, tag_type};
-use crate::tracks::tags::{ITUNES_MEAN, TagField};
+use crate::tracks::metadata::{
+    MetadataKey, custom_name_refused, holds_several, item_key, label, tag_type,
+};
+use crate::tracks::tags::TagField;
 
 /// One tag's new values (none: it's removed from the file).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
@@ -84,31 +86,16 @@ fn resolve(change: &TagChange, tag_type: TagType) -> Result<Edit<'_>, WriteError
     }
 }
 
-/// A custom tag's name the file's format can have, and that isn't a
-/// standard tag's own there (it would be written beside it, or over it).
+/// A custom tag's name the file's format can have (the metadata module's
+/// rule, which the dialog asks before a tag is added).
 fn check_custom_name(name: &str, tag_type: TagType) -> Result<(), WriteError> {
-    let refuse = |why| {
-        Err(WriteError::CustomName {
+    match custom_name_refused(name, tag_type) {
+        Some(why) => Err(WriteError::CustomName {
             name: name.to_owned(),
             why,
-        })
-    };
-    if name.trim().is_empty() {
-        return refuse("it's blank");
+        }),
+        None => Ok(()),
     }
-    // A Vorbis comment's key: plain letters, digits and punctuation, no "=".
-    let vorbis_key = name.chars().all(|c| (' '..='}').contains(&c) && c != '=');
-    if tag_type == TagType::VorbisComments && !vorbis_key {
-        return refuse("this file's tags allow only plain letters, digits and punctuation");
-    }
-    let standard = match tag_type {
-        TagType::Mp4Ilst => ItemKey::from_key(tag_type, &format!("----:{ITUNES_MEAN}:{name}")),
-        _ => ItemKey::from_key(tag_type, name),
-    };
-    if standard.is_some() {
-        return refuse("it's a standard tag's name (use that tag's own line)");
-    }
-    Ok(())
 }
 
 struct TagEdits<'a>(Vec<Edit<'a>>);

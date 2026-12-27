@@ -57,6 +57,17 @@ function setup(
   const user = userEvent.setup();
   const calls = fakeBackend({
     track_metadata: () => read(),
+    // As Rust answers: SINGER the file's own; ÑO refused; any other new.
+    track_metadata_custom: (args) => {
+      const name = String(args.name).trim();
+      if (name.toUpperCase() === "SINGER") return METADATA.tags[METADATA.tags.length - 1];
+      if (name.includes("Ñ")) {
+        throw new Error(
+          `“${name}” can't name a custom tag in this file: its tags allow only plain letters, digits and punctuation`,
+        );
+      }
+      return { key: { kind: "custom", name }, label: name, values: [], multiple: true, mapped: [] };
+    },
     "plugin:dialog|message": () => answer,
   });
   const onWrite = vi.fn<(path: string, changes: TagChange[]) => Promise<string | null>>(write);
@@ -182,5 +193,60 @@ describe("the metadata dialog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     finish(null);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("adds a custom tag of the DJ's naming, blank, to write with a value", async () => {
+    const { user, calls, onWrite } = setup();
+    await user.click(screen.getByRole("button", { name: "Track Metadata" }));
+    const name = await dialog().findByLabelText("Custom tag name");
+    await user.type(name, "MOOD{Enter}");
+    // Enter added it; it wrote nothing.
+    expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(false);
+    const mood = await dialog().findByLabelText("MOOD");
+    expect(mood).toHaveValue("");
+    expect(mood).toHaveFocus();
+    expect(name).toHaveValue("");
+    expect(
+      dialog().getByRole("button", { name: "Write changes back to original file" }),
+    ).toBeDisabled();
+    // The same name again, before it's written: no second row.
+    await user.type(name, "mood{Enter}");
+    await waitFor(() => expect(mood).toHaveFocus());
+    expect(dialog().getAllByLabelText("MOOD")).toHaveLength(1);
+    await user.type(mood, "Melancholic");
+    await user.click(dialog().getByRole("button", { name: "Write changes back to original file" }));
+    await waitFor(() => expect(onWrite).toHaveBeenCalledOnce());
+    expect(onWrite.mock.calls[0][1]).toEqual([
+      { key: { kind: "custom", name: "MOOD" }, values: ["Melancholic"] },
+    ]);
+  });
+
+  it("goes to the file's own tag for a name it has, and says why one can't be added", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Track Metadata" }));
+    const name = await dialog().findByLabelText("Custom tag name");
+    await user.type(name, "singer");
+    await user.click(dialog().getByRole("button", { name: "Add Custom Tag" }));
+    await waitFor(() => expect(dialog().getByLabelText("SINGER")).toHaveFocus());
+    expect(dialog().getAllByLabelText("SINGER")).toHaveLength(1);
+
+    await user.type(name, "AÑO{Enter}");
+    expect(await dialog().findByRole("alert")).toHaveTextContent("plain letters");
+    expect(name).toHaveValue("AÑO");
+    expect(name).toHaveAccessibleDescription(expect.stringContaining("plain letters"));
+    expect(dialog().getByRole("button", { name: "Add Custom Tag" })).toBeEnabled();
+    // Typing again: the reason goes.
+    await user.type(name, "S");
+    expect(dialog().queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("never writes on Enter in the custom tag's name, even blank with changes pending", async () => {
+    const { user, calls } = setup();
+    await user.click(screen.getByRole("button", { name: "Track Metadata" }));
+    await user.type(await dialog().findByLabelText("Track Number"), "3");
+    await user.click(dialog().getByLabelText("Custom tag name"));
+    await user.keyboard("{Enter}");
+    expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(false);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });

@@ -83,7 +83,7 @@ pub enum WriteError {
     #[error("{0} can hold only one value")]
     OneValue(String),
     /// A custom tag's name this file can't have, and why.
-    #[error("“{name}” can't name a custom tag here: {why}")]
+    #[error("“{name}” can't name a custom tag in this file: {why}")]
     CustomName { name: String, why: &'static str },
 }
 

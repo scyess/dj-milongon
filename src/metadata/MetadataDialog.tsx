@@ -3,7 +3,8 @@ import type { MappedField } from "../ipc/bindings/MappedField";
 import type { MetadataTag } from "../ipc/bindings/MetadataTag";
 import type { TagChange } from "../ipc/bindings/TagChange";
 import type { TrackMetadata } from "../ipc/bindings/TrackMetadata";
-import { getTrackMetadata } from "../ipc/metadata";
+import type { MetadataKey } from "../ipc/bindings/MetadataKey";
+import { getCustomTag, getTrackMetadata } from "../ipc/metadata";
 import { confirmWriteTags } from "../ipc/milonga";
 import { formatDuration } from "../shared/duration";
 import { ModalDialog } from "../shared/ModalDialog";
@@ -23,6 +24,17 @@ function mapsTo(fields: readonly MappedField[]): string {
   const quoted = fields.map((field) => `“${field}”`);
   if (quoted.length === 1) return `the ${quoted[0]} field`;
   return `the ${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]} fields`;
+}
+
+/** The same tag (a custom one's name ignoring case, as the files do). */
+function sameKey(a: MetadataKey, b: MetadataKey): boolean {
+  if (a.kind !== b.kind) return false;
+  return a.kind === "custom" ? asciiUpper(a.name) === asciiUpper(b.name) : a.name === b.name;
+}
+
+/** Upper case for A–Z only: names compared as Rust and the files do (`eq_ignore_ascii_case`). */
+function asciiUpper(name: string): string {
+  return name.replace(/[a-z]/g, (letter) => letter.toUpperCase());
 }
 
 /** A tag's values to edit: its own, or one blank line for a tag the file lacks. */
@@ -58,6 +70,11 @@ export function MetadataDialog({
   const keepOpen = useCallback(() => busyRef.current, []);
   /** The line "+" just added, which takes the focus. */
   const [added, setAdded] = useState<{ tag: number; line: number } | null>(null);
+  /** "Add Custom Tag"'s name, and why the last one couldn't be added. */
+  const [newName, setNewName] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  /** Rust is asked about a name: no other until it answers. */
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     let on = true;
@@ -87,6 +104,38 @@ export function MetadataDialog({
   const addLine = (tag: number) => {
     setAdded({ tag, line: edited[tag]?.length ?? 0 });
     setEdited((all) => all.map((values, i) => (i === tag ? [...values, ""] : values)));
+  };
+
+  /**
+   * "Add Custom Tag" (milestone 15, step 9.5): Rust says what the name is
+   * (the file's own tag, a new one, or why the file can't have it). The
+   * file's own: the focus goes to it; a new one: a row of its own, blank
+   * (nothing to write until it has a value).
+   */
+  const addCustom = async () => {
+    const name = newName.trim();
+    // One at a time: each answer joins the tags as they are by then.
+    if (!name || !metadata || adding) return;
+    setAdding(true);
+    let tag: MetadataTag;
+    try {
+      tag = await getCustomTag(path, name);
+    } catch (err) {
+      setAddError(message(err));
+      return;
+    } finally {
+      setAdding(false);
+    }
+    setAddError(null);
+    setNewName("");
+    const at = metadata.tags.findIndex((existing) => sameKey(existing.key, tag.key));
+    if (at >= 0) {
+      document.getElementById(`${id}-tag-${at}-0`)?.focus();
+      return;
+    }
+    setMetadata({ ...metadata, tags: [...metadata.tags, tag] });
+    setEdited((all) => [...all, linesOf(tag)]);
+    setAdded({ tag: metadata.tags.length, line: 0 });
   };
 
   // Enter writes, as the button does (asking first).
@@ -151,6 +200,42 @@ export function MetadataDialog({
                 />
               ))}
             </div>
+            <label className="metadata-add-label" htmlFor={`${id}-new`}>
+              Custom tag name
+            </label>
+            <div className="metadata-add-custom">
+              <input
+                id={`${id}-new`}
+                type="text"
+                value={newName}
+                aria-invalid={addError ? true : undefined}
+                aria-describedby={addError ? `${id}-new-error` : undefined}
+                onChange={(e) => {
+                  setNewName(e.target.value);
+                  setAddError(null);
+                }}
+                onKeyDown={(e) => {
+                  // Enter here adds the tag; it doesn't write (nor does one
+                  // only confirming a character being composed).
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void addCustom();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => void addCustom()}
+                disabled={!newName.trim() || adding}
+              >
+                Add Custom Tag
+              </button>
+            </div>
+            {addError && (
+              <p id={`${id}-new-error`} className="metadata-error" role="alert">
+                {addError}
+              </p>
+            )}
           </>
         )}
         {error && (

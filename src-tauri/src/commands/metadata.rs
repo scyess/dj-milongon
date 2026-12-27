@@ -6,7 +6,7 @@ use super::library::{LIBRARY_EVENT, LibraryChanged};
 use super::metadata_state::Rewritten;
 use super::milonga::milonga_changed;
 use super::*;
-use crate::tracks::metadata::TrackMetadata;
+use crate::tracks::metadata::{MetadataTag, TrackMetadata};
 use crate::tracks::write::TagChange;
 
 /// The metadata of the file at `path` (the open milonga's or the library's).
@@ -16,6 +16,17 @@ pub async fn track_metadata<R: Runtime>(
     path: String,
 ) -> Result<TrackMetadata, CommandError> {
     blocking(app, move |state| state.track_metadata(&path)).await
+}
+
+/// "Add Custom Tag" in the metadata dialog: the tag named `name` for the
+/// file at `path` (its own, or a new one), or why it can't be.
+#[tauri::command]
+pub async fn track_metadata_custom<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    name: String,
+) -> Result<MetadataTag, CommandError> {
+    blocking(app, move |state| state.track_metadata_custom(&path, &name)).await
 }
 
 /// "Write changes back to original file" from the metadata dialog: writes

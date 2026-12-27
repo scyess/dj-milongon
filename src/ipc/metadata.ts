@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { MetadataTag } from "./bindings/MetadataTag";
 import type { MilongaView } from "./bindings/MilongaView";
 import type { TagChange } from "./bindings/TagChange";
 import type { TrackMetadata } from "./bindings/TrackMetadata";
@@ -20,4 +21,13 @@ export function getTrackMetadata(path: string): Promise<TrackMetadata> {
  */
 export function writeTrackMetadata(path: string, changes: TagChange[]): Promise<MilongaView> {
   return invoke<MilongaView>("track_metadata_write", { path, changes });
+}
+
+/**
+ * "Add Custom Tag": the custom tag named `name` for the file at `path`
+ * (its own, values and all, or a new one, blank); refused, saying why, for
+ * a name the file can't have.
+ */
+export function getCustomTag(path: string, name: string): Promise<MetadataTag> {
+  return invoke<MetadataTag>("track_metadata_custom", { path, name });
 }

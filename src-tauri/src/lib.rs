@@ -166,6 +166,7 @@ pub fn app<R: Runtime>(
             commands::library::library_view,
             commands::metadata::track_metadata,
             commands::metadata::track_metadata_write,
+            commands::metadata::track_metadata_custom,
             commands::library::library_add,
             commands::library::library_choose_music,
             commands::library::library_nested_folders,
