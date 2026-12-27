@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { ask, open } from "@tauri-apps/plugin-dialog";
+import { message, open } from "@tauri-apps/plugin-dialog";
 import type { LibraryAdded } from "./bindings/LibraryAdded";
 import type { LibraryChanged } from "./bindings/LibraryChanged";
 import type { LibraryFilter } from "./bindings/LibraryFilter";
 import type { LibraryRemoval } from "./bindings/LibraryRemoval";
+import type { RemoveMode } from "./bindings/RemoveMode";
 import type { LibraryRepaired } from "./bindings/LibraryRepaired";
 import type { LibraryUndone } from "./bindings/LibraryUndone";
 import type { LibraryView } from "./bindings/LibraryView";
@@ -30,11 +31,12 @@ export function addToLibrary(paths: string[]): Promise<LibraryAdded> {
 }
 
 /**
- * Removes tracks from the library. Those in the open milonga leave it too,
- * but only with `proceed`: without it, Rust asks first ("ask").
+ * Removes tracks from the library. Those in the open milonga leave it too
+ * with `mode` "all", stay with "unused" (the milonga left as it is); with
+ * "ask", Rust asks first if the milonga has any ("ask", nothing removed).
  */
-export function removeFromLibrary(paths: string[], proceed: boolean): Promise<LibraryRemoval> {
-  return invoke<LibraryRemoval>("library_remove", { paths, proceed });
+export function removeFromLibrary(paths: string[], mode: RemoveMode): Promise<LibraryRemoval> {
+  return invoke<LibraryRemoval>("library_remove", { paths, mode });
 }
 
 /**
@@ -84,17 +86,46 @@ export async function pickLibraryFolders(): Promise<string[] | null> {
  */
 export function removalQuestion(count: number, inMilonga: number): string {
   if (count === 1) return "Removing this track will remove it from the milonga. Proceed?";
-  const which = inMilonga === count ? "them" : `${inMilonga} of them`;
-  return `Removing these tracks will remove ${which} from the milonga. Proceed?`;
+  if (inMilonga === count) {
+    return "Removing these tracks will remove them from the milonga. Proceed?";
+  }
+  const others = count - inMilonga;
+  return (
+    `${inMilonga} of these ${count} tracks ${inMilonga === 1 ? "is" : "are"} in the milonga. ` +
+    `Remove All removes ${inMilonga === 1 ? "it" : "them"} from the milonga too; ` +
+    `Remove Unused removes only the other ${others === 1 ? "one" : others}, ` +
+    "leaving the milonga as it is."
+  );
 }
 
-export function confirmRemoval(count: number, inMilonga: number): Promise<boolean> {
-  return ask(removalQuestion(count, inMilonga), {
+/** The DJ's answer before removing tracks the open milonga has. */
+export type RemovalChoice = "all" | "unused" | "cancel";
+
+const REMOVE_ALL = "Remove All";
+const REMOVE_UNUSED = "Remove Unused";
+
+/**
+ * Asks before removing tracks the milonga has: Cancel, Remove All (from
+ * the milonga too) or, when some aren't in it, Remove Unused (only those;
+ * the owner's, 2026-12-26). One track, or all of them in the milonga:
+ * Cancel or remove ("Remove", "Remove All").
+ */
+export async function confirmRemoval(count: number, inMilonga: number): Promise<RemovalChoice> {
+  const all = count === 1 ? "Remove" : REMOVE_ALL;
+  const answer = await message(removalQuestion(count, inMilonga), {
     title: count === 1 ? "Remove track?" : "Remove tracks?",
     kind: "warning",
-    okLabel: "Remove",
-    cancelLabel: "Cancel",
+    // Left to right: Cancel, Remove All, then Remove Unused, the default
+    // (the milonga left alone).
+    buttons:
+      inMilonga < count
+        ? { yes: REMOVE_UNUSED, no: REMOVE_ALL, cancel: "Cancel" }
+        : { ok: all, cancel: "Cancel" },
   });
+  // Escape, or the dialog's close box, answers "Cancel".
+  if (answer === all) return "all";
+  if (answer === REMOVE_UNUSED) return "unused";
+  return "cancel";
 }
 
 /** Every file the open milonga refers to: the library marks them. */

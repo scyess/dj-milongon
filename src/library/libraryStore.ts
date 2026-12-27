@@ -37,14 +37,15 @@ export function describeAdd({ added, already, skipped }: LibraryAdded): string {
 }
 
 /** What removing did: `removed` tracks, `fromMilonga` of them from the milonga too. */
-export function describeRemoval(removed: number, fromMilonga: number): string {
+export function describeRemoval(removed: number, fromMilonga: number, kept = 0): string {
   const milonga =
     fromMilonga === 0
       ? ""
       : fromMilonga === removed
         ? " and the milonga"
         : ` (${fromMilonga} from the milonga too)`;
-  return `Removed ${tracks(removed)} from the library${milonga}.`;
+  const stayed = kept === 0 ? "" : ` ${kept} kept: the milonga has ${kept === 1 ? "it" : "them"}.`;
+  return `Removed ${tracks(removed)} from the library${milonga}.${stayed}`;
 }
 
 /** What Undo or Redo did ("Undone: Remove from Library."). */
@@ -382,13 +383,15 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
         return Promise.resolve();
       }
       return busy(async () => {
-        let removal = await ipc.removeFromLibrary(paths, false);
+        let removal = await ipc.removeFromLibrary(paths, "ask");
         if (removal.kind === "ask") {
-          if (!(await ipc.confirmRemoval(paths.length, removal.inMilonga))) return;
-          removal = await ipc.removeFromLibrary(paths, true);
+          const choice = await ipc.confirmRemoval(paths.length, removal.inMilonga);
+          if (choice === "cancel") return;
+          // Rust decides which the milonga has, as it is by then.
+          removal = await ipc.removeFromLibrary(paths, choice);
         }
         if (removal.kind !== "done") return;
-        notify(describeRemoval(removal.removed, removal.fromMilonga));
+        notify(describeRemoval(removal.removed, removal.fromMilonga, removal.kept));
         set({ selected: [], anchor: null, cursor: null });
         await get().load();
         if (removal.fromMilonga > 0) milongaChanged();

@@ -566,17 +566,17 @@ fn tracks_are_added_to_the_library_removed_from_it_and_with_the_milonga_put_back
     let asked = invoke(
         &main,
         "library_remove",
-        json!({ "paths": paths, "proceed": false }),
+        json!({ "paths": paths, "mode": "ask" }),
     );
     assert_eq!(asked.unwrap(), json!({ "kind": "ask", "inMilonga": 1 }));
     let removed = invoke(
         &main,
         "library_remove",
-        json!({ "paths": paths, "proceed": true }),
+        json!({ "paths": paths, "mode": "all" }),
     );
     assert_eq!(
         removed.unwrap(),
-        json!({ "kind": "done", "removed": 2, "fromMilonga": 1 })
+        json!({ "kind": "done", "removed": 2, "fromMilonga": 1, "kept": 0 })
     );
     let library = invoke(&main, "library_view", json!({})).unwrap();
     assert_eq!(library["tracks"], json!([]));

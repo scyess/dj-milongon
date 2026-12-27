@@ -185,7 +185,7 @@ describe("selecting and removing", () => {
       library_view: () => ({ tracks }),
       library_remove: () => {
         tracks = TRACKS.slice(2);
-        return { kind: "done", removed: 2, fromMilonga: 0 };
+        return { kind: "done", removed: 2, fromMilonga: 0, kept: 0 };
       },
     });
     await screen.findByText("Recuerdo");
@@ -200,7 +200,7 @@ describe("selecting and removing", () => {
     expect(await screen.findByText("Removed 2 tracks from the library.")).toBeInTheDocument();
     expect(calls.find((c) => c.cmd === "library_remove")?.args).toEqual({
       paths: ["/music/Recuerdo.mp3", "/music/La yumba.mp3"],
-      proceed: false,
+      mode: "ask",
     });
     expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(false);
     await waitFor(() => expect(screen.queryByText("Recuerdo")).not.toBeInTheDocument());
@@ -216,7 +216,9 @@ describe("selecting and removing", () => {
     let answer = "Cancel";
     const calls = setup({
       library_remove: (args) =>
-        args.proceed ? { kind: "done", removed: 1, fromMilonga: 1 } : { kind: "ask", inMilonga: 1 },
+        args.mode === "all"
+          ? { kind: "done", removed: 1, fromMilonga: 1, kept: 0 }
+          : { kind: "ask", inMilonga: 1 },
       "plugin:dialog|message": () => answer,
     });
     await user.click(await screen.findByText("Mandria"));
@@ -235,8 +237,76 @@ describe("selecting and removing", () => {
     expect(
       await screen.findByText("Removed 1 track from the library and the milonga."),
     ).toBeInTheDocument();
-    expect(calls.filter((c) => c.cmd === "library_remove").reverse()[0]?.args.proceed).toBe(true);
+    expect(calls.filter((c) => c.cmd === "library_remove").reverse()[0]?.args.mode).toBe("all");
     expect(milonga).toHaveBeenCalledOnce();
+  });
+
+  it("offers to remove only those the milonga hasn't, leaving it as it is", async () => {
+    const user = userEvent.setup();
+    const milonga = vi.fn();
+    whenMilongaChanges(milonga);
+    let answer = "Remove Unused";
+    const calls = setup({
+      library_remove: (args) => {
+        const paths = args.paths as string[];
+        if (args.mode === "ask") return { kind: "ask", inMilonga: 1 };
+        return args.mode === "all"
+          ? { kind: "done", removed: paths.length, fromMilonga: 1, kept: 0 }
+          : { kind: "done", removed: paths.length - 1, fromMilonga: 0, kept: 1 };
+      },
+      "plugin:dialog|message": () => answer,
+    });
+    await user.click(await screen.findByText("Recuerdo"));
+    await user.keyboard("{Shift>}");
+    await user.click(row("Mandria"));
+    await user.keyboard("{/Shift}");
+    await user.keyboard("{Delete}");
+
+    expect(
+      await screen.findByText("Removed 2 tracks from the library. 1 kept: the milonga has it."),
+    ).toBeInTheDocument();
+    const question = calls.find((c) => c.cmd === "plugin:dialog|message")?.args;
+    // As the dialog plugin sends them (shown right to left: Remove Unused, the
+    // default, then Remove All, then Cancel).
+    expect(question?.buttons).toEqual({
+      YesNoCancelCustom: ["Remove Unused", "Remove All", "Cancel"],
+    });
+    // Rust decides which the milonga has: the whole selection, "unused".
+    const three = ["/music/Recuerdo.mp3", "/music/La yumba.mp3", "/music/Mandria.mp3"];
+    expect(calls.filter((c) => c.cmd === "library_remove").map((c) => c.args)).toEqual([
+      { paths: three, mode: "ask" },
+      { paths: three, mode: "unused" },
+    ]);
+    expect(milonga).not.toHaveBeenCalled();
+
+    // Remove All: every one, from the milonga too.
+    answer = "Remove All";
+    await user.click(row("Recuerdo"));
+    await user.keyboard("{Shift>}");
+    await user.click(row("Mandria"));
+    await user.keyboard("{/Shift}");
+    await user.keyboard("{Delete}");
+    await waitFor(() => expect(milonga).toHaveBeenCalledOnce());
+    expect(calls.filter((c) => c.cmd === "library_remove").reverse()[0]?.args).toEqual({
+      paths: three,
+      mode: "all",
+    });
+  });
+
+  it("removes nothing when asked and cancelled, and offers one track two buttons", async () => {
+    const user = userEvent.setup();
+    const calls = setup({
+      library_remove: () => ({ kind: "ask", inMilonga: 1 }),
+      "plugin:dialog|message": () => "Cancel",
+    });
+    await user.click(await screen.findByText("Mandria"));
+    await user.keyboard("{Delete}");
+    await waitFor(() => expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(true));
+    const question = calls.find((c) => c.cmd === "plugin:dialog|message")?.args;
+    expect(question?.buttons).toEqual({ OkCancelCustom: ["Remove", "Cancel"] });
+    await waitFor(() => expect(useLibraryStore.getState().busy).toBe(false));
+    expect(calls.filter((c) => c.cmd === "library_remove")).toHaveLength(1);
+    expect(screen.queryByText(/Removed/)).not.toBeInTheDocument();
   });
 
   it("asks in words that fit how many", () => {
@@ -244,7 +314,12 @@ describe("selecting and removing", () => {
       "Removing these tracks will remove them from the milonga. Proceed?",
     );
     expect(removalQuestion(3, 1)).toBe(
-      "Removing these tracks will remove 1 of them from the milonga. Proceed?",
+      "1 of these 3 tracks is in the milonga. Remove All removes it from the milonga too; " +
+        "Remove Unused removes only the other 2, leaving the milonga as it is.",
+    );
+    expect(removalQuestion(4, 3)).toBe(
+      "3 of these 4 tracks are in the milonga. Remove All removes them from the milonga too; " +
+        "Remove Unused removes only the other one, leaving the milonga as it is.",
     );
     expect(describeRemoval(3, 1)).toBe(
       "Removed 3 tracks from the library (1 from the milonga too).",

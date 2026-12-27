@@ -4,7 +4,7 @@
 //! library) and with its files (looked at again at each start). Thin
 //! wiring: the rules are in `library_state.rs`.
 
-use super::library_state::{LibraryAdded, LibraryRemoval, LibraryUndone};
+use super::library_state::{LibraryAdded, LibraryRemoval, LibraryUndone, RemoveMode};
 use super::menu::show_undo_redo;
 use super::milonga::{milonga_changed, tell_followed};
 use super::repair_state::{LibraryRepaired, folder_there};
@@ -146,18 +146,18 @@ pub async fn library_add<R: Runtime>(
 }
 
 /// Removes tracks from the library; those in the open milonga leave it too,
-/// once the DJ agreed (`proceed`: see `AppState::library_remove`).
+/// once the DJ agreed, or stay (`mode`: see `AppState::library_remove`).
 #[tauri::command]
 pub async fn library_remove<R: Runtime>(
     app: AppHandle<R>,
     window: tauri::Window<R>,
     paths: Vec<String>,
-    proceed: bool,
+    mode: RemoveMode,
 ) -> Result<LibraryRemoval, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
         let mut session = state.session()?;
-        let removal = state.library_remove(&mut session, &paths, proceed)?;
+        let removal = state.library_remove(&mut session, &paths, mode)?;
         match removal {
             LibraryRemoval::Done { from_milonga, .. } if from_milonga > 0 => {
                 milonga_changed(&handle, state, &session)?;

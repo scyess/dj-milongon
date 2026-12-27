@@ -23,19 +23,38 @@ pub struct LibraryAdded {
     pub skipped: u32,
 }
 
+/// How to remove library tracks, should the open milonga have some.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RemoveMode {
+    /// Ask first (nothing removed) if the milonga has any.
+    Ask,
+    /// Every one, from the milonga too ("Remove All").
+    All,
+    /// Only those the milonga hasn't; it stays as it is ("Remove Unused":
+    /// the owner's, 2026-12-26).
+    Unused,
+}
+
 /// What removing tracks from the library did, or would do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
 pub enum LibraryRemoval {
     /// Nothing yet: `in_milonga` of them are in the open milonga, and would
-    /// leave it too. The page asks, then calls again with `proceed`.
+    /// leave it too. The page asks, then calls again with `All` or `Unused`.
     #[serde(rename_all = "camelCase")]
     Ask { in_milonga: u32 },
     /// Removed: `removed` tracks, `from_milonga` of them from the open
-    /// milonga too (every row with their files).
+    /// milonga too (every row with their files); `kept` left in the
+    /// library because the milonga has them (`Unused`).
     #[serde(rename_all = "camelCase")]
-    Done { removed: u32, from_milonga: u32 },
+    Done {
+        removed: u32,
+        from_milonga: u32,
+        kept: u32,
+    },
 }
 
 /// What the library's Undo or Redo did.
@@ -140,21 +159,34 @@ impl AppState {
     /// to undo. Those in the open milonga (`session`, locked by the caller)
     /// leave it too, every row with their files, as one step of the
     /// milonga's, undone with the library's while it's the milonga's last;
-    /// only once the DJ agreed (`proceed`), else it asks. The caller tells
+    /// only once the DJ agreed (`mode`: `All`), else it asks (`Ask`), or
+    /// keeps them, leaving the milonga as it is (`Unused`). The caller tells
     /// the milonga's windows if `from_milonga` isn't 0.
     pub(super) fn library_remove(
         &self,
         session: &mut Session,
         paths: &[String],
-        proceed: bool,
+        mode: RemoveMode,
     ) -> Result<LibraryRemoval, CommandError> {
-        let paths: HashSet<&str> = paths.iter().map(String::as_str).collect();
+        let wanted: HashSet<&str> = paths.iter().map(String::as_str).collect();
         let milonga: HashSet<&str> = session.milonga().paths().collect();
-        let in_milonga = count(paths.iter().filter(|p| milonga.contains(*p)).count());
+        let in_milonga = count(wanted.iter().filter(|p| milonga.contains(*p)).count());
+        let (paths, kept): (HashSet<&str>, u32) = match mode {
+            RemoveMode::Ask if in_milonga > 0 => {
+                return Ok(LibraryRemoval::Ask { in_milonga });
+            }
+            // Decided here, under the session's lock: what the milonga has now.
+            RemoveMode::Unused => (
+                wanted
+                    .into_iter()
+                    .filter(|p| !milonga.contains(p))
+                    .collect(),
+                in_milonga,
+            ),
+            RemoveMode::Ask | RemoveMode::All => (wanted, 0),
+        };
         drop(milonga);
-        if in_milonga > 0 && !proceed {
-            return Ok(LibraryRemoval::Ask { in_milonga });
-        }
+        let in_milonga = in_milonga - kept;
         let milonga_step = session.remove_files(&paths)?;
         let removed = self
             .library_locked()?
@@ -169,6 +201,7 @@ impl AppState {
             } else {
                 0
             },
+            kept,
         })
     }
 
@@ -417,15 +450,20 @@ mod tests {
         let both = [a.clone(), b.clone()];
 
         assert_eq!(
-            state.library_remove(&mut session, &both, false).unwrap(),
+            state
+                .library_remove(&mut session, &both, RemoveMode::Ask)
+                .unwrap(),
             LibraryRemoval::Ask { in_milonga: 1 }
         );
         assert_eq!(in_library(&state).len(), 2, "nothing yet");
         assert_eq!(
-            state.library_remove(&mut session, &both, true).unwrap(),
+            state
+                .library_remove(&mut session, &both, RemoveMode::All)
+                .unwrap(),
             LibraryRemoval::Done {
                 removed: 2,
-                from_milonga: 1
+                from_milonga: 1,
+                kept: 0
             }
         );
         assert!(in_library(&state).is_empty());
@@ -458,7 +496,7 @@ mod tests {
         let mut first = milonga(&[&a]);
         state.library_add(std::slice::from_ref(&a)).unwrap();
         state
-            .library_remove(&mut first, std::slice::from_ref(&a), true)
+            .library_remove(&mut first, std::slice::from_ref(&a), RemoveMode::All)
             .unwrap();
 
         // Another milonga opened, with a first change of its own.
@@ -532,12 +570,46 @@ mod tests {
         let mut session = milonga(&[]);
         state.library_add(std::slice::from_ref(&a)).unwrap();
         assert_eq!(
-            state.library_remove(&mut session, &[a], false).unwrap(),
+            state
+                .library_remove(&mut session, &[a], RemoveMode::Ask)
+                .unwrap(),
             LibraryRemoval::Done {
                 removed: 1,
-                from_milonga: 0
+                from_milonga: 0,
+                kept: 0
             }
         );
         assert_eq!(session.undo_redo(), (None, None), "no milonga step");
+    }
+
+    #[test]
+    fn removing_only_unused_tracks_keeps_those_the_milonga_has_and_leaves_it_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, c) = (
+            file(&dir, "a.mp3"),
+            file(&dir, "b.mp3"),
+            file(&dir, "c.mp3"),
+        );
+        let state = AppState::for_tests();
+        let mut session = milonga(&[&a]);
+        state
+            .library_add(&[a.clone(), b.clone(), c.clone()])
+            .unwrap();
+        assert_eq!(
+            state
+                .library_remove(&mut session, &[a.clone(), b, c], RemoveMode::Unused)
+                .unwrap(),
+            LibraryRemoval::Done {
+                removed: 2,
+                from_milonga: 0,
+                kept: 1
+            }
+        );
+        assert_eq!(in_library(&state).len(), 1, "the milonga's");
+        assert_eq!(session.milonga().paths().count(), 1);
+        assert_eq!(session.undo_redo(), (None, None), "no milonga step");
+        // One step of the library's: undone, all back.
+        state.library_step(&mut session, Way::Undo).unwrap();
+        assert_eq!(in_library(&state).len(), 3);
     }
 }

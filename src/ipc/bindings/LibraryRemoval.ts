@@ -3,4 +3,4 @@
 /**
  * What removing tracks from the library did, or would do.
  */
-export type LibraryRemoval = { "kind": "ask", inMilonga: number, } | { "kind": "done", removed: number, fromMilonga: number, };
+export type LibraryRemoval = { "kind": "ask", inMilonga: number, } | { "kind": "done", removed: number, fromMilonga: number, kept: number, };
