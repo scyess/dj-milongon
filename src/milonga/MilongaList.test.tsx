@@ -180,9 +180,11 @@ describe("MilongaList drag and drop", () => {
   it("marks the playing row, and redraws no row when only the position moves", () => {
     const at = { kind: "track", tanda: 0, index: 1 } as const;
     act(() =>
-      usePlayerStore.setState({ playback: makePlayback({ current: nowPlaying(at, 1000) }) }),
+      usePlayerStore.setState({
+        playback: makePlayback({ state: "playing", current: nowPlaying(at, 1000) }),
+      }),
     );
-    const playing = screen.getByTitle("Playing").closest("tr");
+    const playing = screen.getByRole("img", { name: "Playing" }).closest("tr");
     expect(playing).toHaveAttribute("aria-current", "true");
     expect(playing).toHaveTextContent("La yumba");
 
@@ -195,7 +197,9 @@ describe("MilongaList drag and drop", () => {
     );
     renders.mockClear();
     act(() =>
-      usePlayerStore.setState({ playback: makePlayback({ current: nowPlaying({ ...at }, 2000) }) }),
+      usePlayerStore.setState({
+        playback: makePlayback({ state: "playing", current: nowPlaying({ ...at }, 2000) }),
+      }),
     );
     expect(renders).not.toHaveBeenCalled();
   });
@@ -207,14 +211,16 @@ describe("MilongaList drag and drop", () => {
     });
     act(() =>
       usePlayerStore.setState({
-        playback: makePlayback({ current: nowPlaying({ kind: "cortina", slot: 0 }) }),
+        playback: makePlayback({
+          state: "playing",
+          current: nowPlaying({ kind: "cortina", slot: 0 }),
+        }),
       }),
     );
     const { container } = render(<MilongaList view={cortinaView} hover={null} />);
-    expect(within(container).getByRole("group", { name: "Cortina 1" })).toHaveAttribute(
-      "aria-current",
-      "true",
-    );
+    const slot = within(container).getByRole("group", { name: "Cortina 1" });
+    expect(slot).toHaveAttribute("aria-current", "true");
+    expect(within(slot).getByRole("img", { name: "Playing" })).toBeInTheDocument();
   });
 
   it("moves a tanda by its handle", async () => {

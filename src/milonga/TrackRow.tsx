@@ -17,12 +17,13 @@ import { clickMode } from "../shared/clickMode";
 import { isRowSelected } from "./rows";
 import "../shared/trackCells.css";
 import { ExtraCell } from "../notes/ExtraCell";
+import { PlayingMark } from "./PlayingMark";
 
 /** What in a row is its own: a press or double-click there isn't the row's. */
 const CONTROLS = "button, input, textarea, .comment-area";
 
 /**
- * A track's row in its tanda: the number (▶ while it plays), then its cells
+ * A track's row in its tanda: the number (the playing mark while it plays), then its cells
  * in the DJ's column order. Click to select it; double-click to play from
  * it (a setting); drag it to move it.
  */
@@ -178,7 +179,7 @@ export function TrackRow({
       {...attributes}
       {...listeners}
     >
-      <td className="col-index">{playing ? <span title="Playing">▶</span> : position}</td>
+      <td className="col-index">{playing ? <PlayingMark /> : position}</td>
       {columns.map((column) => (
         <td key={column} className={COLUMNS[column].className}>
           {cell(column)}

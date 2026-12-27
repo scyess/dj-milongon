@@ -761,14 +761,32 @@
   font-weight: 600;
 }
 
-.track-list tbody tr.playing .col-index {
-  color: var(--accent);
+/* Playing and selected: the selection's colors, bold. The rule above
+   (after the selection's, as strong) gave it the playing row's pale
+   background under the selection's white text, hard to read (the owner's,
+   2026-12-27). */
+.track-list tbody tr.selected.playing td {
+  background: var(--accent);
+  color: var(--pane-bg);
 }
 
-/* Selected too: its ▶ in the selection's text color (after the rule above,
-   which has the same specificity), not accent on accent. */
-.track-list tbody tr.selected .col-index {
-  color: inherit;
+/* The playing mark (PlayingMark.tsx), about a ▶'s size, on the text's
+   middle. Its colors are its own; on the selection's accent, a chip of the
+   pane's own color behind it makes its bars stand out. */
+.playing-mark {
+  width: 17px;
+  height: 17px;
+  vertical-align: -4px;
+  border-radius: 3px;
+}
+
+.track-list tbody tr.selected .playing-mark,
+.cortina-slot.selected .playing-mark {
+  background: var(--pane-bg);
+}
+
+.cortina-label .playing-mark {
+  margin-right: 4px;
 }
 
 .milonga-settings {

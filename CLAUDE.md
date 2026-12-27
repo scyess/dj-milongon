@@ -142,7 +142,7 @@ src/
                         folding, the Tracks tab; LibraryTracks.tsx: its list, making only the rows in view; libraryStore.ts;
                         LibraryDivider.tsx and libraryWidth.ts: its border and the window's columns)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
-  milonga/ (SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
+  milonga/ (PlayingMark.tsx: the playing mark, an animated picture, on a playing track's number and cortina's label, still while paused; SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; SideDivider.tsx and sideWidth.ts: the border that resizes it; » folds it away to a strip, as « does the library (`shared/FoldStrip.tsx`, `useFold.ts`); ExportPlaylist.tsx: File → Export Playlist…'s dialog; panel/: one file per tab's view (SaveToLibrary.tsx: 💾→📚 and its dialog, on the Tanda tab and the tanda's card)
                         and their parts, with the fields and editing hook they share; reveal.ts and useReveal.ts: an undone or redone
                         change brought into view; rows.ts and clickMode.ts: selecting several rows) player/

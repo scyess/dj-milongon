@@ -15,6 +15,7 @@ import { RowRepairButton } from "./RepairButton";
 import { clickMode } from "../shared/clickMode";
 import { isRowSelected } from "./rows";
 import "../shared/trackCells.css";
+import { PlayingMark } from "./PlayingMark";
 
 type Props = {
   cortina: TrackView | null;
@@ -102,7 +103,10 @@ export function CortinaSlot({ cortina, slot, id, hovered }: Props) {
       title={cortina?.missing ? `File not found: ${cortina.track.path}` : cortina?.track.path}
       {...{ [DROP_TARGET_ATTRIBUTE]: encodeTarget({ kind: "cortina", slot }) }}
     >
-      <span className="cortina-label">{playing ? "▶ Cortina" : "Cortina"}</span>
+      <span className="cortina-label">
+        {playing && <PlayingMark />}
+        Cortina
+      </span>
       {cortina ? (
         <>
           <span className="cortina-title">
