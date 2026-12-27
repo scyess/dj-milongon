@@ -16,7 +16,13 @@ import {
   useLibraryStore,
   whenMilongaChanges,
 } from "./libraryStore";
-import { removalQuestion } from "../ipc/library";
+import {
+  askSubfolders,
+  AUDIO_EXTENSIONS,
+  removalQuestion,
+  subfolderQuestion,
+} from "../ipc/library";
+import scanRs from "../../src-tauri/src/tracks/scan.rs?raw";
 
 /** The library's notice ("Added 2 tracks…"), not dnd-kit's announcements. */
 const notice = () => document.querySelector(".library-notice")!;
@@ -68,8 +74,10 @@ describe("adding to the library", () => {
     await screen.findByText("Recuerdo");
     aimAt(screen.getByRole("complementary", { name: "Library" }));
     await act(async () => drops.current!.drop(["/Music/Pugliese", "/Music/notes.pdf"]));
+    // A drop adds the folders' subfolders too.
     expect(calls.find((c) => c.cmd === "library_add")?.args).toEqual({
       paths: ["/Music/Pugliese", "/Music/notes.pdf"],
+      subfolders: true,
     });
     expect(notice()).toHaveTextContent(
       "Added 12 tracks to the library. 2 were in it already. 1 item wasn't audio.",
@@ -91,28 +99,113 @@ describe("adding to the library", () => {
     expect(calls.some((c) => c.cmd === "library_add")).toBe(false);
   });
 
-  it("adds the folders chosen with Add Folder…", async () => {
+  it("adds the folders chosen with Add Folder, asking first about subfolders", async () => {
     const user = userEvent.setup();
+    let answer = "Only This Folder";
     const calls = setup({
       "plugin:dialog|open": () => ["/Music/Pugliese", "/Music/Di Sarli"],
+      library_nested_folders: () => ["/Music/Pugliese"],
+      "plugin:dialog|message": () => answer,
       library_add: () => ({ added: 30, already: 0, skipped: 0 }),
     });
-    await user.click(await screen.findByRole("button", { name: "Add Folder…" }));
+    await user.click(await screen.findByRole("button", { name: "Add Folder" }));
     await waitFor(() =>
       expect(calls.find((c) => c.cmd === "library_add")?.args).toEqual({
         paths: ["/Music/Pugliese", "/Music/Di Sarli"],
+        subfolders: false,
       }),
     );
     const dialog = calls.find((c) => c.cmd === "plugin:dialog|open");
     expect(dialog?.args.options).toMatchObject({ directory: true, multiple: true });
+    const question = calls.find((c) => c.cmd === "plugin:dialog|message")?.args;
+    expect(question?.message).toBe(
+      "“Pugliese” has tracks in subfolders. Add only the tracks in this folder, or those in its subfolders too?",
+    );
+    expect(question?.buttons).toEqual({
+      YesNoCancelCustom: ["With Subfolders", "Only This Folder", "Cancel"],
+    });
     expect(await screen.findByText("Added 30 tracks to the library.")).toBeInTheDocument();
+
+    // With Subfolders: theirs too. Cancel: nothing.
+    answer = "With Subfolders";
+    await user.click(screen.getByRole("button", { name: "Add Folder" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "library_add").map((c) => c.args.subfolders)).toEqual([
+        false,
+        true,
+      ]),
+    );
+    answer = "Cancel";
+    await user.click(screen.getByRole("button", { name: "Add Folder" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "plugin:dialog|message")).toHaveLength(3),
+    );
+    expect(calls.filter((c) => c.cmd === "library_add")).toHaveLength(2);
+  });
+
+  it("asks nothing for folders without subfolders, and adds the tracks chosen with Add Tracks", async () => {
+    const user = userEvent.setup();
+    let chosen = ["/Music/Canaro"];
+    const calls = setup({
+      "plugin:dialog|open": () => chosen,
+      library_add: () => ({ added: 3, already: 0, skipped: 0 }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Add Folder" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.cmd === "library_add")?.args).toEqual({
+        paths: ["/Music/Canaro"],
+        subfolders: true,
+      }),
+    );
+    expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(false);
+
+    chosen = ["/Music/a.mp3", "/Music/b.flac"];
+    await user.click(screen.getByRole("button", { name: "Add Tracks" }));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "library_add")).toHaveLength(2));
+    const dialog = calls.filter((c) => c.cmd === "plugin:dialog|open")[1];
+    expect(dialog?.args.options).toMatchObject({
+      title: "Choose tracks to add to the library.",
+      multiple: true,
+      filters: [
+        { name: "Audio", extensions: expect.arrayContaining([...AUDIO_EXTENSIONS, "MP3"]) },
+      ],
+    });
+    expect(dialog?.args.options).not.toHaveProperty("directory", true);
+    expect(calls.filter((c) => c.cmd === "library_add")[1]?.args.paths).toEqual(chosen);
   });
 
   it("does nothing when no folder is chosen", async () => {
     const user = userEvent.setup();
     const calls = setup({ "plugin:dialog|open": () => null });
-    await user.click(await screen.findByRole("button", { name: "Add Folder…" }));
+    await user.click(await screen.findByRole("button", { name: "Add Folder" }));
     expect(calls.some((c) => c.cmd === "library_add")).toBe(false);
+  });
+
+  it("asks about subfolders in words that fit how many", async () => {
+    expect(subfolderQuestion(["/Music/A", "/Music/B"])).toBe(
+      "2 of the folders chosen have tracks in subfolders. Add only the tracks in those folders, or those in their subfolders too?",
+    );
+    const calls = fakeBackend({ "plugin:dialog|message": () => "Only These Folders" });
+    expect(await askSubfolders(["/Music/A", "/Music/B"])).toBe(false);
+    expect(calls[0]?.args.buttons).toEqual({
+      YesNoCancelCustom: ["With Subfolders", "Only These Folders", "Cancel"],
+    });
+  });
+
+  it("says why when the dialog can't open", async () => {
+    const user = userEvent.setup();
+    setup({
+      "plugin:dialog|open": () => {
+        throw new Error("no dialog");
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Add Folder" }));
+    await waitFor(() => expect(useLibraryStore.getState().error).toMatch(/no dialog/));
+  });
+
+  it("reads the audio files Rust does", () => {
+    const list = /AUDIO_EXTENSIONS: &\[&str\] = &\[([^\]]*)\]/.exec(scanRs)?.[1] ?? "";
+    expect(list.split(",").map((ext) => ext.trim().replace(/"/g, ""))).toEqual(AUDIO_EXTENSIONS);
   });
 
   it("says what adding did, whatever it found", () => {
@@ -353,7 +446,7 @@ describe("the library's own undo", () => {
     expect(libraryHasFocus()).toBe(true);
     await waitFor(() => expect(told(calls)).toEqual([false, true]));
     // Moving within it tells nothing more.
-    screen.getByRole("button", { name: "Add Folder…" }).focus();
+    screen.getByRole("button", { name: "Add Folder" }).focus();
     await user.click(screen.getByRole("button", { name: "Elsewhere" }));
     expect(libraryHasFocus()).toBe(false);
     await waitFor(() => expect(told(calls)).toEqual([false, true, false]));
@@ -403,7 +496,7 @@ describe("the library's own undo", () => {
     const user = userEvent.setup();
     setup();
     await screen.findByText("Recuerdo");
-    screen.getByRole("button", { name: "Add Folder…" }).focus();
+    screen.getByRole("button", { name: "Add Folder" }).focus();
     await user.keyboard("{Control>}a{/Control}");
     expect(selected()).toHaveLength(4);
   });

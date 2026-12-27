@@ -9,6 +9,7 @@ pub mod library;
 pub mod metadata;
 pub mod milonga;
 pub mod monitor_names;
+pub mod music_picker;
 pub mod playback;
 pub mod playlist;
 pub mod presets;
@@ -164,6 +165,8 @@ pub fn app<R: Runtime>(
             commands::milonga::repair_folder,
             commands::library::library_view,
             commands::library::library_add,
+            commands::library::library_choose_music,
+            commands::library::library_nested_folders,
             commands::library::library_remove,
             commands::library::library_undo,
             commands::library::library_redo,

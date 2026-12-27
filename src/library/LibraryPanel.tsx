@@ -12,7 +12,7 @@ import { FoldButton, FoldStrip } from "../shared/FoldStrip";
 import { useFold } from "../shared/useFold";
 import { LibraryTracks } from "./LibraryTracks";
 import { libraryHasFocus, LIBRARY_ATTRIBUTE, tellFocus } from "./focus";
-import { toggleKey } from "../shared/platform";
+import { MAC, toggleKey } from "../shared/platform";
 import { tabKeyTarget } from "../shared/tabKeys";
 import { isTextField } from "../shared/textField";
 import { useLibraryStore } from "./libraryStore";
@@ -275,16 +275,7 @@ export function LibraryPanel({ id }: { id: string }) {
                 label="Library columns"
                 title="Which columns the library shows"
               />
-              <button
-                type="button"
-                className="library-add"
-                disabled={busy}
-                aria-busy={busy}
-                title="Add folders of tracks, with their subfolders (or drop files and folders here)"
-                onClick={() => void useLibraryStore.getState().addFolders()}
-              >
-                Add Folder…
-              </button>
+              <AddButtons busy={busy} />
             </div>
           </div>
           <p className="library-notice" role="status">
@@ -319,5 +310,52 @@ export function LibraryPanel({ id }: { id: string }) {
         </div>
       )}
     </aside>
+  );
+}
+
+/**
+ * Adding music (the owner's, 2026-12-26): on the Mac, "Add Music", one
+ * Open panel choosing folders and tracks together; elsewhere, where the
+ * system's dialog chooses one or the other, "Add Folder" and "Add Tracks".
+ */
+function AddButtons({ busy }: { busy: boolean }) {
+  const store = useLibraryStore.getState();
+  if (MAC) {
+    return (
+      <button
+        type="button"
+        className="library-add"
+        disabled={busy}
+        aria-busy={busy}
+        title="Choose entire folders, folders with subfolders, or individual tracks to add to the library"
+        onClick={() => void store.addMusic()}
+      >
+        Add Music
+      </button>
+    );
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="library-add"
+        disabled={busy}
+        aria-busy={busy}
+        title="Choose folders to add to the library, with or without their subfolders"
+        onClick={() => void store.addFolders()}
+      >
+        Add Folder
+      </button>
+      <button
+        type="button"
+        className="library-add"
+        disabled={busy}
+        aria-busy={busy}
+        title="Choose tracks to add to the library"
+        onClick={() => void store.addTracks()}
+      >
+        Add Tracks
+      </button>
+    </>
   );
 }

@@ -36,6 +36,8 @@ const LIBRARY_PERMISSIONS: &[&str] = &[
     "drag:allow-start-drag",
     "allow-library-view",
     "allow-library-add",
+    "allow-library-choose-music",
+    "allow-library-nested-folders",
     "allow-library-remove",
     "allow-library-undo",
     "allow-library-redo",

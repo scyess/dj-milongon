@@ -24,6 +24,8 @@ export function libraryHandlers(tracks: LibraryTrack[] = []) {
   return {
     library_view: () => ({ tracks }),
     library_add: () => ({ added: 0, already: 0, skipped: 0 }),
+    library_choose_music: () => null,
+    library_nested_folders: () => [],
     library_remove: () => ({ kind: "done", removed: 0, fromMilonga: 0 }),
     library_undo: () => nothing,
     library_redo: () => nothing,

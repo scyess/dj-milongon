@@ -557,7 +557,12 @@ fn tracks_are_added_to_the_library_removed_from_it_and_with_the_milonga_put_back
     let app = TestApp::start();
     let main = app.main();
     let (one, two) = (app.track("tagged.flac"), app.track("tagged.mp3"));
-    let added = invoke(&main, "library_add", json!({ "paths": [&one, &two] })).unwrap();
+    let added = invoke(
+        &main,
+        "library_add",
+        json!({ "paths": [&one, &two], "subfolders": true }),
+    )
+    .unwrap();
     assert_eq!(added, json!({ "added": 2, "already": 0, "skipped": 0 }));
     drop_tracks(&main, &[&one]);
 

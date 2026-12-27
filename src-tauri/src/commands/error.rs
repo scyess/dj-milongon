@@ -40,6 +40,8 @@ pub enum CommandError {
     NoRecovery,
     #[error("display window: {0}")]
     Window(String),
+    #[error("the Open panel couldn't be shown: {0}")]
+    Picker(String),
     #[error("internal error: a lock was poisoned by an earlier crash")]
     Poisoned,
     #[error("internal error: background task failed: {0}")]

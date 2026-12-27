@@ -69,13 +69,15 @@ strip = true
 # Never in the app: only the dev-dependency below turns it on.
 test-support = []
 
-# The monitors' names as the system shows them (monitor_names.rs), and the
-# installed fonts (system_fonts.rs): crates Tauri already uses, so nothing
-# new is built.
+# The monitors' names as the system shows them (monitor_names.rs), the
+# installed fonts (system_fonts.rs) and the Mac's Open panel for "Add Music"
+# (music_picker.rs): crates Tauri already uses, so nothing new is built.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSScreen"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSString"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSScreen", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSWindow", "NSResponder", "NSApplication", "objc2-uniform-type-identifiers", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSString", "NSURL"] }
+objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["std", "UTType", "UTCoreTypes"] }
+block2 = "0.6.2"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFCharacterSet", "CFDictionary", "CFString"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontDescriptor", "CTFontManager"] }
 

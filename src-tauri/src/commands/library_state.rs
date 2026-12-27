@@ -140,9 +140,13 @@ impl AppState {
     /// Adds the audio files at `paths`, and in the folders there, to the
     /// library: one step of its own to undo. Their tags are read with no
     /// lock held.
-    pub(super) fn library_add(&self, paths: &[String]) -> Result<LibraryAdded, CommandError> {
+    pub(super) fn library_add(
+        &self,
+        paths: &[String],
+        subfolders: bool,
+    ) -> Result<LibraryAdded, CommandError> {
         let mapping = self.tag_mapping()?;
-        let read = read_paths(paths, &mapping);
+        let read = read_paths(paths, subfolders, &mapping);
         let found = read.entries.len();
         let added = self.library_locked()?.add(read.entries, &mapping);
         if added > 0 {
@@ -334,6 +338,24 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_is_added_with_its_subfolders_or_without_them() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("1944")).unwrap();
+        let own = file(&dir, "Recuerdo.mp3");
+        let below = file(&dir, "1944/La yumba.mp3");
+        let folder = dir.path().to_string_lossy().into_owned();
+        let state = AppState::for_tests();
+        let only = state
+            .library_add(std::slice::from_ref(&folder), false)
+            .unwrap();
+        assert_eq!(only.added, 1);
+        assert_eq!(in_library(&state), [own]);
+        let all = state.library_add(&[folder], true).unwrap();
+        assert_eq!((all.added, all.already), (1, 1));
+        assert!(in_library(&state).contains(&below));
+    }
+
+    #[test]
     fn the_milongas_files_that_exist_join_the_library_and_gone_ones_are_flagged() {
         let dir = tempfile::tempdir().unwrap();
         let there = file(&dir, "there.mp3");
@@ -390,7 +412,7 @@ mod tests {
         let folder = dir.path().join("Pugliese").to_string_lossy().into_owned();
         let pdf = file(&dir, "notes.pdf");
         let added = state
-            .library_add(&[folder.clone(), b.clone(), pdf])
+            .library_add(&[folder.clone(), b.clone(), pdf], true)
             .unwrap();
         assert_eq!(
             added,
@@ -400,7 +422,7 @@ mod tests {
                 skipped: 1
             }
         );
-        let again = state.library_add(&[folder]).unwrap();
+        let again = state.library_add(&[folder], true).unwrap();
         assert_eq!((again.added, again.already), (0, 1));
 
         // The library's own undo: the milonga is left alone.
@@ -446,7 +468,7 @@ mod tests {
         let (a, b) = (file(&dir, "a.mp3"), file(&dir, "b.mp3"));
         let state = AppState::for_tests();
         let mut session = milonga(&[&a, &a]);
-        state.library_add(&[a.clone(), b.clone()]).unwrap();
+        state.library_add(&[a.clone(), b.clone()], true).unwrap();
         let both = [a.clone(), b.clone()];
 
         assert_eq!(
@@ -494,7 +516,7 @@ mod tests {
         let (a, b) = (file(&dir, "a.mp3"), file(&dir, "b.mp3"));
         let state = AppState::for_tests();
         let mut first = milonga(&[&a]);
-        state.library_add(std::slice::from_ref(&a)).unwrap();
+        state.library_add(std::slice::from_ref(&a), true).unwrap();
         state
             .library_remove(&mut first, std::slice::from_ref(&a), RemoveMode::All)
             .unwrap();
@@ -568,7 +590,7 @@ mod tests {
         let a = file(&dir, "a.mp3");
         let state = AppState::for_tests();
         let mut session = milonga(&[]);
-        state.library_add(std::slice::from_ref(&a)).unwrap();
+        state.library_add(std::slice::from_ref(&a), true).unwrap();
         assert_eq!(
             state
                 .library_remove(&mut session, &[a], RemoveMode::Ask)
@@ -593,7 +615,7 @@ mod tests {
         let state = AppState::for_tests();
         let mut session = milonga(&[&a]);
         state
-            .library_add(&[a.clone(), b.clone(), c.clone()])
+            .library_add(&[a.clone(), b.clone(), c.clone()], true)
             .unwrap();
         assert_eq!(
             state

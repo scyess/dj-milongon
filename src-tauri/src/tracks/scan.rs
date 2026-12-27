@@ -28,8 +28,16 @@ pub fn is_audio_file(path: &Path) -> bool {
 ///   errors, which are skipped like unreadable folders.
 /// - The result is sorted, so scans are deterministic.
 pub fn find_audio_files(source: &Path) -> Vec<PathBuf> {
+    find_audio_files_in(source, true)
+}
+
+/// [`find_audio_files`], in `source`'s subfolders too or not
+/// (`subfolders`: a folder's own tracks only, the library's "Add Music"
+/// when the DJ says so).
+pub fn find_audio_files_in(source: &Path, subfolders: bool) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = WalkDir::new(source)
         .follow_links(true)
+        .max_depth(if subfolders { usize::MAX } else { 1 })
         .into_iter()
         // `filter_entry` prunes: returning false for a folder skips its whole subtree.
         // Depth 0 is the dropped item itself, which the DJ chose, so it's never hidden.
@@ -43,8 +51,48 @@ pub fn find_audio_files(source: &Path) -> Vec<PathBuf> {
     files
 }
 
+/// Hidden: named with a dot, or on Windows marked hidden or a system's
+/// (a drive's `$RECYCLE.BIN`, `System Volume Information`).
 fn is_hidden(entry: &DirEntry) -> bool {
-    entry.file_name().to_string_lossy().starts_with('.')
+    entry.file_name().to_string_lossy().starts_with('.') || hidden_by_system(entry)
+}
+
+#[cfg(windows)]
+fn hidden_by_system(entry: &DirEntry) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN: u32 = 0x2;
+    const SYSTEM: u32 = 0x4;
+    entry
+        .metadata()
+        .is_ok_and(|metadata| metadata.file_attributes() & (HIDDEN | SYSTEM) != 0)
+}
+
+#[cfg(not(windows))]
+fn hidden_by_system(_entry: &DirEntry) -> bool {
+    false
+}
+
+/// Whether `path` is a folder with tracks in its subfolders (not hidden
+/// ones, which a scan skips anyway): the library asks then whether to add
+/// those too. A subfolder with none (an album's `Artwork`) changes nothing,
+/// so isn't asked about. Stops at the first track found.
+pub fn has_subfolder_tracks(path: &Path) -> bool {
+    WalkDir::new(path)
+        .follow_links(true)
+        .into_iter()
+        .filter_entry(|entry| entry.depth() == 0 || !is_hidden(entry))
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry.depth() >= 2 && entry.file_type().is_file() && is_audio_file(entry.path())
+        })
+}
+
+/// Those of `paths` that are folders with tracks in their subfolders.
+pub fn nested_folders(paths: Vec<String>) -> Vec<String> {
+    paths
+        .into_iter()
+        .filter(|path| has_subfolder_tracks(Path::new(path)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -105,6 +153,39 @@ mod tests {
         let source = dir.path().join(".music");
         touch(&source.join("a.mp3"));
         assert_eq!(find_audio_files(&source), vec![source.join("a.mp3")]);
+    }
+
+    #[test]
+    fn a_folders_own_tracks_alone_and_whether_its_subfolders_have_tracks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(&root.join("Pugliese/Recuerdo.mp3"));
+        touch(&root.join("Pugliese/1944/Remastered/La yumba.mp3"));
+        touch(&root.join("Pugliese/.hidden/x.mp3"));
+        touch(&root.join("Di Sarli/Bahía Blanca.mp3"));
+        touch(&root.join("Di Sarli/.cache/y.mp3"));
+        touch(&root.join("Di Sarli/Artwork/cover.jpg"));
+        let pugliese = root.join("Pugliese");
+        assert_eq!(
+            find_audio_files_in(&pugliese, false),
+            vec![pugliese.join("Recuerdo.mp3")]
+        );
+        assert_eq!(find_audio_files_in(&pugliese, true).len(), 2);
+        assert!(has_subfolder_tracks(&pugliese), "two levels down");
+        assert!(
+            !has_subfolder_tracks(&root.join("Di Sarli")),
+            "a hidden one's, and artwork"
+        );
+        assert!(
+            !has_subfolder_tracks(&pugliese.join("Recuerdo.mp3")),
+            "a file"
+        );
+        assert!(!has_subfolder_tracks(&root.join("gone")));
+        let path = |p: &Path| p.to_string_lossy().into_owned();
+        assert_eq!(
+            nested_folders(vec![path(&pugliese), path(&root.join("Di Sarli"))]),
+            [path(&pugliese)]
+        );
     }
 
     #[test]

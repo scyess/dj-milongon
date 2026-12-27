@@ -880,6 +880,7 @@ dependencies = [
 name = "dj-milongon"
 version = "0.0.0"
 dependencies = [
+ "block2",
  "dj-milongon",
  "icu_normalizer",
  "lofty",
@@ -888,6 +889,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-text",
  "objc2-foundation",
+ "objc2-uniform-type-identifiers",
  "rodio",
  "serde",
  "serde-saphyr",

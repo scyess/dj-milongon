@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { message, open } from "@tauri-apps/plugin-dialog";
+import { fileName } from "../shared/path";
 import type { LibraryAdded } from "./bindings/LibraryAdded";
 import type { LibraryChanged } from "./bindings/LibraryChanged";
 import type { LibraryFilter } from "./bindings/LibraryFilter";
@@ -25,9 +26,80 @@ export function onLibraryChanged(handler: (changed: LibraryChanged) => void): Pr
   return listen<LibraryChanged>("library", (event) => handler(event.payload));
 }
 
-/** Adds files and folders (dropped or chosen) to the library. */
-export function addToLibrary(paths: string[]): Promise<LibraryAdded> {
-  return invoke<LibraryAdded>("library_add", { paths });
+/**
+ * Adds files and folders (dropped or chosen) to the library: a folder's
+ * tracks, and its subfolders' too with `subfolders`.
+ */
+export function addToLibrary(paths: string[], subfolders: boolean): Promise<LibraryAdded> {
+  return invoke<LibraryAdded>("library_add", { paths, subfolders });
+}
+
+/**
+ * The audio files the app reads, by extension (as Rust's
+ * `tracks::scan::AUDIO_EXTENSIONS`: a test keeps them alike).
+ */
+export const AUDIO_EXTENSIONS = ["mp3", "flac", "m4a", "aac", "wav", "ogg"];
+
+/**
+ * "Add Music" on the Mac: the system's Open panel, folders and audio files
+ * together (Rust opens it); null if cancelled.
+ */
+export function chooseMusic(): Promise<string[] | null> {
+  return invoke<string[] | null>("library_choose_music");
+}
+
+/** Which of `paths` are folders with subfolders (the library asks about those). */
+export function nestedFolders(paths: string[]): Promise<string[]> {
+  return invoke<string[]>("library_nested_folders", { paths });
+}
+
+/** "Add Tracks" (not on the Mac): asks which audio files to add; null if cancelled. */
+export async function pickLibraryTracks(): Promise<string[] | null> {
+  const chosen = await open({
+    title: "Choose tracks to add to the library.",
+    multiple: true,
+    // Upper case too: Linux's dialogs may match them by case.
+    filters: [
+      {
+        name: "Audio",
+        extensions: [...AUDIO_EXTENSIONS, ...AUDIO_EXTENSIONS.map((ext) => ext.toUpperCase())],
+      },
+    ],
+  });
+  if (chosen === null) return null;
+  return Array.isArray(chosen) ? chosen : [chosen];
+}
+
+const ONLY_THIS_FOLDER = "Only This Folder";
+const ONLY_THESE_FOLDERS = "Only These Folders";
+const WITH_SUBFOLDERS = "With Subfolders";
+
+/** The question before adding folders whose subfolders have tracks (`nested`). */
+export function subfolderQuestion(nested: string[]): string {
+  if (nested.length === 1) {
+    return `“${fileName(nested[0])}” has tracks in subfolders. Add only the tracks in this folder, or those in its subfolders too?`;
+  }
+  return `${nested.length} of the folders chosen have tracks in subfolders. Add only the tracks in those folders, or those in their subfolders too?`;
+}
+
+/**
+ * Before adding folders whose subfolders have tracks (`nested`): the
+ * folders' own tracks only, their subfolders' too, or nothing (the
+ * owner's, 2026-12-26). True for the subfolders, false for the folders'
+ * own, null if cancelled.
+ */
+export async function askSubfolders(nested: string[]): Promise<boolean | null> {
+  const only = nested.length === 1 ? ONLY_THIS_FOLDER : ONLY_THESE_FOLDERS;
+  const answer = await message(subfolderQuestion(nested), {
+    title: "Add subfolders too?",
+    kind: "info",
+    // The default, as a drop adds them: the subfolders too.
+    buttons: { yes: WITH_SUBFOLDERS, no: only, cancel: "Cancel" },
+  });
+  // Escape, or the dialog's close box, answers "Cancel".
+  if (answer === WITH_SUBFOLDERS) return true;
+  if (answer === only) return false;
+  return null;
 }
 
 /**
@@ -69,7 +141,7 @@ export function setLibraryFocus(focused: boolean, seq: number): Promise<void> {
   return invoke<void>("library_focus", { focused, seq });
 }
 
-/** Asks which folders to add to the library; null if cancelled. */
+/** "Add Folder" (not on the Mac): asks which folders to add; null if cancelled. */
 export async function pickLibraryFolders(): Promise<string[] | null> {
   const chosen = await open({
     title: "Choose folders to add to the library.",

@@ -34,6 +34,8 @@ pub const COMMANDS: &[&str] = &[
     "repair_folder",
     "library_view",
     "library_add",
+    "library_choose_music",
+    "library_nested_folders",
     "library_remove",
     "library_undo",
     "library_redo",

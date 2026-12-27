@@ -26,7 +26,7 @@ use ts_rs::TS;
 
 pub use crate::tracks::Stamp;
 use crate::tracks::Track;
-use crate::tracks::scan::{find_audio_files, is_audio_file};
+use crate::tracks::scan::{find_audio_files_in, is_audio_file};
 use crate::tracks::tags::{TagMapping, read_track};
 
 /// One track in the library: its tags, and its file's stamp when they were
@@ -304,17 +304,17 @@ pub struct ReadPaths {
     pub skipped: u32,
 }
 
-/// Reads the audio files at `paths`, and in the folders there and their
-/// subfolders (as a drop on the milonga does), with `mapping`: the slow
-/// part, with no lock held. Each file's stamp is taken before its tags are
-/// read.
-pub fn read_paths(paths: &[impl AsRef<Path>], mapping: &TagMapping) -> ReadPaths {
+/// Reads the audio files at `paths`, and in the folders there, and their
+/// subfolders too with `subfolders` (as a drop on the milonga does), with
+/// `mapping`: the slow part, with no lock held. Each file's stamp is taken
+/// before its tags are read.
+pub fn read_paths(paths: &[impl AsRef<Path>], subfolders: bool, mapping: &TagMapping) -> ReadPaths {
     let mut read = ReadPaths::default();
     // A file given twice (a folder and a file in it) is read once.
     let mut seen: HashSet<PathBuf> = HashSet::new();
     for path in paths.iter().map(AsRef::as_ref) {
         if path.is_dir() {
-            for file in find_audio_files(path) {
+            for file in find_audio_files_in(path, subfolders) {
                 if seen.insert(file.clone()) {
                     read.add(&file, mapping);
                 }
@@ -513,7 +513,7 @@ pub(crate) mod tests {
             dir.path().join("notes.pdf"),
             dir.path().join("gone.mp3"),
         ];
-        let read = read_paths(&given, &TagMapping::default());
+        let read = read_paths(&given, true, &TagMapping::default());
         let titles: Vec<&str> = read
             .entries
             .iter()

@@ -135,10 +135,11 @@ pub fn check_library<R: Runtime>(app: &AppHandle<R>) {
 pub async fn library_add<R: Runtime>(
     app: AppHandle<R>,
     paths: Vec<String>,
+    subfolders: bool,
 ) -> Result<LibraryAdded, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
-        let added = state.library_add(&paths)?;
+        let added = state.library_add(&paths, subfolders)?;
         show_history(&handle, state)?;
         Ok(added)
     })
@@ -347,4 +348,29 @@ pub async fn library_set_rating<R: Runtime>(
         Ok(())
     })
     .await
+}
+
+/// The library's "Add Music" on the Mac: the system's Open panel, choosing
+/// folders and audio files together, in a sheet on the window that asked
+/// (`music_picker`); `None` if cancelled.
+#[tauri::command]
+pub async fn library_choose_music<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+) -> Result<Option<Vec<String>>, CommandError> {
+    // Off the async runtime, holding no lock, for as long as the DJ takes.
+    blocking(app, move |_| {
+        crate::music_picker::choose(&window).map_err(CommandError::Picker)
+    })
+    .await
+}
+
+/// Which of `paths` are folders whose subfolders have tracks: the library
+/// asks then whether to add those too.
+#[tauri::command]
+pub async fn library_nested_folders<R: Runtime>(
+    app: AppHandle<R>,
+    paths: Vec<String>,
+) -> Result<Vec<String>, CommandError> {
+    blocking(app, move |_| Ok(crate::tracks::scan::nested_folders(paths))).await
 }

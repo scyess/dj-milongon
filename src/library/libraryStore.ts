@@ -129,10 +129,17 @@ export type LibraryState = {
   /** The arrow keys: the next track up or down selected (`extend`: Shift, the range grows). */
   move: (by: 1 | -1, extend: boolean) => void;
   clearSelection: () => void;
-  /** Adds files and folders (dropped, or chosen with `addFolders`). */
-  add: (paths: string[]) => Promise<void>;
-  /** "Add Folder…": asks which folders, then adds them. */
+  /**
+   * Adds files and folders (dropped, or chosen): a folder's tracks, and its
+   * subfolders' too unless `subfolders` is false.
+   */
+  add: (paths: string[], subfolders?: boolean) => Promise<void>;
+  /** "Add Music" (the Mac): folders and tracks chosen together, then added. */
+  addMusic: () => Promise<void>;
+  /** "Add Folder" (elsewhere): folders chosen, then added. */
   addFolders: () => Promise<void>;
+  /** "Add Tracks" (elsewhere): audio files chosen, then added. */
+  addTracks: () => Promise<void>;
   /** Removes the selected tracks, asking first if the open milonga has any of them. */
   removeSelected: () => Promise<void>;
   /**
@@ -254,6 +261,33 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     }
   };
 
+  /**
+   * Choosing what to add, in a dialog (not busy meanwhile: the library
+   * stays as it is until the DJ answers): one that couldn't open says why.
+   */
+  const choosing = async (work: () => Promise<void>) => {
+    try {
+      await work();
+    } catch (err) {
+      set({ error: message(err) });
+    }
+  };
+
+  /**
+   * Folders or tracks the DJ chose to add: asked first, if a folder has
+   * subfolders, whether to add their tracks too (the owner's, 2026-12-26).
+   */
+  const addChosen = async (paths: string[]) => {
+    const nested = await ipc.nestedFolders(paths);
+    let subfolders = true;
+    if (nested.length > 0) {
+      const answer = await ipc.askSubfolders(nested);
+      if (answer === null) return;
+      subfolders = answer;
+    }
+    await get().add(paths, subfolders);
+  };
+
   const step = async (run: () => Promise<LibraryUndone>, done: string) => {
     const result = await run();
     if (!result.action) return;
@@ -360,9 +394,9 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
 
     clearSelection: () => set({ selected: [], anchor: null, cursor: null }),
 
-    add: (paths) =>
+    add: (paths, subfolders = true) =>
       busy(async () => {
-        const added = await ipc.addToLibrary(paths);
+        const added = await ipc.addToLibrary(paths, subfolders);
         await get().load();
         // Added, but perhaps not shown: the DJ is told why.
         const hidden =
@@ -370,10 +404,23 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
         notify(describeAdd(added) + hidden);
       }),
 
-    addFolders: async () => {
-      const folders = await ipc.pickLibraryFolders();
-      if (folders && folders.length > 0) await get().add(folders);
-    },
+    addMusic: () =>
+      choosing(async () => {
+        const paths = await ipc.chooseMusic();
+        if (paths && paths.length > 0) await addChosen(paths);
+      }),
+
+    addFolders: () =>
+      choosing(async () => {
+        const folders = await ipc.pickLibraryFolders();
+        if (folders && folders.length > 0) await addChosen(folders);
+      }),
+
+    addTracks: () =>
+      choosing(async () => {
+        const tracks = await ipc.pickLibraryTracks();
+        if (tracks && tracks.length > 0) await get().add(tracks);
+      }),
 
     removeSelected: () => {
       const paths = get().selected;
