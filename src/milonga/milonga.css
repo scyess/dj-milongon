@@ -683,6 +683,46 @@
   font-size: 15px;
 }
 
+/* The title, and the ❌ that removes its item at the right. */
+.panel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The whole row but the ❌ (the rename field's room too). */
+.panel-title-row .panel-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* At least 24px square to click (WCAG's least target). */
+.panel-remove {
+  all: unset;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.panel-remove:hover {
+  opacity: 1;
+  outline: 1px solid var(--error);
+}
+
+.panel-remove:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--error);
+  outline-offset: 1px;
+}
+
 .panel-warning {
   margin: 0;
   color: var(--error);

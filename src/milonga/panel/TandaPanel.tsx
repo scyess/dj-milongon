@@ -6,6 +6,7 @@ import { textOverride } from "../overrides";
 import { TandaName } from "../TandaName";
 import { StyleField, TextField } from "./fields";
 import { OwnDisplay } from "./OwnDisplay";
+import { PanelTitle } from "./PanelTitle";
 import { SaveToLibrary } from "./SaveToLibrary";
 import { useOverrideEditor } from "./useOverrideEditor";
 
@@ -18,7 +19,7 @@ type TandaKey = "orchestra" | "singer" | "years" | "genre";
  * and no going back: the DJ just types what the header should say.
  */
 export function TandaPanel({ view, index }: { view: MilongaView; index: number }) {
-  const { edit, removeSelected } = useMilongaStore.getState();
+  const { edit, removeTanda } = useMilongaStore.getState();
   const { playFrom } = usePlayerStore.getState();
   const tanda = view.tandas[index];
   const { info, derived, overrides } = tanda;
@@ -40,9 +41,17 @@ export function TandaPanel({ view, index }: { view: MilongaView; index: number }
 
   return (
     <>
-      <h3 className="panel-title">
+      <PanelTitle
+        remove={{
+          label: "Remove tanda",
+          title: "Remove this tanda",
+          // This tab's tanda, by id (as its card's ×), whatever is selected:
+          // a track's tanda shows this tab too. Asks first if it has tracks.
+          onClick: () => void removeTanda(tanda.id),
+        }}
+      >
         <TandaName tanda={tanda} />
-      </h3>
+      </PanelTitle>
       <p className="panel-subtitle">
         {tanda.tracks.length} {tanda.tracks.length === 1 ? "track" : "tracks"}
       </p>
@@ -71,11 +80,6 @@ export function TandaPanel({ view, index }: { view: MilongaView; index: number }
       <p className="panel-note">
         The other fields come from the tracks unless you change them. Saved in this milonga only.
       </p>
-      <div className="panel-actions">
-        <button type="button" className="danger" onClick={removeSelected}>
-          Remove tanda
-        </button>
-      </div>
       <OwnDisplay owner={{ kind: "tanda", index }} own={tanda.display} item={tanda.id} />
     </>
   );

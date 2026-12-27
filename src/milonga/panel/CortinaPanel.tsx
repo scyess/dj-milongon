@@ -5,6 +5,7 @@ import { formatDuration } from "../../shared/duration";
 import { useMilongaStore } from "../milongaStore";
 import { CortinaPicker } from "./CortinaPicker";
 import { FilePath } from "./FilePath";
+import { PanelTitle } from "./PanelTitle";
 import { OwnDisplay } from "./OwnDisplay";
 import { RowRepairButton } from "../RepairButton";
 
@@ -16,7 +17,19 @@ export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }
 
   return (
     <>
-      <h3 className="panel-title">Cortina {slot + 1}</h3>
+      <PanelTitle
+        remove={
+          cortina
+            ? {
+                label: "Empty this slot",
+                title: "Take this cortina out of its slot",
+                onClick: () => void edit({ kind: "clearCortina", slot }),
+              }
+            : undefined
+        }
+      >
+        Cortina {slot + 1}
+      </PanelTitle>
       <p className="panel-subtitle">
         Between tanda {slot + 1} and tanda {slot + 2}
       </p>
@@ -56,15 +69,6 @@ export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }
               <FilePath path={cortina.track.path} />
             </dd>
           </dl>
-          <div className="panel-actions">
-            <button
-              type="button"
-              className="danger"
-              onClick={() => edit({ kind: "clearCortina", slot })}
-            >
-              Empty this slot
-            </button>
-          </div>
         </>
       ) : (
         <p className="panel-hint">

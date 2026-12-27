@@ -88,6 +88,8 @@ describe("the side panel's tabs", () => {
     expect(open()).toBe("Fly me to the moon");
     await user.click(screen.getByRole("group", { name: "Cortina 2" }));
     expect(names()).toEqual(["Milonga", "Cortina 2"]);
+    // An empty slot: nothing to empty, so no ❌.
+    expect(panel().queryByRole("button", { name: "Empty this slot" })).not.toBeInTheDocument();
   });
 
   it("shows a cortina's file name, and its whole path at a click on ▸", async () => {

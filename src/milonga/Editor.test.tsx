@@ -688,13 +688,23 @@ describe("removing", () => {
     await waitFor(() => expect(edits(calls)).toEqual([{ kind: "clearCortina", slot: 0 }]));
   });
 
-  it("removes the selected track with its panel button", async () => {
-    const { user, calls } = await setup(milonga());
+  it("removes the selected track with its tab's ❌, by its id", async () => {
+    const shown = milonga();
+    const { user, calls } = await setup(shown);
     const details = await selectTrack(user, "La yumba");
     await user.click(details.getByRole("button", { name: "Remove track" }));
     await waitFor(() =>
-      expect(edits(calls)).toEqual([{ kind: "removeTrack", at: { tanda: 0, index: 1 } }]),
+      expect(edits(calls)).toEqual([{ kind: "removeItems", ids: [shown.tandas[0].tracks[1].id] }]),
     );
+  });
+
+  it("removes the Tanda tab's tanda with its ❌, not the track selected", async () => {
+    const { user, calls } = await setup(milonga(), { "plugin:dialog|message": () => "Remove" });
+    const details = await selectTrack(user, "La yumba");
+    await user.click(details.getByRole("tab", { name: "Tanda 1" }));
+    await user.click(within(panel()).getByRole("button", { name: "Remove tanda" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(true));
+    await waitFor(() => expect(edits(calls)).toEqual([{ kind: "removeTanda", index: 0 }]));
   });
 
   it("empties a selected cortina slot with its panel button", async () => {

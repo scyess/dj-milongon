@@ -9,6 +9,7 @@ import { useMilongaStore } from "../milongaStore";
 import { countOverrides, textOverride, titleOverride, yearOverride } from "../overrides";
 import { OverrideField } from "./fields";
 import { FilePath } from "./FilePath";
+import { PanelTitle } from "./PanelTitle";
 import { useOverrideEditor } from "./useOverrideEditor";
 import { RowRepairButton } from "../RepairButton";
 
@@ -61,7 +62,17 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
 
   return (
     <>
-      <h3 className="panel-title">{track.title}</h3>
+      <PanelTitle
+        remove={{
+          label: "Remove track",
+          title: "Remove this track from the tanda",
+          // By id, so a quick second click can't take its neighbour, which
+          // takes its place.
+          onClick: () => void edit({ kind: "removeItems", ids: [item.id] }),
+        }}
+      >
+        {track.title}
+      </PanelTitle>
       <p className="panel-subtitle" title={subtitle}>
         {subtitle}
       </p>
@@ -132,11 +143,6 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
           title="Save these edits into the audio file's own tags"
         >
           Write changes back to original file
-        </button>
-      </div>
-      <div className="panel-actions">
-        <button type="button" className="danger" onClick={() => edit({ kind: "removeTrack", at })}>
-          Remove track
         </button>
       </div>
     </>
