@@ -502,6 +502,32 @@ fn the_dancers_display_gets_what_to_show() {
 }
 
 #[test]
+fn a_tracks_metadata_is_read_and_written_and_the_milonga_shows_it() {
+    let app = TestApp::start();
+    let main = app.main();
+    let path = app.track("tagged.mp3");
+    drop_tracks(&main, &[&path]);
+    let metadata = invoke(&main, "track_metadata", json!({ "path": &path })).unwrap();
+    let title = &metadata["tags"][0];
+    assert_eq!(title["label"], "Title");
+    assert_eq!(title["values"], json!(["Recuerdo"]));
+    let changes = json!([{ "key": title["key"], "values": ["Gallo ciego"] }]);
+    let view = invoke(
+        &main,
+        "track_metadata_write",
+        json!({ "path": &path, "changes": changes }),
+    )
+    .unwrap();
+    assert_eq!(
+        view["tandas"][0]["tracks"][0]["track"]["title"],
+        "Gallo ciego"
+    );
+    // A file neither the milonga nor the library has: refused.
+    let stranger = app.track("tagged.flac");
+    assert!(invoke(&main, "track_metadata", json!({ "path": &stranger })).is_err());
+}
+
+#[test]
 fn the_main_window_lists_the_installed_fonts_and_the_display_may_not() {
     let app = TestApp::start();
     let fonts = invoke(&app.main(), "system_fonts", json!({})).unwrap();

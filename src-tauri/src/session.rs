@@ -468,6 +468,18 @@ impl Session {
         }
     }
 
+    /// Reads the file at `path` again (its tags just written by the
+    /// metadata dialog), if the milonga has it; the DJ's overrides stay as
+    /// they are and still apply on top, so it isn't an unsaved change.
+    /// Whether it had it.
+    pub fn reread_file(&mut self, path: &str, mapping: &TagMapping) -> bool {
+        if !self.files.contains_key(path) {
+            return false;
+        }
+        self.keep_file(path.to_owned(), read_file(Path::new(path), mapping));
+        true
+    }
+
     /// Keeps a file's tags, noting when (see [`FilesToRead`]).
     fn keep_file(&mut self, path: String, info: FileInfo) {
         self.version += 1;
@@ -1789,6 +1801,42 @@ mod tests {
             read_files([&*file.to_string_lossy()], &TagMapping::default()),
         );
         assert_eq!(session.view().tandas[0].tracks[0].tags.title, "Ausencia");
+    }
+
+    #[test]
+    fn a_file_read_again_after_a_metadata_write_wins_over_an_older_reading() {
+        use crate::tracks::metadata::{MetadataKey, key_name};
+        use crate::tracks::write::{TagChange, write_metadata};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("recuerdo.mp3");
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tagged.mp3"),
+            &file,
+        )
+        .unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef::new(&path)]));
+        let mut session = Session::recovered(milonga, None, &TagMapping::default());
+        // A reading begun before the write (a new tag mapping's, say).
+        let asked = session.files_to_read();
+        let late = read_files(
+            asked.paths.iter().map(String::as_str),
+            &TagMapping::default(),
+        );
+
+        let title = TagChange {
+            key: MetadataKey::Standard(key_name(lofty::tag::ItemKey::TrackTitle)),
+            values: vec!["Gallo ciego".into()],
+        };
+        write_metadata(&file, &[title]).unwrap();
+        assert!(session.reread_file(&path, &TagMapping::default()));
+        assert!(!session.reread_file("/not/in/the/milonga.mp3", &TagMapping::default()));
+        session.use_files(&asked, late);
+        assert_eq!(
+            session.view().tandas[0].tracks[0].track.title,
+            "Gallo ciego"
+        );
     }
 
     #[test]

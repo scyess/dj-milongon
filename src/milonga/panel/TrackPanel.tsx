@@ -10,6 +10,7 @@ import { countOverrides, textOverride, titleOverride, yearOverride } from "../ov
 import { OverrideField } from "./fields";
 import { FilePath } from "./FilePath";
 import { PanelTitle } from "./PanelTitle";
+import { TrackMetadataButton } from "../../metadata/TrackMetadataButton";
 import { useOverrideEditor } from "./useOverrideEditor";
 import { RowRepairButton } from "../RepairButton";
 
@@ -144,6 +145,13 @@ export function TrackPanel({ view, at }: { view: MilongaView; at: TrackPos }) {
         >
           Write changes back to original file
         </button>
+      </div>
+      <div className="panel-actions">
+        <TrackMetadataButton
+          path={track.path}
+          disabled={missing}
+          onWrite={useMilongaStore.getState().writeMetadata}
+        />
       </div>
     </>
   );

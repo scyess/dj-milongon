@@ -1,0 +1,67 @@
+/* The metadata dialog: every tag of a file, each name beside its values. */
+.modal.metadata-dialog {
+  width: min(640px, 100%);
+}
+
+.metadata-file {
+  margin: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metadata-sound,
+.metadata-reading {
+  margin: 2px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Name | values, a row per tag, scrolled within the window. */
+.metadata-tags {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: start;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.metadata-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.metadata-mapped {
+  font-size: 11px;
+  cursor: help;
+}
+
+.metadata-values {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metadata-values input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.metadata-add {
+  align-self: flex-start;
+  min-width: 26px;
+  padding: 0 6px;
+}
+
+.metadata-error {
+  margin: 12px 0 0;
+  color: var(--error);
+  font-size: 12px;
+}

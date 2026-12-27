@@ -6,6 +6,7 @@ import { useMilongaStore } from "../milongaStore";
 import { CortinaPicker } from "./CortinaPicker";
 import { FilePath } from "./FilePath";
 import { PanelTitle } from "./PanelTitle";
+import { TrackMetadataButton } from "../../metadata/TrackMetadataButton";
 import { OwnDisplay } from "./OwnDisplay";
 import { RowRepairButton } from "../RepairButton";
 
@@ -69,6 +70,13 @@ export function CortinaPanel({ view, slot }: { view: MilongaView; slot: number }
               <FilePath path={cortina.track.path} />
             </dd>
           </dl>
+          <div className="panel-actions">
+            <TrackMetadataButton
+              path={cortina.track.path}
+              disabled={cortina.missing}
+              onWrite={useMilongaStore.getState().writeMetadata}
+            />
+          </div>
         </>
       ) : (
         <p className="panel-hint">

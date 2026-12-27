@@ -10,6 +10,8 @@ pub mod library;
 mod library_state;
 pub mod library_window;
 pub mod menu;
+pub mod metadata;
+mod metadata_state;
 pub mod milonga;
 pub mod playback;
 pub mod playlist;

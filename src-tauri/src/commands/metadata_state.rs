@@ -1,0 +1,241 @@
+//! The metadata dialog's rules (milestone 15, step 9), without Tauri, with
+//! unit tests: `metadata.rs` wires them to the page. Only a file the open
+//! milonga or the library has is read or written. No lock is held while a
+//! file is read or written (the deck-event loop takes the session's for
+//! every report while the music plays); locks in the app's order: session,
+//! then library, then settings.
+
+use std::path::Path;
+
+use super::*;
+use crate::library::read_paths;
+use crate::tracks::metadata::{TrackMetadata, read_metadata};
+use crate::tracks::write::{TagChange, write_metadata};
+
+/// Where a file the dialog wrote was read again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Rewritten {
+    /// The open milonga has it: its rows show what the file says now (their
+    /// overrides still apply on top).
+    pub in_milonga: bool,
+    /// The library has it: its entry was read again.
+    pub in_library: bool,
+}
+
+impl AppState {
+    /// The metadata of the file at `path`, which the open milonga or the
+    /// library must have.
+    pub(super) fn track_metadata(&self, path: &str) -> Result<TrackMetadata, CommandError> {
+        let in_milonga = self.session()?.has_file(path);
+        let in_library = self.library_locked()?.contains(path);
+        if !in_milonga && !in_library {
+            return Err(CommandError::UnknownFile);
+        }
+        let mapping = self.tag_mapping()?;
+        Ok(read_metadata(Path::new(path), &mapping)?)
+    }
+
+    /// Writes `changes` into the file at `path` (the open milonga's or the
+    /// library's), then reads it again where it's shown: the milonga's rows
+    /// (their overrides still apply on top: not an unsaved change), then
+    /// the library's entry. Never as a side effect: only the DJ's "Write
+    /// changes back to original file", after the question.
+    pub(super) fn track_metadata_write(
+        &self,
+        path: &str,
+        changes: &[TagChange],
+    ) -> Result<Rewritten, CommandError> {
+        let in_milonga = self.session()?.has_file(path);
+        let in_library = self.library_locked()?.contains(path);
+        if !in_milonga && !in_library {
+            return Err(CommandError::UnknownFile);
+        }
+        write_metadata(Path::new(path), changes).map_err(SessionError::Write)?;
+        let mapping = self.tag_mapping()?;
+        let in_milonga = {
+            let mut session = self.session()?;
+            let reread = session.reread_file(path, &mapping);
+            if reread {
+                // The library takes the milonga's reading (if it has the file).
+                self.library_renews(&session, path)?;
+            }
+            reread
+        };
+        if !in_milonga && in_library {
+            let read = read_paths(&[path], false, &mapping);
+            if let Some(entry) = read.entries.first() {
+                let renewed =
+                    self.library_locked()?
+                        .renew(path, &entry.track, entry.stamp, &mapping);
+                if renewed {
+                    self.library().changed();
+                }
+            }
+        }
+        Ok(Rewritten {
+            in_milonga,
+            in_library,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::milonga::model::{Tanda, TrackOverrides, TrackRef};
+    use crate::tracks::metadata::{MetadataKey, key_name};
+    use lofty::tag::ItemKey;
+
+    /// A copy of the tagged MP3 fixture in `dir`, named `name`: its path.
+    fn tagged(dir: &tempfile::TempDir, name: &str) -> String {
+        let path = dir.path().join(name);
+        std::fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join("tagged.mp3"),
+            &path,
+        )
+        .unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    /// The app with a saved milonga of one tanda of `paths` open, nothing
+    /// unsaved.
+    fn with_milonga(dir: &tempfile::TempDir, paths: &[&str]) -> AppState {
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(
+            paths.iter().map(|p| TrackRef::new(*p)).collect(),
+        ));
+        let file = dir.path().join("Saved.milonga");
+        crate::milonga::file::save(&file, &milonga).unwrap();
+        let state = AppState::for_tests();
+        *state.session().unwrap() = Session::open(&file, &TagMapping::default(), 3000).unwrap();
+        state
+    }
+
+    fn title(value: &str) -> TagChange {
+        TagChange {
+            key: MetadataKey::Standard(key_name(ItemKey::TrackTitle)),
+            values: vec![value.to_owned()],
+        }
+    }
+
+    #[test]
+    fn only_a_file_the_milonga_or_the_library_has_is_read_or_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let stranger = tagged(&dir, "stranger.mp3");
+        let state = AppState::for_tests();
+        assert!(matches!(
+            state.track_metadata(&stranger),
+            Err(CommandError::UnknownFile)
+        ));
+        let before = std::fs::read(&stranger).unwrap();
+        assert!(matches!(
+            state.track_metadata_write(&stranger, &[title("X")]),
+            Err(CommandError::UnknownFile)
+        ));
+        assert_eq!(std::fs::read(&stranger).unwrap(), before);
+    }
+
+    #[test]
+    fn a_write_is_read_again_by_the_milonga_and_the_library_nothing_unsaved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tagged(&dir, "Recuerdo.mp3");
+        let state = with_milonga(&dir, &[&path]);
+        state
+            .library_add(std::slice::from_ref(&path), true)
+            .unwrap();
+        assert!(state.track_metadata(&path).unwrap().tags[0].label == "Title");
+
+        let rewritten = state
+            .track_metadata_write(&path, &[title("Gallo ciego")])
+            .unwrap();
+        assert_eq!(
+            rewritten,
+            Rewritten {
+                in_milonga: true,
+                in_library: true
+            }
+        );
+        let session = state.session().unwrap();
+        assert_eq!(
+            session.view().tandas[0].tracks[0].track.title,
+            "Gallo ciego"
+        );
+        assert!(session.unsaved().is_none(), "reading a file isn't a change");
+        assert_eq!(session.undo_redo(), (None, None), "nor a step to undo");
+        drop(session);
+        let library = state.library_locked().unwrap();
+        assert_eq!(library.entry(&path).unwrap().track.title, "Gallo ciego");
+    }
+
+    #[test]
+    fn a_rows_own_overrides_stay_on_top_of_what_the_file_says_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tagged(&dir, "Recuerdo.mp3");
+        let state = with_milonga(&dir, &[&path]);
+        let edit = Edit::SetTrackOverrides {
+            at: TrackPos { tanda: 0, index: 0 },
+            overrides: TrackOverrides {
+                singer: Some("Mine".into()),
+                ..TrackOverrides::default()
+            },
+        };
+        state.session().unwrap().apply(edit).unwrap();
+        let singer = TagChange {
+            key: MetadataKey::Custom("SINGER".into()),
+            values: vec!["Roberto Chanel".into()],
+        };
+        state
+            .track_metadata_write(&path, &[title("Gallo ciego"), singer])
+            .unwrap();
+        let view = state.session().unwrap().view();
+        let row = &view.tandas[0].tracks[0];
+        assert_eq!(row.track.title, "Gallo ciego");
+        assert_eq!(
+            row.track.singer.as_deref(),
+            Some("Mine"),
+            "its override stays"
+        );
+    }
+
+    #[test]
+    fn a_library_track_the_milonga_hasnt_is_written_and_read_again_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tagged(&dir, "Recuerdo.mp3");
+        let state = AppState::for_tests();
+        state
+            .library_add(std::slice::from_ref(&path), true)
+            .unwrap();
+        let rewritten = state
+            .track_metadata_write(&path, &[title("Gallo ciego")])
+            .unwrap();
+        assert_eq!(
+            rewritten,
+            Rewritten {
+                in_milonga: false,
+                in_library: true
+            }
+        );
+        let library = state.library_locked().unwrap();
+        assert_eq!(library.entry(&path).unwrap().track.title, "Gallo ciego");
+    }
+
+    #[test]
+    fn a_refused_write_is_the_files_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tagged(&dir, "Recuerdo.mp3");
+        let state = with_milonga(&dir, &[&path]);
+        let not_a_number = TagChange {
+            key: MetadataKey::Standard(key_name(ItemKey::TrackNumber)),
+            values: vec!["A1".into()],
+        };
+        let err = state
+            .track_metadata_write(&path, &[not_a_number])
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "could not write the tags: Track Number must be a whole number"
+        );
+    }
+}

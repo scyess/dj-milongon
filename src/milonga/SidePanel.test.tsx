@@ -140,6 +140,14 @@ describe("the side panel's tabs", () => {
     expect(text).toHaveTextContent(/^Recuerdo\.mp3$/);
   });
 
+  it("offers Track Metadata on a track's tab and a cortina's", async () => {
+    const user = await setup();
+    await user.click(screen.getByText("Recuerdo"));
+    expect(panel().getByRole("button", { name: "Track Metadata" })).toBeEnabled();
+    await user.click(screen.getByRole("group", { name: "Cortina 1" }));
+    expect(panel().getByRole("button", { name: "Track Metadata" })).toBeEnabled();
+  });
+
   it("gives a long title's tab the whole title as a tooltip", async () => {
     const long = "A title far too long to fit in a tab beside the others";
     const view = milonga();

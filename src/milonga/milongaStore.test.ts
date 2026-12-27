@@ -29,6 +29,30 @@ describe("the milonga store", () => {
     usePlayerStore.setState(initialPlayerState);
   });
 
+  it("writes the metadata dialog's changes, showing the milonga as it is, or says why not", async () => {
+    const written = makeView({ tandas: [makeTanda(["Gallo ciego"])] });
+    let fail = false;
+    fakeBackend({
+      track_metadata_write: () => {
+        if (fail) throw new Error("could not write the tags: the file is read-only");
+        return written;
+      },
+    });
+    const changes = [{ key: { kind: "standard" as const, name: "TrackTitle" }, values: ["X"] }];
+    const { writeMetadata } = useMilongaStore.getState();
+    expect(await writeMetadata("/music/Recuerdo.mp3", changes)).toBeNull();
+    expect(useMilongaStore.getState().view).toEqual(written);
+    expect(useMilongaStore.getState().notice).toBe("Written to the tags of “Recuerdo.mp3”.");
+
+    fail = true;
+    expect(await writeMetadata("/music/Recuerdo.mp3", changes)).toBe(
+      "could not write the tags: the file is read-only",
+    );
+    // Said in the dialog, not the milonga's banner.
+    expect(useMilongaStore.getState().error).toBeNull();
+    expect(useMilongaStore.getState().busy).toBe(false);
+  });
+
   it("keeps the selection on the item where Rust's answer has it, by its id", async () => {
     // Whatever Rust did: here a tanda arrived before the selected track's,
     // then a removal moved the track up. The page holds no rule for either.

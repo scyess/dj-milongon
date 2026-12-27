@@ -6,18 +6,21 @@ import { createPortal } from "react-dom";
  * it's open, everything behind it is `inert` (no clicks, no keyboard focus),
  * and the window-wide keys leave the milonga alone (see `modalOpen`).
  * Escape (unless `keepEscape` says it's busy with it) or a click outside
- * closes it; with two open, only the top one.
+ * closes it; with two open, only the top one. Neither while `keepOpen`
+ * says so (a write under way, whose outcome it must show).
  */
 export function ModalDialog({
   labelledBy,
   onClose,
   keepEscape,
+  keepOpen,
   className,
   children,
 }: {
   labelledBy: string;
   onClose: () => void;
   keepEscape?: () => boolean;
+  keepOpen?: () => boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -34,16 +37,23 @@ export function ModalDialog({
   useEffect(() => {
     // Escape closes, wherever the focus is (even on the page itself).
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || keepEscape?.()) return;
+      if (event.key !== "Escape" || event.defaultPrevented || keepEscape?.() || keepOpen?.())
+        return;
       const backdrops = document.querySelectorAll(".modal-backdrop");
       if (backdrops[backdrops.length - 1] === backdrop.current) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, keepEscape]);
+  }, [onClose, keepEscape, keepOpen]);
 
   return createPortal(
-    <div ref={backdrop} className="modal-backdrop" onClick={onClose}>
+    <div
+      ref={backdrop}
+      className="modal-backdrop"
+      onClick={() => {
+        if (!keepOpen?.()) onClose();
+      }}
+    >
       <div
         role="dialog"
         aria-modal="true"

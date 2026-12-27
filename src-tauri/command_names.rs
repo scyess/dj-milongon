@@ -33,6 +33,8 @@ pub const COMMANDS: &[&str] = &[
     "milonga_repair",
     "repair_folder",
     "library_view",
+    "track_metadata",
+    "track_metadata_write",
     "library_add",
     "library_choose_music",
     "library_nested_folders",

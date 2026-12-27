@@ -14,6 +14,8 @@ pub enum CommandError {
     Device(#[from] DeviceError),
     #[error(transparent)]
     Tags(#[from] TagError),
+    #[error("that file isn't in the open milonga or the library")]
+    UnknownFile,
     #[error("that file isn't in the open milonga")]
     NotInMilonga,
     #[error("that saved tanda isn't in the library any more")]

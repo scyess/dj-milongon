@@ -6,7 +6,9 @@ import type { Focus } from "../ipc/bindings/Focus";
 import type { ItemId } from "../ipc/bindings/ItemId";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { Replaced } from "../ipc/bindings/Replaced";
+import type { TagChange } from "../ipc/bindings/TagChange";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
+import { writeTrackMetadata } from "../ipc/metadata";
 import * as ipc from "../ipc/milonga";
 import * as tandasIpc from "../ipc/tandas";
 import type { TandaToSave } from "../ipc/tandas";
@@ -130,6 +132,12 @@ export type MilongaState = {
   writeTracksTags: () => Promise<void>;
   /** "Write changes back to original file" for a track, after asking. */
   writeTags: (at: TrackPos) => Promise<void>;
+  /**
+   * The metadata dialog's "Write changes back to original file" (asked
+   * already): writes `changes` into the file at `path`, then shows the
+   * milonga as it is. Why it couldn't, if it couldn't (else null).
+   */
+  writeMetadata: (path: string, changes: TagChange[]) => Promise<string | null>;
   /**
    * "Try to find missing files" in `folder` (chosen by the DJ): the
    * milonga's missing files, or only the row `only`'s. One step to undo;
@@ -619,6 +627,18 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
       }),
 
     writeTags: (at) => enqueue(() => writeTagsAt(at)),
+
+    writeMetadata: (path, changes) => {
+      let failure: string | null = null;
+      return enqueue(async () => {
+        try {
+          const view = await writeTrackMetadata(path, changes);
+          show(view, { notice: `Written to the tags of “${fileName(path)}”.` });
+        } catch (err) {
+          failure = message(err);
+        }
+      }).then(() => failure);
+    },
 
     repairMissing: (folder, only) =>
       enqueue(async () => {

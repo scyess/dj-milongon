@@ -27,6 +27,8 @@
     "allow-milonga-repair",
     "allow-repair-folder",
     "allow-library-view",
+    "allow-track-metadata",
+    "allow-track-metadata-write",
     "allow-library-add",
     "allow-library-choose-music",
     "allow-library-nested-folders",
