@@ -4,4 +4,19 @@ import type { AudioDevice } from "./AudioDevice";
 /**
  * The output devices, and which one each output uses (`None` = the system default).
  */
-export type AudioDevicesView = { devices: Array<AudioDevice>, main: string | null, preview: string | null, };
+export type AudioDevicesView = { devices: Array<AudioDevice>, main: string | null, preview: string | null, 
+/**
+ * The system default's name now, if there is one ("System default
+ * (MacBook Pro Speakers)").
+ */
+defaultName: string | null, 
+/**
+ * The device both outputs play on (or would, once open), by name: the
+ * dancers would hear the previews.
+ */
+shared: string | null, 
+/**
+ * The preview's choices (`None`: the system default) that would play
+ * on the main output's device: refused while the music plays.
+ */
+sameAsMain: Array<string | null>, };

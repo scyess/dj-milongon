@@ -105,11 +105,15 @@ pub fn sent(deck: &Receiver<DeckCommand>) -> Vec<String> {
 }
 
 /// Audio devices that open instantly, each with a fake deck: "Headphones"
-/// is listed (unless unplugged); "broken" fails to open. Logs what's opened
-/// and closed.
-#[derive(Clone, Default)]
+/// is listed (unless unplugged); "broken" fails to open; the system default
+/// is "speakers" (unlisted) until `set_default`. Logs what's opened and closed.
+#[derive(Clone)]
 pub struct FakeDevices {
     log: Arc<Mutex<Vec<String>>>,
+    /// The system default's id ("speakers" until changed; `None`: none).
+    default: Arc<Mutex<Option<String>>>,
+    /// Whether an output on the system default follows it (macOS).
+    follows: Arc<AtomicBool>,
     unplugged: Arc<AtomicBool>,
     /// Where each opened device reports its trouble.
     reports: Arc<Mutex<Vec<Report>>>,
@@ -118,6 +122,18 @@ pub struct FakeDevices {
 /// An opened device: its name, where it reports its trouble, and the
 /// number it was opened as.
 type Report = (String, Sender<DeckEvent>, OutputId);
+
+impl Default for FakeDevices {
+    fn default() -> Self {
+        Self {
+            log: Arc::default(),
+            default: Arc::new(Mutex::new(Some("speakers".into()))),
+            follows: Arc::default(),
+            unplugged: Arc::default(),
+            reports: Arc::default(),
+        }
+    }
+}
 
 /// Logs "closed <device>" when dropped, like a real device closing.
 struct FakeHandle {
@@ -145,6 +161,23 @@ impl OutputOpener for FakeDevices {
         }]
     }
 
+    fn default_device(&self) -> Option<AudioDevice> {
+        let id = self.default.lock().unwrap().clone()?;
+        let name = if id == "phones" {
+            "Headphones"
+        } else {
+            "Speakers"
+        };
+        Some(AudioDevice {
+            id,
+            name: name.into(),
+        })
+    }
+
+    fn default_follows(&self) -> bool {
+        self.follows.load(Ordering::Relaxed)
+    }
+
     fn open(
         &self,
         device: Option<&str>,
@@ -169,6 +202,17 @@ impl OutputOpener for FakeDevices {
 }
 
 impl FakeDevices {
+    /// Makes `id` the system default ("speakers", "phones"; `None`: none).
+    pub fn set_default(&self, id: Option<&str>) {
+        *self.default.lock().unwrap() = id.map(str::to_owned);
+    }
+
+    /// Whether an output on the system default follows it, as on macOS
+    /// (`true`), or stays where it opened, as on Windows (`false`, at first).
+    pub fn set_follows(&self, follows: bool) {
+        self.follows.store(follows, Ordering::Relaxed);
+    }
+
     pub fn log(&self) -> Vec<String> {
         std::mem::take(&mut *self.log.lock().unwrap())
     }

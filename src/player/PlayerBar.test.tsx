@@ -9,7 +9,7 @@ import type { PreviewView } from "../ipc/bindings/PreviewView";
 import { initialMilongaState, useMilongaStore } from "../milonga/milongaStore";
 import { fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
 import { displayHandlers } from "../test/display";
-import { DEVICES, makePlayback, nowPlaying, playerHandlers } from "../test/player";
+import { DEVICES, makePlayback, nowPlaying, playerHandlers, started } from "../test/player";
 import { settingsHandlers } from "../test/settings";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { libraryHandlers } from "../test/library";
@@ -114,7 +114,7 @@ describe("the player bar", () => {
   it("plays from a cortina when it's double-clicked, not from its buttons", async () => {
     const { user, calls } = await setup({
       playback_play_from: ({ at }) => playing({ current: nowPlaying(at as PlayPos) }),
-      preview_play: () => null,
+      preview_play: () => started(null),
     });
     const cortina = screen.getByRole("group", { name: "Cortina 1" });
     await user.dblClick(within(cortina).getByText(/Fly me to the moon/));
@@ -139,7 +139,7 @@ describe("the player bar", () => {
     });
     const { user, calls } = await setup({
       milonga_view: () => withMissing,
-      preview_play: () => null,
+      preview_play: () => started(null),
       playback_play_from: () => playing(),
     });
     await user.dblClick(screen.getByText("Gone"));
@@ -402,19 +402,20 @@ describe("the player bar", () => {
   });
 });
 
+/** The preview Rust reports for `path`. */
+const previewing = (path: string, overrides: Partial<PreviewView> = {}): PreviewView => ({
+  path,
+  paused: false,
+  positionMs: 0,
+  durationMs: 181_000,
+  notice: null,
+  ...overrides,
+});
+
 describe("preview", () => {
   beforeEach(() => {
     useMilongaStore.setState(initialMilongaState);
     usePlayerStore.setState(initialPlayerState);
-  });
-
-  const previewing = (path: string, overrides: Partial<PreviewView> = {}): PreviewView => ({
-    path,
-    paused: false,
-    positionMs: 0,
-    durationMs: 181_000,
-    notice: null,
-    ...overrides,
   });
 
   it("folds its row to a strip, keeping its EQ button, saved nowhere", async () => {
@@ -435,7 +436,9 @@ describe("preview", () => {
   });
 
   it("opens its folded row when a preview of another file starts, or a notice comes", async () => {
-    const { user } = await setup({ preview_play: (args) => previewing(args.path as string) });
+    const { user } = await setup({
+      preview_play: (args) => started(previewing(args.path as string)),
+    });
     const fold = bar().getByRole("button", { name: "Preview" });
     const rustPreviews = (preview: PreviewView | null) => act(() => emit("preview", preview));
     await user.click(fold);
@@ -464,7 +467,7 @@ describe("preview", () => {
 
   it("previews a track from its row, without selecting it, then seeks and stops", async () => {
     const { user, calls } = await setup({
-      preview_play: (args) => previewing(args.path as string),
+      preview_play: (args) => started(previewing(args.path as string)),
       preview_control: (args) =>
         (args.action as { kind: string }).kind === "stop"
           ? null
@@ -472,7 +475,9 @@ describe("preview", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Preview La yumba" }));
-    expect(sent(calls, "preview_play")).toEqual([{ path: "/music/La yumba.mp3" }]);
+    expect(sent(calls, "preview_play")).toEqual([
+      { path: "/music/La yumba.mp3", allowSameAsMain: false },
+    ]);
     const strip = within(bar().getByRole("group", { name: "Preview" }));
     expect(strip.getByText(/La yumba/)).toBeInTheDocument();
     expect(panel().getByText(/Select a track, a tanda header or a cortina/)).toBeInTheDocument();
@@ -496,7 +501,7 @@ describe("preview", () => {
   it("pauses and resumes the preview, and stops it from the bar", async () => {
     let paused = false;
     const { user, calls } = await setup({
-      preview_play: (args) => previewing(args.path as string),
+      preview_play: (args) => started(previewing(args.path as string)),
       preview_control: (args) => {
         const kind = (args.action as { kind: string }).kind;
         if (kind === "stop") return null;
@@ -525,7 +530,8 @@ describe("preview", () => {
     const lost =
       "The preview device was disconnected. Reconnect it and press ▶, or choose another device.";
     const { user } = await setup({
-      preview_play: (args) => previewing(args.path as string, { paused: true, notice: lost }),
+      preview_play: (args) =>
+        started(previewing(args.path as string, { paused: true, notice: lost })),
     });
     await user.click(screen.getByRole("button", { name: "Preview Recuerdo" }));
     const strip = within(bar().getByRole("group", { name: "Preview" }));
@@ -535,7 +541,7 @@ describe("preview", () => {
 
   it("previews a cortina from its slot, and plays or previews it from the side panel", async () => {
     const { user, calls } = await setup({
-      preview_play: (args) => previewing(args.path as string),
+      preview_play: (args) => started(previewing(args.path as string)),
       playback_play_from: () => playing(),
     });
     const slot = screen.getByRole("group", { name: "Cortina 1" });
@@ -546,7 +552,9 @@ describe("preview", () => {
     await user.click(slot);
     expect(panel().getByRole("heading", { name: "Cortina 1" })).toBeInTheDocument();
     await user.click(panel().getByRole("button", { name: "▶ Play from here" }));
-    expect(sent(calls, "preview_play")).toEqual([{ path: "/music/Fly me to the moon.mp3" }]);
+    expect(sent(calls, "preview_play")).toEqual([
+      { path: "/music/Fly me to the moon.mp3", allowSameAsMain: false },
+    ]);
     expect(sent(calls, "playback_play_from")).toEqual([{ at: { kind: "cortina", slot: 0 } }]);
     // The preview is still on, so the panel offers to stop it.
     expect(panel().getByRole("button", { name: "Stop preview of cortina 1" })).toBeInTheDocument();
@@ -554,7 +562,7 @@ describe("preview", () => {
 
   it("plays and previews from the side panel", async () => {
     const { user, calls } = await setup({
-      preview_play: (args) => previewing(args.path as string),
+      preview_play: (args) => started(previewing(args.path as string)),
       playback_play_from: () => playing(),
     });
     await user.click(screen.getByText("La yumba"));
@@ -567,7 +575,9 @@ describe("preview", () => {
       { at: { kind: "track", tanda: 0, index: 1 } },
       { at: { kind: "track", tanda: 1, index: 0 } },
     ]);
-    expect(sent(calls, "preview_play")).toEqual([{ path: "/music/La yumba.mp3" }]);
+    expect(sent(calls, "preview_play")).toEqual([
+      { path: "/music/La yumba.mp3", allowSameAsMain: false },
+    ]);
   });
 });
 
@@ -816,5 +826,73 @@ describe("volume", () => {
     await waitFor(() =>
       expect(usePlayerStore.getState().volumes).toEqual({ main: 30, preview: 60 }),
     );
+  });
+});
+
+describe("both outputs on one device", () => {
+  beforeEach(() => {
+    useMilongaStore.setState(initialMilongaState);
+    usePlayerStore.setState(initialPlayerState);
+  });
+
+  // Both on the system default, the MacBook's speakers: Rust says so.
+  const shared = {
+    ...DEVICES,
+    defaultName: "MacBook Speakers",
+    shared: "MacBook Speakers",
+    sameAsMain: [null, "coreaudio:speakers"],
+  };
+  const option = (picker: string, name: string) =>
+    within(bar().getByLabelText(picker)).getByRole("option", { name });
+
+  it("names the system default, and warns while they share it", async () => {
+    await setup({ audio_devices: () => shared });
+    expect(option("Main output", "System default (MacBook Speakers)")).toBeInTheDocument();
+    expect(
+      bar().getByText(
+        "⚠️ Main and Preview both play on MacBook Speakers: the dancers will hear your previews.",
+      ),
+    ).toHaveAttribute("role", "status");
+    expect(bar().getByLabelText("Main output")).toHaveClass("shared");
+    expect(bar().getByLabelText("Preview output")).toHaveClass("shared");
+  });
+
+  it("grays out the main's device in the preview's list while the music plays", async () => {
+    await setup({ audio_devices: () => shared, playback_view: () => playing() });
+    expect(option("Preview output", "System default (MacBook Speakers)")).toBeDisabled();
+    expect(option("Preview output", "MacBook Speakers")).toBeDisabled();
+    expect(option("Preview output", "USB Headphones")).toBeEnabled();
+    // Paused: any device again.
+    act(() => usePlayerStore.setState({ playback: makePlayback({ state: "paused" }) }));
+    expect(option("Preview output", "MacBook Speakers")).toBeEnabled();
+  });
+
+  it("asks before a preview the dancers would hear: Play previews, Cancel doesn't", async () => {
+    let answer = "Cancel";
+    const { user, calls } = await setup({
+      playback_view: () => playing(),
+      preview_play: (args) =>
+        args.allowSameAsMain ? started(previewing(args.path as string)) : { kind: "sameAsMain" },
+      "plugin:dialog|message": () => answer,
+    });
+    await user.click(screen.getByRole("button", { name: "Preview La yumba" }));
+    await waitFor(() => expect(sent(calls, "plugin:dialog|message")).toHaveLength(1));
+    expect(sent(calls, "plugin:dialog|message")[0]).toMatchObject({
+      message: "Preview on same channel as main?",
+      buttons: { OkCancelCustom: ["Play", "Cancel"] },
+    });
+    expect(sent(calls, "preview_play")).toEqual([
+      { path: "/music/La yumba.mp3", allowSameAsMain: false },
+    ]);
+    expect(usePlayerStore.getState().preview).toBeNull();
+
+    answer = "Play";
+    await user.click(screen.getByRole("button", { name: "Preview La yumba" }));
+    await waitFor(() => expect(sent(calls, "preview_play")).toHaveLength(3));
+    expect(sent(calls, "preview_play")[2]).toEqual({
+      path: "/music/La yumba.mp3",
+      allowSameAsMain: true,
+    });
+    expect(usePlayerStore.getState().preview?.path).toBe("/music/La yumba.mp3");
   });
 });

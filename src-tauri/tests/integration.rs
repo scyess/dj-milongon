@@ -477,9 +477,28 @@ fn a_track_is_previewed_on_the_headphones_and_stopped() {
     let app = TestApp::start();
     let main = app.main();
     let track = app.track("tagged.mp3");
-    let previewing = invoke(&main, "preview_play", json!({ "path": track })).unwrap();
-    assert_eq!(previewing["path"], json!(track));
-    assert_eq!(previewing["paused"], false);
+    let preview = |allow: bool| {
+        invoke(
+            &main,
+            "preview_play",
+            json!({ "path": track, "allowSameAsMain": allow }),
+        )
+        .unwrap()
+    };
+    let previewing = preview(false);
+    assert_eq!(previewing["kind"], "started");
+    assert_eq!(previewing["view"]["path"], json!(track));
+    assert_eq!(previewing["view"]["paused"], false);
+
+    // The music playing on the device the preview plays on (both the
+    // system default): asked first, then allowed.
+    drop_tracks(&main, &[&track]);
+    let at = json!({ "kind": "track", "tanda": 0, "index": 0 });
+    invoke(&main, "playback_play_from", json!({ "at": at })).unwrap();
+    let devices = invoke(&main, "audio_devices", json!({})).unwrap();
+    assert_eq!(devices["shared"], "Speakers");
+    assert_eq!(preview(false)["kind"], "sameAsMain");
+    assert_eq!(preview(true)["kind"], "started");
     let stopped = invoke(
         &main,
         "preview_control",

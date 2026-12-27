@@ -43,6 +43,30 @@ pub struct AudioDevicesView {
     pub devices: Vec<AudioDevice>,
     pub main: Option<String>,
     pub preview: Option<String>,
+    /// The system default's name now, if there is one ("System default
+    /// (MacBook Pro Speakers)").
+    pub default_name: Option<String>,
+    /// The device both outputs play on (or would, once open), by name: the
+    /// dancers would hear the previews.
+    pub shared: Option<String>,
+    /// The preview's choices (`None`: the system default) that would play
+    /// on the main output's device: refused while the music plays.
+    pub same_as_main: Vec<Option<String>>,
+}
+
+/// Whether two devices, by id, are the same: the same id, or on Linux
+/// (ALSA) two of the sound server's names for its own default output, which
+/// all go to the same place.
+pub fn same_device(a: &str, b: &str) -> bool {
+    const SOUND_SERVER: [&str; 3] = ["alsa:default", "alsa:pulse", "alsa:pipewire"];
+    a == b || (SOUND_SERVER.contains(&a) && SOUND_SERVER.contains(&b))
+}
+
+/// The device a choice opens (`None`: the system default, as it is now).
+fn opens_on(choice: Option<&str>, default: Option<&AudioDevice>) -> Option<String> {
+    choice
+        .map(str::to_owned)
+        .or_else(|| default.map(|device| device.id.clone()))
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -53,6 +77,8 @@ pub enum OutputError {
     Open(String),
     #[error("the output device is disconnected: reconnect it, or choose another device")]
     Disconnected,
+    #[error("the preview can't play on the main output's device while the music plays")]
+    SameAsMain,
 }
 
 /// What an output's device reported, as `Outputs::on_event` reads it.
@@ -105,6 +131,14 @@ pub enum DeviceError {
 pub trait OutputOpener: Send {
     fn devices(&self) -> Vec<AudioDevice>;
 
+    /// The system's default output device now, if there is one.
+    fn default_device(&self) -> Option<AudioDevice>;
+
+    /// Whether an output opened on the system default follows it when it
+    /// changes (macOS), rather than staying on the device it opened on
+    /// (Windows).
+    fn default_follows(&self) -> bool;
+
     /// Opens a device (`None` = the system default) with a deck playing on
     /// it that reports to `events`; the device's own trouble too, numbered
     /// `output` (`DeckEvent::DeviceLost`).
@@ -144,6 +178,8 @@ struct Slot {
     events: Sender<DeckEvent>,
     /// The number of the latest opening (`DeckEvent::DeviceLost` names it).
     opened: OutputId,
+    /// The device it opened on (for the system default, the default then).
+    opened_on: Option<String>,
     /// The chosen device disappeared while open (unplugged). Until it's
     /// back, or the DJ chooses another, the output doesn't open: not on the
     /// system default either, which the opener would otherwise use for a
@@ -158,6 +194,7 @@ impl Slot {
             open: None,
             events,
             opened: 0,
+            opened_on: None,
             lost: false,
         }
     }
@@ -184,6 +221,7 @@ impl Slot {
                 other => other,
             })?;
         self.opened = output;
+        self.opened_on = opens_on(self.device.as_deref(), opener.default_device().as_ref());
         self.lost = false;
         Ok(opened)
     }
@@ -221,11 +259,61 @@ impl Outputs {
     }
 
     pub fn view(&self) -> AudioDevicesView {
+        let devices = self.opener.devices();
+        let default = self.opener.default_device();
+        let main_on = self.playing_on(&self.main, default.as_ref());
+        let preview_on = self.playing_on(&self.preview, default.as_ref());
+        let name_of = |id: &str| {
+            devices
+                .iter()
+                .chain(default.as_ref())
+                .find(|device| device.id == id)
+                .map_or_else(
+                    || "the same device".to_owned(),
+                    |device| device.name.clone(),
+                )
+        };
+        let shared = match (&main_on, &preview_on) {
+            (Some(main), Some(preview)) if same_device(main, preview) => Some(name_of(main)),
+            _ => None,
+        };
+        let same_as_main = main_on.map_or_else(Vec::new, |main| {
+            std::iter::once(None)
+                .chain(devices.iter().map(|device| Some(device.id.clone())))
+                .filter(|choice| {
+                    opens_on(choice.as_deref(), default.as_ref())
+                        .is_some_and(|on| same_device(&on, &main))
+                })
+                .collect()
+        });
         AudioDevicesView {
-            devices: self.opener.devices(),
             main: self.main.device.clone(),
             preview: self.preview.device.clone(),
+            default_name: default.map(|device| device.name),
+            shared,
+            same_as_main,
+            devices,
         }
+    }
+
+    /// The device an output plays on (open) or would open on (closed): its
+    /// chosen one; on the system default, the default as it is now, or, open
+    /// where it doesn't follow the default (Windows), as it was then.
+    fn playing_on(&self, slot: &Slot, default: Option<&AudioDevice>) -> Option<String> {
+        match &slot.device {
+            None if slot.open.is_some() && !self.opener.default_follows() => slot.opened_on.clone(),
+            chosen => opens_on(chosen.as_deref(), default),
+        }
+    }
+
+    /// Whether the preview plays (or would) on the main output's device:
+    /// the dancers would hear it.
+    pub fn preview_shares_main(&self) -> bool {
+        let default = self.opener.default_device();
+        let main = self.playing_on(&self.main, default.as_ref());
+        let preview = self.playing_on(&self.preview, default.as_ref());
+        main.zip(preview)
+            .is_some_and(|(main, preview)| same_device(&main, &preview))
     }
 
     /// Opens the main output on first use (or after its device was lost).
@@ -333,7 +421,10 @@ impl Outputs {
         let slot = self.slot(role);
         let output = slot.opened + 1;
         let opened = self.opener.open(device, slot.events.clone(), output)?;
-        self.slot_mut(role).opened = output;
+        let opened_on = opens_on(device, self.opener.default_device().as_ref());
+        let slot = self.slot_mut(role);
+        slot.opened = output;
+        slot.opened_on = opened_on;
         Ok(opened)
     }
 
@@ -360,12 +451,26 @@ impl Outputs {
     }
 
     /// Chooses the preview output's device. If it's open, it switches right
-    /// away, stopping the preview.
+    /// away, stopping the preview. Not the main output's device while the
+    /// music plays (`main_playing`): the dancers would hear the previews
+    /// (the owner's rule, 2026-12-27).
     pub fn set_preview(
         &mut self,
         device: Option<String>,
         preview: &mut Preview,
+        main_playing: bool,
     ) -> Result<(), OutputError> {
+        if main_playing {
+            let default = self.opener.default_device();
+            let main = self.playing_on(&self.main, default.as_ref());
+            let on = opens_on(device.as_deref(), default.as_ref());
+            if main
+                .zip(on)
+                .is_some_and(|(main, on)| same_device(&main, &on))
+            {
+                return Err(OutputError::SameAsMain);
+            }
+        }
         if self.preview.open.is_some() {
             let (output, deck) = self.open_other(OutputRole::Preview, device.as_deref())?;
             preview.attach(deck);
@@ -420,6 +525,76 @@ mod tests {
     }
 
     #[test]
+    fn names_the_default_and_the_device_both_outputs_share() {
+        let (mut outputs, devices, _, _) = setup();
+        // Both on the system default (every first run): the same speakers.
+        let view = outputs.view();
+        assert_eq!(view.default_name.as_deref(), Some("Speakers"));
+        assert_eq!(view.shared.as_deref(), Some("Speakers"));
+        // The preview's choices that would join the main's device: the
+        // default only (the headphones are elsewhere).
+        assert_eq!(view.same_as_main, [None]);
+        assert!(outputs.preview_shares_main());
+
+        outputs.choose(None, Some("phones".into()));
+        let view = outputs.view();
+        assert_eq!(view.shared, None);
+        assert!(!outputs.preview_shares_main());
+
+        // The headphones become the default: the main's system default is
+        // now the headphones too, chosen or not.
+        devices.set_default(Some("phones"));
+        let view = outputs.view();
+        assert_eq!(view.shared.as_deref(), Some("Headphones"));
+        assert_eq!(view.same_as_main, [None, Some("phones".into())]);
+
+        // No device at all: nothing shared.
+        devices.set_default(None);
+        outputs.choose(None, None);
+        assert_eq!(outputs.view().shared, None);
+    }
+
+    #[test]
+    fn an_open_output_on_the_default_follows_it_only_where_the_system_does() {
+        let (mut outputs, devices, mut player, _) = setup();
+        outputs.choose(None, Some("phones".into()));
+        outputs.ensure_main(&mut player).unwrap();
+        devices.set_default(Some("phones"));
+        // Windows: the main output stays on the speakers it opened on.
+        devices.set_follows(false);
+        assert_eq!(outputs.view().shared, None);
+        // macOS: it followed the default to the headphones.
+        devices.set_follows(true);
+        assert_eq!(outputs.view().shared.as_deref(), Some("Headphones"));
+    }
+
+    #[test]
+    fn the_preview_cant_take_the_mains_device_while_the_music_plays() {
+        let (mut outputs, _, _, mut preview) = setup();
+        outputs.choose(Some("phones".into()), None);
+        assert_eq!(
+            outputs.set_preview(Some("phones".into()), &mut preview, true),
+            Err(OutputError::SameAsMain)
+        );
+        assert_eq!(outputs.view().preview, None, "unchanged");
+        // Another device is fine; the main's too while it doesn't play.
+        outputs.set_preview(None, &mut preview, true).unwrap();
+        outputs
+            .set_preview(Some("phones".into()), &mut preview, false)
+            .unwrap();
+        assert_eq!(outputs.view().shared.as_deref(), Some("Headphones"));
+    }
+
+    #[test]
+    fn the_sound_servers_names_for_its_default_are_one_device() {
+        assert!(same_device("coreaudio:abc", "coreaudio:abc"));
+        assert!(!same_device("coreaudio:abc", "coreaudio:xyz"));
+        assert!(same_device("alsa:default", "alsa:pipewire"));
+        assert!(same_device("alsa:pulse", "alsa:default"));
+        assert!(!same_device("alsa:default", "alsa:hw:CARD=PCH,DEV=0"));
+    }
+
+    #[test]
     fn a_choice_made_before_opening_is_used_when_it_opens() {
         let (mut outputs, devices, mut player, mut preview) = setup();
         let m = milonga();
@@ -427,7 +602,7 @@ mod tests {
             .set_main(Some("speakers".into()), &m, &mut player)
             .unwrap();
         outputs
-            .set_preview(Some("phones".into()), &mut preview)
+            .set_preview(Some("phones".into()), &mut preview, false)
             .unwrap();
         assert!(devices.log().is_empty());
 
@@ -472,7 +647,7 @@ mod tests {
         outputs.ensure_preview(&mut preview).unwrap();
         preview.play("/Music/a.flac").unwrap();
         outputs
-            .set_preview(Some("phones".into()), &mut preview)
+            .set_preview(Some("phones".into()), &mut preview, false)
             .unwrap();
         assert_eq!(preview.view(), None);
         assert_eq!(
@@ -653,7 +828,7 @@ mod tests {
 
         // The DJ chooses another device (here the system default).
         outputs.set_main(None, &m, &mut player).unwrap();
-        outputs.set_preview(None, &mut preview).unwrap();
+        outputs.set_preview(None, &mut preview, false).unwrap();
         assert!(
             !outputs.still_lost(OutputRole::Main, 1),
             "no longer waited for"
@@ -701,7 +876,7 @@ mod tests {
         );
         assert!(
             outputs
-                .set_preview(Some("broken".into()), &mut preview)
+                .set_preview(Some("broken".into()), &mut preview, false)
                 .is_err()
         );
         assert!(devices.log().is_empty(), "the open devices stay open");

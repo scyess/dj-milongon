@@ -35,19 +35,31 @@ fn trouble(kind: cpal::ErrorKind) -> &'static str {
 /// The computer's output devices.
 pub struct SystemDevices;
 
+/// A device's id and name, as the page lists it.
+fn described(device: &cpal::Device) -> Option<AudioDevice> {
+    Some(AudioDevice {
+        id: device.id().ok()?.to_string(),
+        name: device.description().ok()?.name().to_owned(),
+    })
+}
+
 impl OutputOpener for SystemDevices {
     fn devices(&self) -> Vec<AudioDevice> {
         let Ok(devices) = cpal::default_host().output_devices() else {
             return Vec::new();
         };
-        devices
-            .filter_map(|device| {
-                Some(AudioDevice {
-                    id: device.id().ok()?.to_string(),
-                    name: device.description().ok()?.name().to_owned(),
-                })
-            })
-            .collect()
+        devices.filter_map(|device| described(&device)).collect()
+    }
+
+    fn default_device(&self) -> Option<AudioDevice> {
+        described(&cpal::default_host().default_output_device()?)
+    }
+
+    /// macOS: an output on the system default follows it (`Rerouted`).
+    /// Windows: it stays where it opened. Linux (ALSA): its "default" is
+    /// the sound server's, whose own default it follows, the same id.
+    fn default_follows(&self) -> bool {
+        cfg!(target_os = "macos")
     }
 
     /// Opens a device (`None`, or one that's gone: the system default) and
@@ -81,10 +93,11 @@ impl OutputOpener for SystemDevices {
                     // Unplugged, or switched off: this stream is dead.
                     cpal::ErrorKind::DeviceNotAvailable => DeckEvent::DeviceLost { output },
                     // macOS: the system default moved (headphones plugged in
-                    // or out), and the stream followed it. (Windows doesn't
-                    // follow: it reports StreamInvalidated, and the music
-                    // stays on the old device. See docs/PLAN.md.)
-                    cpal::ErrorKind::DeviceChanged => return,
+                    // or out), and the stream followed it: the page's pickers
+                    // follow. (Windows doesn't follow: it reports
+                    // StreamInvalidated, and the music stays on the old
+                    // device. See docs/PLAN.md.)
+                    cpal::ErrorKind::DeviceChanged => DeckEvent::Rerouted,
                     kind => DeckEvent::OutputTrouble(trouble(kind)),
                 };
                 // Nobody listening: the app is closing.

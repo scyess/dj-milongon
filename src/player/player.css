@@ -202,6 +202,21 @@
   color: var(--error);
 }
 
+/* Both outputs on one device: the dancers would hear the previews. Its
+   line under the rows, and both pickers outlined. */
+.device-warning {
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.device-picker.shared {
+  outline: 2px solid var(--warning-border);
+  outline-offset: 1px;
+}
+
 /* --- the position: the waveform, with a slider over it --- */
 
 /* The time played under the label; the waveform from under the buttons;

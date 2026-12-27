@@ -11,6 +11,7 @@ import { forgetFocusTold } from "./focus";
 import { LibraryPanel } from "./LibraryPanel";
 import { initialLibraryState, useLibraryStore } from "./libraryStore";
 import { draggedTracks } from "./useRowDrag";
+import { started } from "../test/player";
 
 vi.mock("../ipc/fileDrop", () => ({
   onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
@@ -62,12 +63,20 @@ describe("previewing and dragging library tracks", () => {
   it("previews a track on the headphones with its 🎧, which doesn't select it", async () => {
     const user = userEvent.setup();
     const calls = setup({
-      preview_play: (args) => ({ path: args.path, positionMs: 0, durationMs: 1000, paused: false }),
+      preview_play: (args) =>
+        started({
+          path: args.path as string,
+          positionMs: 0,
+          durationMs: 1000,
+          paused: false,
+          notice: null,
+        }),
     });
     await screen.findByText("Recuerdo");
     await user.click(within(row("Mandria")).getByRole("button", { name: "Preview Mandria" }));
     expect(calls.find((c) => c.cmd === "preview_play")?.args).toEqual({
       path: "/music/Mandria.mp3",
+      allowSameAsMain: false,
     });
     expect(useLibraryStore.getState().selected).toEqual([]);
   });
@@ -169,7 +178,14 @@ describe("previewing and dragging library tracks", () => {
   it("previews the keyboard's row with Space, its 🎧 not a Tab stop", async () => {
     const user = userEvent.setup();
     const calls = setup({
-      preview_play: (args) => ({ path: args.path, positionMs: 0, durationMs: 1000, paused: false }),
+      preview_play: (args) =>
+        started({
+          path: args.path as string,
+          positionMs: 0,
+          durationMs: 1000,
+          paused: false,
+          notice: null,
+        }),
     });
     await screen.findByText("Recuerdo");
     expect(
@@ -179,6 +195,7 @@ describe("previewing and dragging library tracks", () => {
     await user.keyboard("{ArrowDown} ");
     expect(calls.find((c) => c.cmd === "preview_play")?.args).toEqual({
       path: "/music/Recuerdo.mp3",
+      allowSameAsMain: false,
     });
     // A missing track isn't previewed.
     await user.keyboard("{ArrowDown} ");

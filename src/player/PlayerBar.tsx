@@ -41,6 +41,12 @@ export function PlayerBar({ view, startAt }: { view: MilongaView | null; startAt
     <section className="player-bar" aria-label="Player">
       <MainRow playback={playback} view={view} devices={devices} startAt={startAt} />
       <PreviewRow preview={preview} view={view} devices={devices} />
+      {/* Seen even with the preview folded (the owner's, 2026-12-27). */}
+      {devices?.shared && (
+        <p className="device-warning" role="status">
+          ⚠️ Main and Preview both play on {devices.shared}: the dancers will hear your previews.
+        </p>
+      )}
       {error && (
         <p className="player-error" role="alert">
           {error}
@@ -171,6 +177,7 @@ function PreviewRow({
   devices: AudioDevicesView | null;
 }) {
   const { previewPlayPause, previewSeek, previewStop } = usePlayerStore.getState();
+  const mainPlaying = usePlayerStore((s) => s.playback?.state === "playing");
   // Open at each start; never saved (the owner's, 2026-12-25).
   const [folded, setFolded] = useState(false);
 
@@ -239,7 +246,15 @@ function PreviewRow({
         {preview?.notice && <span className="player-notice">{preview.notice}</span>}
       </div>
       <VolumeSlider role="preview" label="Preview volume" />
-      <DevicePicker role="preview" label="Preview output" devices={devices} locked={false} />
+      <DevicePicker
+        role="preview"
+        label="Preview output"
+        devices={devices}
+        locked={false}
+        // Not the main's device while the music plays: the dancers would
+        // hear the previews (the owner's rule, 2026-12-27; Rust refuses it).
+        blocked={mainPlaying ? (devices?.sameAsMain ?? []) : []}
+      />
       <SeekSlider
         label="Preview position"
         path={preview?.path ?? null}
@@ -384,17 +399,23 @@ function VolumeSlider({ role, label }: { role: OutputRole; label: string }) {
 
 const DEFAULT_DEVICE = "";
 
-/** An output's device. `locked` while the music plays (switching would cut it). */
+/**
+ * An output's device. `locked` while the music plays (switching would cut
+ * it); `blocked`: choices shown but grayed out (`null`: the system default).
+ * Outlined while both outputs share a device.
+ */
 function DevicePicker({
   role,
   label,
   devices,
   locked,
+  blocked = [],
 }: {
   role: OutputRole;
   label: string;
   devices: AudioDevicesView | null;
   locked: boolean;
+  blocked?: (string | null)[];
 }) {
   const { setDevice, refreshDevices } = usePlayerStore.getState();
   const chosen = devices ? devices[role] : null;
@@ -406,11 +427,17 @@ function DevicePicker({
   const known = devices?.devices.some((d) => d.id === chosen) ?? false;
   return (
     <select
-      className="device-picker"
+      className={devices?.shared ? "device-picker shared" : "device-picker"}
       aria-label={label}
       value={chosen ?? DEFAULT_DEVICE}
       disabled={!devices || locked}
-      title={locked ? "Pause the music to change the main output" : label}
+      title={
+        locked
+          ? "Pause the music to change the main output"
+          : blocked.length > 0
+            ? `${label}: not the main output's device while the music plays`
+            : label
+      }
       onChange={(e) => setDevice(role, e.target.value === DEFAULT_DEVICE ? null : e.target.value)}
       // A device plugged in since the list was read: asked for as the
       // pointer arrives (or the keyboard does), so it's there by the click
@@ -418,9 +445,11 @@ function DevicePicker({
       onPointerEnter={() => void refreshDevices()}
       onFocus={() => void refreshDevices()}
     >
-      <option value={DEFAULT_DEVICE}>System default</option>
+      <option value={DEFAULT_DEVICE} disabled={blocked.includes(null)}>
+        {devices?.defaultName ? `System default (${devices.defaultName})` : "System default"}
+      </option>
       {devices?.devices.map((d) => (
-        <option key={d.id} value={d.id}>
+        <option key={d.id} value={d.id} disabled={blocked.includes(d.id)}>
           {d.name}
         </option>
       ))}

@@ -3,6 +3,8 @@ import type { AudioDevicesView } from "../ipc/bindings/AudioDevicesView";
 import type { NowPlaying } from "../ipc/bindings/NowPlaying";
 import type { PlaybackView } from "../ipc/bindings/PlaybackView";
 import type { PlayPos } from "../ipc/bindings/PlayPos";
+import type { PreviewStart } from "../ipc/bindings/PreviewStart";
+import type { PreviewView } from "../ipc/bindings/PreviewView";
 
 /** The main output's state; stopped unless overridden. */
 export function makePlayback(overrides: Partial<PlaybackView> = {}): PlaybackView {
@@ -28,6 +30,11 @@ export function nowPlaying(at: PlayPos, positionMs = 0): NowPlaying {
   };
 }
 
+/** `preview_play`'s answer when the preview started (`null`: a file that won't play). */
+export function started(view: PreviewView | null): PreviewStart {
+  return { kind: "started", view };
+}
+
 export const DEVICES: AudioDevicesView = {
   devices: [
     { id: "coreaudio:speakers", name: "MacBook Speakers" },
@@ -35,6 +42,9 @@ export const DEVICES: AudioDevicesView = {
   ],
   main: null,
   preview: null,
+  defaultName: null,
+  shared: null,
+  sameAsMain: [],
 };
 
 /** Answers the commands the player bar sends on start: stopped, no preview. */

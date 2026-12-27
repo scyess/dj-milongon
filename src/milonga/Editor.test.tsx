@@ -17,6 +17,7 @@ import { initialCortinaFolderState, useCortinaFolderStore } from "./cortinaFolde
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 import { OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
+import { started } from "../test/player";
 
 vi.mock("../ipc/fileDrop", () => ({
   onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
@@ -923,7 +924,7 @@ describe("a selected cortina", () => {
         folderTrack("Rock around", "Bill Haley"),
       ]),
       milonga_drop: () => ({ view: sameItems(shown, milonga()), added: 1, skipped: 0, unused: 0 }),
-      preview_play: () => null,
+      preview_play: () => started(null),
     });
     await user.click(screen.getByRole("group", { name: "Cortina 1" }));
     const list = within(
@@ -937,7 +938,7 @@ describe("a selected cortina", () => {
 
     await user.click(list.getByRole("button", { name: "Preview Rock around by Bill Haley" }));
     expect(calls.filter((c) => c.cmd === "preview_play").map((c) => c.args)).toEqual([
-      { path: "/Cortinas/Rock around.mp3" },
+      { path: "/Cortinas/Rock around.mp3", allowSameAsMain: false },
     ]);
     await user.click(list.getByRole("button", { name: "Use Rock around by Bill Haley" }));
     expect(calls.filter((c) => c.cmd === "milonga_drop").map((c) => c.args)).toEqual([

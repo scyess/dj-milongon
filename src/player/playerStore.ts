@@ -121,6 +121,7 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
           set({ error: null });
           void get().refreshDevices();
         }),
+        ipc.onAudioDevices((devices) => set({ devices })),
       ]);
       const unlisten = started.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
       const failed = started.find((s) => s.status === "rejected");
@@ -155,11 +156,11 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
     refreshDevices: async () => {
       try {
         const fresh = await ipc.getAudioDevices();
-        // Only the list: which device each output uses changes by
+        // All but the choices: which device each output uses changes by
         // `setDevice` alone, and this answer may be older than its (Rust
         // can answer two requests in either order).
         set(({ devices }) => ({
-          devices: devices ? { ...devices, devices: fresh.devices } : fresh,
+          devices: devices ? { ...fresh, main: devices.main, preview: devices.preview } : fresh,
         }));
       } catch {
         // The list stays as it was: the next look tries again.
@@ -194,7 +195,8 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
     previewTrack: (path) =>
       run(
         () => ipc.previewPlay(path),
-        (preview) => ({ preview }),
+        // Cancelled (the music on the same device): as it was.
+        (preview) => (preview === undefined ? {} : { preview }),
       ),
 
     previewPlayPause: async () => {

@@ -47,7 +47,7 @@ use crate::playback::outputs::{
     AudioDevicesView, DeckEvents, DeviceError, Heard, OutputError, OutputRole, Outputs,
     look_again_after,
 };
-use crate::playback::player::{PlaybackError, PlaybackView, Player};
+use crate::playback::player::{PlayState, PlaybackError, PlaybackView, Player};
 use crate::playback::preview::{Preview, PreviewView};
 use crate::playback::silence::FileSilence;
 use crate::problems::{self, ProblemLog};
@@ -76,6 +76,11 @@ pub const PREVIEW_EVENT: &str = "preview";
 /// it back (plugged in again), with the output's role: what said it was
 /// disconnected no longer applies.
 pub const OUTPUT_BACK_EVENT: &str = "output-back";
+
+/// Sent to the main window with an [`AudioDevicesView`] when an output
+/// followed the system default to another device (macOS): its pickers and
+/// the warning about a shared device follow.
+pub const AUDIO_DEVICES_EVENT: &str = "audio-devices";
 
 /// The event carrying a [`DisplayView`] to the display window when what it shows changes.
 pub const DISPLAY_EVENT: &str = "display";

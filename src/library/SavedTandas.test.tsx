@@ -13,6 +13,7 @@ import { LibraryPanel } from "./LibraryPanel";
 import { initialLibraryState, useLibraryStore, whenMilongaChanges } from "./libraryStore";
 import { initialSavedTandasState, useSavedTandasStore } from "./savedTandasStore";
 import { initialPlayerState, usePlayerStore } from "../player/playerStore";
+import { started } from "../test/player";
 
 vi.mock("../ipc/fileDrop", () => ({
   onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
@@ -92,7 +93,14 @@ describe("the library's Tandas tab", () => {
   it("previews an opened tanda's track on the headphones, not a missing one, without dragging", async () => {
     const user = userEvent.setup();
     const { calls } = setup({
-      preview_play: (args) => ({ path: args.path, positionMs: 0, durationMs: 1000, paused: false }),
+      preview_play: (args) =>
+        started({
+          path: args.path as string,
+          positionMs: 0,
+          durationMs: 1000,
+          paused: false,
+          notice: null,
+        }),
     });
     await waitFor(() => expect(tandasTab()).toHaveTextContent("Tandas 2"));
     await user.click(tandasTab());
@@ -100,6 +108,7 @@ describe("the library's Tandas tab", () => {
     await user.click(screen.getByRole("button", { name: "Preview La yumba" }));
     expect(calls.find((c) => c.cmd === "preview_play")?.args).toEqual({
       path: "/music/La yumba.mp3",
+      allowSameAsMain: false,
     });
     // Previewing: 🟥 stops it. Its own press: no drag, the tanda still open.
     await user.click(await screen.findByRole("button", { name: "Stop preview of La yumba" }));
