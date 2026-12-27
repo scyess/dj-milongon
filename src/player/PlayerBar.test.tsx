@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import type { AudioDevicesView } from "../ipc/bindings/AudioDevicesView";
 import type { PlaybackView } from "../ipc/bindings/PlaybackView";
 import type { PlayPos } from "../ipc/bindings/PlayPos";
 import type { PreviewView } from "../ipc/bindings/PreviewView";
@@ -508,6 +509,10 @@ describe("preview", () => {
         paused = kind === "pause";
         return previewing("/music/Recuerdo.mp3", { paused });
       },
+      preview_resume: () => {
+        paused = false;
+        return started(previewing("/music/Recuerdo.mp3"));
+      },
     });
     await user.click(screen.getByRole("button", { name: "Preview Recuerdo" }));
     const strip = within(bar().getByRole("group", { name: "Preview" }));
@@ -519,10 +524,10 @@ describe("preview", () => {
 
     expect(sent(calls, "preview_control").map((a) => (a.action as { kind: string }).kind)).toEqual([
       "pause",
-      "resume",
       "pause",
       "stop",
     ]);
+    expect(sent(calls, "preview_resume")).toEqual([{ allowSameAsMain: false }]);
     expect(await bar().findByText("Preview: click 🎧 on a track")).toBeInTheDocument();
   });
 
@@ -663,14 +668,18 @@ describe("output devices", () => {
         }
         return new Promise((resolve) => (answer = resolve));
       },
-      audio_set_device: (args) => ({ ...DEVICES, main: args.device as string | null }),
+      // Rust numbers each view: the choice's is newer than the slow list's.
+      audio_set_device: (args) => ({ ...DEVICES, version: 3, main: args.device as string | null }),
     });
     const output = bar().getByLabelText("Main output");
     fireEvent.pointerEnter(output); // Asks for the list: the answer is slow.
     fireEvent.change(output, { target: { value: "coreaudio:usb" } });
     await waitFor(() => expect(output).toHaveValue("coreaudio:usb"));
-    await act(async () => answer(DEVICES)); // The stale list, saying "System default".
+    // The stale list, saying "System default", and that the outputs shared
+    // it then: neither undoes the choice made meanwhile.
+    await act(async () => answer({ ...DEVICES, version: 2, shared: "MacBook Speakers" }));
     expect(output).toHaveValue("coreaudio:usb");
+    expect(bar().queryByText(/both play on/)).not.toBeInTheDocument();
   });
 
   it("lists the devices again when one comes back, or the picker unlocks", async () => {
@@ -836,25 +845,43 @@ describe("both outputs on one device", () => {
   });
 
   // Both on the system default, the MacBook's speakers: Rust says so.
-  const shared = {
+  const shared: AudioDevicesView = {
     ...DEVICES,
     defaultName: "MacBook Speakers",
     shared: "MacBook Speakers",
     sameAsMain: [null, "coreaudio:speakers"],
   };
+  const warning = () =>
+    bar()
+      .queryByText(
+        "⚠️ Main and Preview both play on MacBook Speakers: the dancers will hear your previews.",
+      )
+      ?.closest("p") ?? null;
   const option = (picker: string, name: string) =>
     within(bar().getByLabelText(picker)).getByRole("option", { name });
 
   it("names the system default, and warns while they share it", async () => {
     await setup({ audio_devices: () => shared });
     expect(option("Main output", "System default (MacBook Speakers)")).toBeInTheDocument();
-    expect(
-      bar().getByText(
-        "⚠️ Main and Preview both play on MacBook Speakers: the dancers will hear your previews.",
-      ),
-    ).toHaveAttribute("role", "status");
+    expect(warning()).toHaveAttribute("role", "status");
     expect(bar().getByLabelText("Main output")).toHaveClass("shared");
     expect(bar().getByLabelText("Preview output")).toHaveClass("shared");
+  });
+
+  it("names, for each output on the system default, the device it plays on", async () => {
+    // Windows: the preview opened on the speakers stays there when the
+    // headphones become the default; the main, on the USB, would open there.
+    await setup({
+      audio_devices: () => ({
+        ...DEVICES,
+        main: "coreaudio:usb",
+        mainOn: "USB Headphones",
+        previewOn: "MacBook Speakers",
+        defaultName: "Headphones",
+      }),
+    });
+    expect(option("Preview output", "System default (MacBook Speakers)")).toBeInTheDocument();
+    expect(option("Main output", "System default (Headphones)")).toBeInTheDocument();
   });
 
   it("grays out the main's device in the preview's list while the music plays", async () => {
@@ -894,5 +921,103 @@ describe("both outputs on one device", () => {
       allowSameAsMain: true,
     });
     expect(usePlayerStore.getState().preview?.path).toBe("/music/La yumba.mp3");
+  });
+
+  it("closes the warning until a choice of the DJ's shares a device again", async () => {
+    const { user } = await setup({
+      audio_devices: () => shared,
+      audio_set_device: () => shared,
+    });
+    await user.click(bar().getByRole("button", { name: "Close the warning" }));
+    expect(warning()).toBeNull();
+    // Rust telling the page of the devices again (macOS rerouting) isn't
+    // the DJ's choice: it stays closed.
+    await act(() => emit("audio-devices", shared));
+    expect(warning()).toBeNull();
+    // Choosing a device that shares: back.
+    await user.selectOptions(bar().getByLabelText("Preview output"), "MacBook Speakers");
+    expect(warning()).not.toBeNull();
+  });
+
+  it("shows a closed warning again when sharing begins anew, whatever its cause", async () => {
+    const { user } = await setup({ audio_devices: () => shared });
+    await user.click(bar().getByRole("button", { name: "Close the warning" }));
+    expect(warning()).toBeNull();
+    // No longer shared (another device), then shared again by itself (the
+    // headphones' cable pulled, macOS moving the preview to the speakers).
+    await act(() => emit("audio-devices", { ...shared, version: 2, shared: null, sameAsMain: [] }));
+    await act(() => emit("audio-devices", { ...shared, version: 3 }));
+    expect(warning()).not.toBeNull();
+  });
+
+  it("keeps a closed warning closed when a late answer says they didn't share", async () => {
+    let answer: (devices: AudioDevicesView) => void = () => {};
+    let first = true;
+    const { user } = await setup({
+      audio_devices: () => {
+        if (first) {
+          first = false;
+          return { ...shared, version: 2 };
+        }
+        return new Promise((resolve) => (answer = resolve));
+      },
+    });
+    await user.click(bar().getByRole("button", { name: "Close the warning" }));
+    fireEvent.pointerEnter(bar().getByLabelText("Main output")); // A slow answer.
+    // Older than what's shown (made before the sharing began): ignored.
+    await act(async () => answer({ ...shared, version: 1, shared: null }));
+    await act(() => emit("audio-devices", { ...shared, version: 3 }));
+    expect(warning()).toBeNull();
+  });
+
+  it("opens the closed warning again when a preview on the main's device is tried", async () => {
+    const { user } = await setup({
+      audio_devices: () => shared,
+      playback_view: () => playing(),
+      // Rust asks, and tells the main window so.
+      preview_play: () => {
+        void emit("preview-asked", shared);
+        return { kind: "sameAsMain" };
+      },
+      "plugin:dialog|message": () => "Cancel",
+    });
+    await user.click(bar().getByRole("button", { name: "Close the warning" }));
+    expect(warning()).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Preview La yumba" }));
+    await waitFor(() => expect(warning()).not.toBeNull());
+  });
+
+  it("asks before ▶ resumes a preview the dancers would hear", async () => {
+    let answer = "Cancel";
+    const { user, calls } = await setup({
+      audio_devices: () => shared,
+      playback_view: () => playing(),
+      preview_view: () => previewing("/music/Recuerdo.mp3", { paused: true }),
+      preview_resume: (args) => {
+        if (args.allowSameAsMain) return started(previewing("/music/Recuerdo.mp3"));
+        void emit("preview-asked", shared);
+        return { kind: "sameAsMain" };
+      },
+      "plugin:dialog|message": () => answer,
+    });
+    await user.click(bar().getByRole("button", { name: "Close the warning" }));
+    const strip = within(bar().getByRole("group", { name: "Preview" }));
+    await user.click(strip.getByRole("button", { name: "Resume preview" }));
+    // Asked, and the warning is back; Cancel leaves it paused.
+    await waitFor(() => expect(warning()).not.toBeNull());
+    expect(sent(calls, "plugin:dialog|message")[0]).toMatchObject({
+      message: "Preview on same channel as main?",
+    });
+    expect(sent(calls, "preview_resume")).toEqual([{ allowSameAsMain: false }]);
+    expect(strip.getByRole("button", { name: "Resume preview" })).toBeInTheDocument();
+
+    answer = "Play";
+    await user.click(strip.getByRole("button", { name: "Resume preview" }));
+    expect(await strip.findByRole("button", { name: "Pause preview" })).toBeInTheDocument();
+    expect(sent(calls, "preview_resume")).toEqual([
+      { allowSameAsMain: false },
+      { allowSameAsMain: false },
+      { allowSameAsMain: true },
+    ]);
   });
 });

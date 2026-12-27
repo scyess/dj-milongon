@@ -39,20 +39,41 @@ export function getPreview(): Promise<PreviewView | null> {
   return invoke<PreviewView | null>("preview_view");
 }
 
+/** What starting the preview came to: as Rust says, or the DJ cancelled. */
+export type PreviewAnswer = PreviewStart | { kind: "cancelled" };
+
 /**
  * Plays a file on the preview (headphone) output. While the music plays on
  * the device the preview would play on, Rust says so, and the DJ is asked
- * first; `undefined` if they cancel (nothing changed).
+ * first (`cancelled`: nothing changed).
  */
-export async function previewPlay(path: string): Promise<PreviewView | null | undefined> {
-  const start = (allowSameAsMain: boolean) =>
-    invoke<PreviewStart>("preview_play", { path, allowSameAsMain });
-  let started = await start(false);
-  if (started.kind === "sameAsMain") {
-    if (!(await confirmPreviewOnMain())) return undefined;
-    started = await start(true);
-  }
-  return started.kind === "started" ? started.view : undefined;
+export function previewPlay(path: string): Promise<PreviewAnswer> {
+  return askingFirst((allowSameAsMain) =>
+    invoke<PreviewStart>("preview_play", { path, allowSameAsMain }),
+  );
+}
+
+/**
+ * Resumes the paused preview (the preview bar's ▶), asking first as
+ * `previewPlay` does.
+ */
+export function previewResume(): Promise<PreviewAnswer> {
+  return askingFirst((allowSameAsMain) =>
+    invoke<PreviewStart>("preview_resume", { allowSameAsMain }),
+  );
+}
+
+/**
+ * Starts the preview (`start`), asking the DJ first if Rust says the music
+ * plays on the same device.
+ */
+async function askingFirst(
+  start: (allowSameAsMain: boolean) => Promise<PreviewStart>,
+): Promise<PreviewAnswer> {
+  const started = await start(false);
+  if (started.kind !== "sameAsMain") return started;
+  if (!(await confirmPreviewOnMain())) return { kind: "cancelled" };
+  return start(true);
 }
 
 /** Asks before a preview the dancers would hear (the owner's wording, 2026-12-27). */
@@ -107,6 +128,15 @@ export function onOutputBack(handler: (role: OutputRole) => void): Promise<Unlis
  */
 export function onAudioDevices(handler: (view: AudioDevicesView) => void): Promise<UnlistenFn> {
   return listen<AudioDevicesView>("audio-devices", (event) => handler(event.payload));
+}
+
+/**
+ * Rust says 🎧 or the preview bar's ▶, in either window, asked before a
+ * preview the dancers would hear, with the devices as they are: the main
+ * window's warning shows again.
+ */
+export function onPreviewAsked(handler: (devices: AudioDevicesView) => void): Promise<UnlistenFn> {
+  return listen<AudioDevicesView>("preview-asked", (event) => handler(event.payload));
 }
 
 /** Rust sends the preview's state whenever it changes; null when nothing is previewing. */

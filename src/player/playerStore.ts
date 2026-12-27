@@ -17,6 +17,15 @@ export type PlayerState = {
   playback: PlaybackView | null;
   preview: PreviewView | null;
   devices: AudioDevicesView | null;
+  /**
+   * The DJ closed the warning that both outputs share a device. It stays
+   * closed while that sharing goes on, until a choice of theirs brings it
+   * back: a device chosen that shares, or a preview tried on the main's
+   * device while the music plays. Sharing that begins anew, whatever its
+   * cause (a headphone cable pulled), shows it again (the owner's,
+   * 2026-12-27). Not saved: shown again at the next launch.
+   */
+  sharedWarningClosed: boolean;
   /** Each output's volume (0 to 100); null until Rust says. */
   volumes: Volumes | null;
   error: string | null;
@@ -47,6 +56,7 @@ export type PlayerState = {
   previewSeek: (ms: number) => Promise<void>;
   previewStop: () => Promise<void>;
   setDevice: (role: OutputRole, device: string | null) => Promise<void>;
+  closeSharedWarning: () => void;
   /**
    * Sets an output's volume: shown at once, then sent to Rust. One change
    * is on its way at a time, and only the newest for each output waits
@@ -59,9 +69,27 @@ export const initialPlayerState = {
   playback: null,
   preview: null,
   devices: null,
+  sharedWarningClosed: false,
   volumes: null,
   error: null,
 } satisfies Partial<PlayerState>;
+
+/**
+ * The newer of the devices shown and those Rust just sent: its answers and
+ * events may arrive in any order (it can answer two requests in either),
+ * and each view is numbered as Rust made it.
+ */
+function merged(shown: AudioDevicesView | null, fresh: AudioDevicesView): AudioDevicesView {
+  return shown && shown.version > fresh.version ? shown : fresh;
+}
+
+/**
+ * The devices to show, and the warning's state with them: no longer shared,
+ * a closed warning is forgotten, so the next sharing shows it.
+ */
+function showing(devices: AudioDevicesView): Partial<PlayerState> {
+  return devices.shared ? { devices } : { devices, sharedWarningClosed: false };
+}
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -73,6 +101,36 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
   async function run<T>(command: () => Promise<T>, keep: (result: T) => Partial<PlayerState>) {
     try {
       set({ ...keep(await command()), error: null });
+    } catch (err) {
+      set({ error: message(err) });
+    }
+  }
+
+  /**
+   * Asks Rust for the devices (`command`) and shows them, if newer than
+   * those shown (`merged`), with `also`; a failure shows its message.
+   */
+  async function takeDevices(
+    command: () => Promise<AudioDevicesView>,
+    also: Partial<PlayerState> = {},
+  ) {
+    try {
+      const fresh = await command();
+      set(({ devices }) => ({ ...showing(merged(devices, fresh)), ...also, error: null }));
+    } catch (err) {
+      set({ error: message(err) });
+    }
+  }
+
+  /**
+   * Starts the preview (`command`: 🎧, or ▶ resuming) and shows it. If the
+   * DJ cancels the question (the music on the same device), all stays as
+   * it was, any message shown too.
+   */
+  async function previewing(command: () => Promise<ipc.PreviewAnswer>) {
+    try {
+      const answer = await command();
+      if (answer.kind === "started") set({ preview: answer.view, error: null });
     } catch (err) {
       set({ error: message(err) });
     }
@@ -121,7 +179,15 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
           set({ error: null });
           void get().refreshDevices();
         }),
-        ipc.onAudioDevices((devices) => set({ devices })),
+        ipc.onAudioDevices((fresh) => set(({ devices }) => showing(merged(devices, fresh)))),
+        // Asked first (the music on the same device), in either window: the
+        // warning again.
+        ipc.onPreviewAsked((fresh) =>
+          set(({ devices }) => ({
+            ...showing(merged(devices, fresh)),
+            sharedWarningClosed: false,
+          })),
+        ),
       ]);
       const unlisten = started.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
       const failed = started.find((s) => s.status === "rejected");
@@ -148,7 +214,7 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
       await Promise.all([
         run(ipc.getPlayback, (playback) => ({ playback })),
         run(ipc.getPreview, (preview) => ({ preview })),
-        run(ipc.getAudioDevices, (devices) => ({ devices })),
+        takeDevices(ipc.getAudioDevices),
         run(ipc.getVolumes, (volumes) => ({ volumes })),
       ]);
     },
@@ -156,12 +222,7 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
     refreshDevices: async () => {
       try {
         const fresh = await ipc.getAudioDevices();
-        // All but the choices: which device each output uses changes by
-        // `setDevice` alone, and this answer may be older than its (Rust
-        // can answer two requests in either order).
-        set(({ devices }) => ({
-          devices: devices ? { ...fresh, main: devices.main, preview: devices.preview } : fresh,
-        }));
+        set(({ devices }) => showing(merged(devices, fresh)));
       } catch {
         // The list stays as it was: the next look tries again.
       }
@@ -192,19 +253,14 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
         (playback) => ({ playback }),
       ),
 
-    previewTrack: (path) =>
-      run(
-        () => ipc.previewPlay(path),
-        // Cancelled (the music on the same device): as it was.
-        (preview) => (preview === undefined ? {} : { preview }),
-      ),
+    previewTrack: (path) => previewing(() => ipc.previewPlay(path)),
 
     previewPlayPause: async () => {
       const preview = get().preview;
       if (!preview) return;
-      const action = preview.paused ? { kind: "resume" as const } : { kind: "pause" as const };
+      if (preview.paused) return previewing(ipc.previewResume);
       await run(
-        () => ipc.previewControl(action),
+        () => ipc.previewControl({ kind: "pause" }),
         (next) => ({ preview: next }),
       );
     },
@@ -229,10 +285,14 @@ const initPlayerStore: StateCreator<PlayerState> = (set, get) => {
     },
 
     setDevice: (role, device) =>
-      run(
+      takeDevices(
         () => ipc.setAudioDevice(role, device),
-        (devices) => ({ devices }),
+        // The DJ's choice: if it shares a device, the warning again; if not,
+        // a closed one is forgotten anyway (see `showing`).
+        { sharedWarningClosed: false },
       ),
+
+    closeSharedWarning: () => set({ sharedWarningClosed: true }),
   };
 };
 

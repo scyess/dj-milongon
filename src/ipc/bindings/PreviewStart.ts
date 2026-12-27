@@ -2,6 +2,6 @@
 import type { PreviewView } from "./PreviewView";
 
 /**
- * What `preview_play` did.
+ * What `preview_play` or `preview_resume` did.
  */
 export type PreviewStart = { "kind": "started", view: PreviewView | null, } | { "kind": "sameAsMain" };

@@ -4,7 +4,18 @@ import type { AudioDevice } from "./AudioDevice";
 /**
  * The output devices, and which one each output uses (`None` = the system default).
  */
-export type AudioDevicesView = { devices: Array<AudioDevice>, main: string | null, preview: string | null, 
+export type AudioDevicesView = { 
+/**
+ * Counts up with each view: the page keeps the newest, whichever
+ * order Rust's answers and events arrive in.
+ */
+version: number, devices: Array<AudioDevice>, main: string | null, preview: string | null, 
+/**
+ * The device each output plays on (or would, once open), by name:
+ * for "System default", the one it is for that output (on Windows, an
+ * open output stays where it opened when the default changes).
+ */
+mainOn: string | null, previewOn: string | null, 
 /**
  * The system default's name now, if there is one ("System default
  * (MacBook Pro Speakers)").

@@ -205,11 +205,31 @@
 /* Both outputs on one device: the dancers would hear the previews. Its
    line under the rows, and both pickers outlined. */
 .device-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  padding: 2px 8px;
+  padding: 2px 4px 2px 8px;
   border-radius: 4px;
   background: var(--warning-bg);
   color: var(--warning-text);
+}
+
+/* Its ×, at the end of the line, in the warning's own colors. */
+.device-warning-close {
+  margin-left: auto;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.device-warning-close:hover {
+  background: var(--warning-border);
+  border-radius: 3px;
 }
 
 .device-picker.shared {

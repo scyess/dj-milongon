@@ -79,6 +79,7 @@ pub const COMMANDS: &[&str] = &[
     "preview_view",
     "preview_play",
     "preview_control",
+    "preview_resume",
     "audio_devices",
     "audio_set_device",
     "display_view",

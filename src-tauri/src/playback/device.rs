@@ -11,7 +11,8 @@ use rodio::cpal::{self, DeviceId};
 
 use super::control::DeckLink;
 use super::deck::{Deck, DeckEvent, Format, OutputId};
-use super::outputs::{AudioDevice, Output, OutputError, OutputOpener};
+use super::outputs::{AudioDevice, Opened, Output, OutputError, OutputOpener};
+use super::sharing::OpenedOn;
 
 /// Most tango collections are CD rips at 44.1 kHz; playing them at that rate
 /// avoids resampling (rodio's resampler is basic linear interpolation).
@@ -55,13 +56,6 @@ impl OutputOpener for SystemDevices {
         described(&cpal::default_host().default_output_device()?)
     }
 
-    /// macOS: an output on the system default follows it (`Rerouted`).
-    /// Windows: it stays where it opened. Linux (ALSA): its "default" is
-    /// the sound server's, whose own default it follows, the same id.
-    fn default_follows(&self) -> bool {
-        cfg!(target_os = "macos")
-    }
-
     /// Opens a device (`None`, or one that's gone: the system default) and
     /// starts a deck on it.
     fn open(
@@ -69,14 +63,28 @@ impl OutputOpener for SystemDevices {
         device_id: Option<&str>,
         events: Sender<DeckEvent>,
         output: OutputId,
-    ) -> Result<(Output, DeckLink), OutputError> {
+    ) -> Result<Opened, OutputError> {
         let host = cpal::default_host();
         let chosen = device_id
             .and_then(|id| DeviceId::from_str(id).ok())
-            .and_then(|id| host.device_by_id(&id));
-        let device = chosen
-            .or_else(|| host.default_output_device())
-            .ok_or(OutputError::NoDevice)?;
+            .and_then(|id| host.device_by_id(&id).map(|device| (device, id)));
+        // Where it plays: the chosen device; else (none chosen, or not
+        // connected) the system default, which on macOS it follows
+        // (`DevicesChanged`); on Windows it stays where it opened; on Linux
+        // (ALSA) its "default" is the sound server's, the same id whichever
+        // it is. (A default whose id can't be read: taken as following it,
+        // the nearest guess.)
+        let (device, on) = match chosen {
+            Some((device, id)) => (device, OpenedOn::Device(id.to_string())),
+            None => {
+                let device = host.default_output_device().ok_or(OutputError::NoDevice)?;
+                let on = match device.id() {
+                    Ok(id) if !cfg!(target_os = "macos") => OpenedOn::Device(id.to_string()),
+                    _ => OpenedOn::FollowsDefault,
+                };
+                (device, on)
+            }
+        };
 
         let supports_preferred = device.supported_output_configs().is_ok_and(|mut configs| {
             configs.any(|c| (c.min_sample_rate()..=c.max_sample_rate()).contains(&PREFERRED_RATE))
@@ -94,10 +102,15 @@ impl OutputOpener for SystemDevices {
                     cpal::ErrorKind::DeviceNotAvailable => DeckEvent::DeviceLost { output },
                     // macOS: the system default moved (headphones plugged in
                     // or out), and the stream followed it: the page's pickers
-                    // follow. (Windows doesn't follow: it reports
-                    // StreamInvalidated, and the music stays on the old
-                    // device. See docs/PLAN.md.)
-                    cpal::ErrorKind::DeviceChanged => DeckEvent::Rerouted,
+                    // follow.
+                    cpal::ErrorKind::DeviceChanged => DeckEvent::DevicesChanged,
+                    // Windows: the default changed, and the music stays on
+                    // the old device (see docs/PLAN.md): the pickers follow,
+                    // and the problem log has it.
+                    cpal::ErrorKind::StreamInvalidated => {
+                        let _ = errors.send(DeckEvent::DevicesChanged);
+                        DeckEvent::OutputTrouble(trouble(cpal::ErrorKind::StreamInvalidated))
+                    }
                     kind => DeckEvent::OutputTrouble(trouble(kind)),
                 };
                 // Nobody listening: the app is closing.
@@ -117,6 +130,10 @@ impl OutputOpener for SystemDevices {
         };
         let (commands, deck_commands) = channel();
         sink.mixer().add(Deck::new(format, deck_commands, events));
-        Ok((Output::new(sink), DeckLink { commands, format }))
+        Ok(Opened {
+            output: Output::new(sink),
+            deck: DeckLink { commands, format },
+            on,
+        })
     }
 }

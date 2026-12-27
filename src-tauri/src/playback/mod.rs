@@ -21,6 +21,7 @@ pub mod order;
 pub mod outputs;
 pub mod player;
 pub mod preview;
+pub mod sharing;
 pub mod silence;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;

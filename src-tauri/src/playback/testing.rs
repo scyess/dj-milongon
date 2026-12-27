@@ -13,7 +13,8 @@ use super::control::DeckLink;
 use super::deck::{DeckCommand, Format};
 use super::deck::{DeckEvent, OutputId};
 use super::loader::{Loaded, Loader};
-use super::outputs::{AudioDevice, Output, OutputError, OutputOpener};
+use super::outputs::{AudioDevice, Opened, Output, OutputError, OutputOpener};
+use super::sharing::OpenedOn;
 use super::silence::{Edges, SilenceMeter};
 
 /// A small format, so fake audio is a few samples long.
@@ -104,9 +105,10 @@ pub fn sent(deck: &Receiver<DeckCommand>) -> Vec<String> {
         .collect()
 }
 
-/// Audio devices that open instantly, each with a fake deck: "Headphones"
-/// is listed (unless unplugged); "broken" fails to open; the system default
-/// is "speakers" (unlisted) until `set_default`. Logs what's opened and closed.
+/// Audio devices that open instantly, each with a fake deck: "Speakers" and
+/// "Headphones" are listed (the headphones unless unplugged); "broken" fails
+/// to open; the system default is "speakers" until `set_default`. Logs what's
+/// opened and closed.
 #[derive(Clone)]
 pub struct FakeDevices {
     log: Arc<Mutex<Vec<String>>>,
@@ -115,6 +117,8 @@ pub struct FakeDevices {
     /// Whether an output on the system default follows it (macOS).
     follows: Arc<AtomicBool>,
     unplugged: Arc<AtomicBool>,
+    /// No device at all, the speakers gone too.
+    none: Arc<AtomicBool>,
     /// Where each opened device reports its trouble.
     reports: Arc<Mutex<Vec<Report>>>,
 }
@@ -130,6 +134,7 @@ impl Default for FakeDevices {
             default: Arc::new(Mutex::new(Some("speakers".into()))),
             follows: Arc::default(),
             unplugged: Arc::default(),
+            none: Arc::default(),
             reports: Arc::default(),
         }
     }
@@ -151,14 +156,26 @@ impl Drop for FakeHandle {
 }
 
 impl OutputOpener for FakeDevices {
+    /// The speakers (the default, at first), and the headphones while
+    /// plugged in.
     fn devices(&self) -> Vec<AudioDevice> {
-        if self.unplugged.load(Ordering::Relaxed) {
+        if self.none.load(Ordering::Relaxed) {
             return Vec::new();
         }
-        vec![AudioDevice {
-            id: "phones".into(),
-            name: "Headphones".into(),
-        }]
+        let speakers = AudioDevice {
+            id: "speakers".into(),
+            name: "Speakers".into(),
+        };
+        if self.unplugged.load(Ordering::Relaxed) {
+            return vec![speakers];
+        }
+        vec![
+            speakers,
+            AudioDevice {
+                id: "phones".into(),
+                name: "Headphones".into(),
+            },
+        ]
     }
 
     fn default_device(&self) -> Option<AudioDevice> {
@@ -174,20 +191,31 @@ impl OutputOpener for FakeDevices {
         })
     }
 
-    fn default_follows(&self) -> bool {
-        self.follows.load(Ordering::Relaxed)
-    }
-
+    /// Opens "phones" (while plugged in), or else (none chosen, or a device
+    /// that isn't connected) the system default, as a real device falls
+    /// back; "broken" fails. Logs the name asked for.
     fn open(
         &self,
         device: Option<&str>,
         events: Sender<DeckEvent>,
         output: OutputId,
-    ) -> Result<(Output, DeckLink), OutputError> {
+    ) -> Result<Opened, OutputError> {
         let name = device.unwrap_or("default").to_owned();
         if name == "broken" {
             return Err(OutputError::Open("it's broken".into()));
         }
+        let listed = self
+            .devices()
+            .iter()
+            .any(|listed| Some(listed.id.as_str()) == device);
+        let on = if listed {
+            OpenedOn::Device(name.clone())
+        } else if self.follows.load(Ordering::Relaxed) {
+            OpenedOn::FollowsDefault
+        } else {
+            let default = self.default_device().ok_or(OutputError::NoDevice)?;
+            OpenedOn::Device(default.id)
+        };
         self.log.lock().unwrap().push(format!("opened {name}"));
         self.reports
             .lock()
@@ -197,7 +225,11 @@ impl OutputOpener for FakeDevices {
             name,
             log: self.log.clone(),
         };
-        Ok((Output::new(handle), fake_deck().0))
+        Ok(Opened {
+            output: Output::new(handle),
+            deck: fake_deck().0,
+            on,
+        })
     }
 }
 
@@ -221,6 +253,19 @@ impl FakeDevices {
     /// longer listed.
     pub fn unplug(&self, unplugged: bool) {
         self.unplugged.store(unplugged, Ordering::Relaxed);
+    }
+
+    /// Takes every device away, the speakers too (`false` brings them back).
+    pub fn unplug_all(&self, gone: bool) {
+        self.none.store(gone, Ordering::Relaxed);
+    }
+
+    /// Tells every opened output the devices changed, as a real device
+    /// does when the system default moves (`DeckEvent::DevicesChanged`).
+    pub fn change_devices(&self) {
+        for (_, events, _) in self.reports.lock().unwrap().iter() {
+            let _ = events.send(DeckEvent::DevicesChanged);
+        }
     }
 
     /// Pulls the headphones out, as a real device does: unlisted, and every

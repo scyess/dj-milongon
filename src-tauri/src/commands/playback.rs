@@ -1,5 +1,5 @@
-//! Commands for the main output and the preview, the audio devices, and
-//! the deck-event loops that follow them.
+//! Commands for the main output and the audio devices, and the deck-event
+//! loops that follow both outputs (the preview's commands: `preview.rs`).
 
 use std::time::Instant;
 
@@ -25,7 +25,7 @@ pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
                     tell_clipping(&main_app, OutputRole::Main);
                     return Ok(());
                 }
-                if matches!(event, DeckEvent::Rerouted) {
+                if matches!(event, DeckEvent::DevicesChanged) {
                     return tell_devices(&main_app, state.inner());
                 }
                 let session = state.session()?;
@@ -62,7 +62,7 @@ pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
                     tell_clipping(&preview_app, OutputRole::Preview);
                     return Ok(());
                 }
-                if matches!(event, DeckEvent::Rerouted) {
+                if matches!(event, DeckEvent::DevicesChanged) {
                     return tell_devices(&preview_app, state.inner());
                 }
                 let mut preview = state.preview()?;
@@ -79,9 +79,13 @@ pub fn run_event_loops<R: Runtime>(app: &AppHandle<R>, events: DeckEvents) {
     });
 }
 
-/// An output followed the system default to another device (macOS): the
-/// main window's pickers and its warning about a shared device follow.
-fn tell_devices<R: Runtime>(app: &AppHandle<R>, state: &AppState) -> Result<(), CommandError> {
+/// The devices may have changed (`DeckEvent::DevicesChanged`), or an
+/// output lost its device: the main window's pickers and its warning about
+/// a shared device follow.
+pub(super) fn tell_devices<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+) -> Result<(), CommandError> {
     let view = state.outputs()?.view();
     emit(app, AUDIO_DEVICES_EVENT, &view);
     Ok(())
@@ -190,6 +194,8 @@ fn output_trouble<R: Runtime>(
                 .problems()
                 .record(output, "its device was disconnected");
             look_for_lost_device(app.clone(), role, opened);
+            // It plays nowhere now: no longer sharing a device, say.
+            tell_devices(app, state)?;
             true
         }
         Heard::Stale => false,
@@ -331,96 +337,6 @@ pub async fn playback_transport<R: Runtime>(
         }
         let view = state.playback_view(&player, session.milonga());
         follow_display(&handle, state, &session, &view, false)?;
-        Ok(view)
-    })
-    .await
-}
-
-/// The preview output's state.
-#[tauri::command]
-pub async fn preview_view<R: Runtime>(
-    app: AppHandle<R>,
-) -> Result<Option<PreviewView>, CommandError> {
-    blocking(app, |state| Ok(state.preview()?.view())).await
-}
-
-/// What `preview_play` did.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
-pub enum PreviewStart {
-    /// The preview started (or, a file that won't play, didn't: `None`).
-    Started { view: Option<PreviewView> },
-    /// Not started: the music plays, and the preview would play on the
-    /// main output's device; the page asks the DJ first.
-    SameAsMain,
-}
-
-/// Previews a file on the preview output. While the music plays on the
-/// device the preview would play on, only once the DJ said so
-/// (`allow_same_as_main`, after the page's question).
-#[tauri::command]
-pub async fn preview_play<R: Runtime>(
-    app: AppHandle<R>,
-    window: tauri::Window<R>,
-    path: String,
-    allow_same_as_main: bool,
-) -> Result<PreviewStart, CommandError> {
-    let handle = app.clone();
-    blocking(app, move |state| {
-        if !allow_same_as_main
-            && state.player()?.state() == PlayState::Playing
-            && state.outputs()?.preview_shares_main()
-        {
-            return Ok(PreviewStart::SameAsMain);
-        }
-        let mut preview = state.preview()?;
-        state.outputs()?.ensure_preview(&mut preview)?;
-        preview.play(&path)?;
-        let view = preview.view();
-        // The other window showing a 🎧 (the library's own) follows.
-        emit_others(&handle, Some(window.label()), PREVIEW_EVENT, &view);
-        Ok(PreviewStart::Started { view })
-    })
-    .await
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
-pub enum PreviewAction {
-    Pause,
-    Resume,
-    Stop,
-    Seek { ms: u32 },
-}
-
-#[tauri::command]
-pub async fn preview_control<R: Runtime>(
-    app: AppHandle<R>,
-    window: tauri::Window<R>,
-    action: PreviewAction,
-) -> Result<Option<PreviewView>, CommandError> {
-    let handle = app.clone();
-    blocking(app, move |state| {
-        let mut preview = state.preview()?;
-        match action {
-            PreviewAction::Pause => preview.pause(),
-            PreviewAction::Resume => {
-                if let Err(err) = state.outputs()?.resume_preview(&mut preview) {
-                    // The preview may have changed (a file that won't load
-                    // again is dropped): the page shows it as it is.
-                    emit_pages(&handle, PREVIEW_EVENT, &preview.view());
-                    return Err(err.into());
-                }
-                preview.resume();
-            }
-            PreviewAction::Stop => preview.stop(),
-            PreviewAction::Seek { ms } => preview.seek(ms),
-        }
-        // Paused or stopped, no deck event says so: the other window follows.
-        let view = preview.view();
-        emit_others(&handle, Some(window.label()), PREVIEW_EVENT, &view);
         Ok(view)
     })
     .await

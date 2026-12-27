@@ -123,9 +123,11 @@ pub enum DeckEvent {
     /// equalizer and the volume): it's distorted. Sent at most
     /// [`CLIP_REPORTS_A_SECOND`] times a second while it goes on.
     Clipping,
-    /// The output followed the system default to another device (macOS):
-    /// it plays on, there. Sent by the device, not the deck.
-    Rerouted,
+    /// The devices may have changed: the output followed the system
+    /// default to another device (macOS), or the default changed while it
+    /// stays where it was (Windows). The page's pickers follow. Sent by the
+    /// device, not the deck.
+    DevicesChanged,
 }
 
 struct Current {

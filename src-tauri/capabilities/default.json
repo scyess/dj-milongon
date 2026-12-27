@@ -79,6 +79,7 @@
     "allow-preview-view",
     "allow-preview-play",
     "allow-preview-control",
+    "allow-preview-resume",
     "allow-audio-devices",
     "allow-audio-set-device",
     "allow-display-view",

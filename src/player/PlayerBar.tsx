@@ -29,6 +29,7 @@ export function PlayerBar({ view, startAt }: { view: MilongaView | null; startAt
   const playback = usePlayerStore((s) => s.playback);
   const preview = usePlayerStore((s) => s.preview);
   const devices = usePlayerStore((s) => s.devices);
+  const warningClosed = usePlayerStore((s) => s.sharedWarningClosed);
   const error = usePlayerStore((s) => s.error);
 
   // Playback state comes from Rust: fetch it, then follow its events.
@@ -42,9 +43,20 @@ export function PlayerBar({ view, startAt }: { view: MilongaView | null; startAt
       <MainRow playback={playback} view={view} devices={devices} startAt={startAt} />
       <PreviewRow preview={preview} view={view} devices={devices} />
       {/* Seen even with the preview folded (the owner's, 2026-12-27). */}
-      {devices?.shared && (
+      {devices?.shared && !warningClosed && (
         <p className="device-warning" role="status">
-          ⚠️ Main and Preview both play on {devices.shared}: the dancers will hear your previews.
+          <span>
+            ⚠️ Main and Preview both play on {devices.shared}: the dancers will hear your previews.
+          </span>
+          <button
+            type="button"
+            className="device-warning-close"
+            aria-label="Close the warning"
+            title="Close (it comes back if you choose a shared device, or preview on it while the music plays)"
+            onClick={() => usePlayerStore.getState().closeSharedWarning()}
+          >
+            ×
+          </button>
         </p>
       )}
       {error && (
@@ -425,6 +437,11 @@ function DevicePicker({
     if (!locked) void refreshDevices();
   }, [locked, refreshDevices]);
   const known = devices?.devices.some((d) => d.id === chosen) ?? false;
+  // On the system default: the device it is for this output (on Windows an
+  // open output stays where it opened when the default changes). Else where
+  // choosing it would open.
+  const playingOn = role === "main" ? devices?.mainOn : devices?.previewOn;
+  const defaultName = (chosen === null ? playingOn : null) ?? devices?.defaultName;
   return (
     <select
       className={devices?.shared ? "device-picker shared" : "device-picker"}
@@ -446,7 +463,7 @@ function DevicePicker({
       onFocus={() => void refreshDevices()}
     >
       <option value={DEFAULT_DEVICE} disabled={blocked.includes(null)}>
-        {devices?.defaultName ? `System default (${devices.defaultName})` : "System default"}
+        {defaultName ? `System default (${defaultName})` : "System default"}
       </option>
       {devices?.devices.map((d) => (
         <option key={d.id} value={d.id} disabled={blocked.includes(d.id)}>

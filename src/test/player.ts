@@ -36,12 +36,15 @@ export function started(view: PreviewView | null): PreviewStart {
 }
 
 export const DEVICES: AudioDevicesView = {
+  version: 1,
   devices: [
     { id: "coreaudio:speakers", name: "MacBook Speakers" },
     { id: "coreaudio:usb", name: "USB Headphones" },
   ],
   main: null,
   preview: null,
+  mainOn: null,
+  previewOn: null,
   defaultName: null,
   shared: null,
   sameAsMain: [],

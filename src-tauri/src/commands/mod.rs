@@ -15,6 +15,7 @@ mod metadata_state;
 pub mod milonga;
 pub mod playback;
 pub mod playlist;
+pub mod preview;
 mod repair_state;
 pub mod settings;
 pub mod state;
@@ -81,6 +82,11 @@ pub const OUTPUT_BACK_EVENT: &str = "output-back";
 /// followed the system default to another device (macOS): its pickers and
 /// the warning about a shared device follow.
 pub const AUDIO_DEVICES_EVENT: &str = "audio-devices";
+
+/// Sent to the main window when 🎧 or the preview bar's ▶, in either
+/// window, asks before a preview the dancers would hear: its closed warning
+/// about a shared device shows again.
+pub const PREVIEW_ASKED_EVENT: &str = "preview-asked";
 
 /// The event carrying a [`DisplayView`] to the display window when what it shows changes.
 pub const DISPLAY_EVENT: &str = "display";

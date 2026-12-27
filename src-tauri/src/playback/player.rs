@@ -435,7 +435,7 @@ impl Player {
             // For the problem log; playback carries on.
             DeckEvent::OutputTrouble(_) => false,
             // For the equalizer's clip light (`commands/playback.rs`).
-            DeckEvent::Clipping | DeckEvent::Rerouted => false,
+            DeckEvent::Clipping | DeckEvent::DevicesChanged => false,
         }
     }
 

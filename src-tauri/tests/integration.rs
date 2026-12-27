@@ -477,6 +477,8 @@ fn a_track_is_previewed_on_the_headphones_and_stopped() {
     let app = TestApp::start();
     let main = app.main();
     let track = app.track("tagged.mp3");
+    let asked = events(&main, "preview-asked");
+    let devices_changed = events(&main, "audio-devices");
     let preview = |allow: bool| {
         invoke(
             &main,
@@ -498,7 +500,28 @@ fn a_track_is_previewed_on_the_headphones_and_stopped() {
     let devices = invoke(&main, "audio_devices", json!({})).unwrap();
     assert_eq!(devices["shared"], "Speakers");
     assert_eq!(preview(false)["kind"], "sameAsMain");
+    // The main window hears it, with the devices: its warning shows again.
+    assert_eq!(next(&asked)["shared"], "Speakers");
     assert_eq!(preview(true)["kind"], "started");
+
+    // The devices changed (macOS moving an output to a new default): the
+    // main window's pickers hear it.
+    app.devices.change_devices();
+    assert_eq!(next(&devices_changed)["mainOn"], "Speakers");
+
+    // Paused, then ▶ on the preview bar: asked first too, then allowed.
+    invoke(
+        &main,
+        "preview_control",
+        json!({ "action": { "kind": "pause" } }),
+    )
+    .unwrap();
+    let resume =
+        |allow: bool| invoke(&main, "preview_resume", json!({ "allowSameAsMain": allow })).unwrap();
+    assert_eq!(resume(false)["kind"], "sameAsMain");
+    let resumed = resume(true);
+    assert_eq!(resumed["kind"], "started");
+    assert_eq!(resumed["view"]["paused"], false);
     let stopped = invoke(
         &main,
         "preview_control",
