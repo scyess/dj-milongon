@@ -342,7 +342,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("1944")).unwrap();
         let own = file(&dir, "Recuerdo.mp3");
-        let below = file(&dir, "1944/La yumba.mp3");
+        // Built as the scan builds it (on Windows, "1944/La yumba.mp3" would
+        // keep its "/" and never match the scan's "\").
+        let below = file(&dir, Path::new("1944").join("La yumba.mp3"));
         let folder = dir.path().to_string_lossy().into_owned();
         let state = AppState::for_tests();
         let only = state

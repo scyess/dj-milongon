@@ -9,6 +9,7 @@
 
 pub mod decode;
 pub mod find;
+pub mod metadata;
 pub mod scan;
 pub mod tags;
 pub mod write;

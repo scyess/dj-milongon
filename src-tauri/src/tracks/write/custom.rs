@@ -1,0 +1,105 @@
+//! Custom tags (`SINGER`, say): lofty has no key for them, so they live in
+//! each format's native tag, each format in its own way.
+
+use lofty::id3::v2::{ExtendedTextFrame, Frame, Id3v2Tag};
+use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst};
+use lofty::ogg::tag::VorbisComments;
+
+use crate::tracks::tags::{ID3V2_SEPARATOR, ITUNES_MEAN};
+
+/// (A trait is Rust's interface; each `impl` below is one implementation.)
+pub(super) trait CustomFields {
+    /// Sets the custom field `name` to `values` (none: it's removed),
+    /// matching an existing field's name ignoring case (and keeping its
+    /// spelling).
+    fn set_custom(&mut self, name: &str, values: &[&str]);
+}
+
+impl CustomFields for Id3v2Tag {
+    /// ID3v2: a `TXXX` frame whose description is the field name.
+    fn set_custom(&mut self, name: &str, values: &[&str]) {
+        let existing: Vec<String> = (&*self)
+            .into_iter()
+            .filter_map(|frame| match frame {
+                Frame::UserText(ExtendedTextFrame { description, .. })
+                    if description.eq_ignore_ascii_case(name) =>
+                {
+                    Some(description.to_string())
+                }
+                _ => None,
+            })
+            .collect();
+        for description in &existing {
+            self.remove_user_text(description);
+        }
+        if !values.is_empty() {
+            let description = existing
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| name.to_owned());
+            self.insert_user_text(description, values.join(&ID3V2_SEPARATOR.to_string()));
+        }
+    }
+}
+
+impl CustomFields for VorbisComments {
+    /// Vorbis comments: keys are case-insensitive, conventionally uppercase;
+    /// one comment per value.
+    fn set_custom(&mut self, name: &str, values: &[&str]) {
+        // Every spelling of the name ("singer", "SINGER").
+        let existing: Vec<String> = self
+            .items()
+            .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(key, _)| key.to_owned())
+            .collect();
+        for key in existing {
+            // `remove` is lazy: it only removes as the returned iterator is consumed.
+            self.remove(&key).for_each(drop);
+        }
+        for value in values {
+            self.push(name.to_ascii_uppercase(), (*value).to_owned());
+        }
+    }
+}
+
+impl CustomFields for Ilst {
+    /// MP4: a freeform `----:com.apple.iTunes:NAME` atom, its values its data.
+    fn set_custom(&mut self, name: &str, values: &[&str]) {
+        let existing: Vec<String> = (&*self)
+            .into_iter()
+            .filter_map(|atom| match atom.ident() {
+                AtomIdent::Freeform {
+                    mean,
+                    name: atom_name,
+                } if mean == ITUNES_MEAN && atom_name.eq_ignore_ascii_case(name) => {
+                    Some(atom_name.to_string())
+                }
+                _ => None,
+            })
+            .collect();
+        for atom_name in &existing {
+            let ident = AtomIdent::Freeform {
+                mean: ITUNES_MEAN.into(),
+                name: atom_name.as_str().into(),
+            };
+            self.remove(&ident).for_each(drop);
+        }
+        let atom_name = existing
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| name.to_owned());
+        let data = values
+            .iter()
+            .map(|value| AtomData::UTF8((*value).to_owned()))
+            .collect();
+        if let Some(atom) = Atom::from_collection(
+            AtomIdent::Freeform {
+                mean: ITUNES_MEAN.into(),
+                name: atom_name.into(),
+            },
+            data,
+        ) {
+            self.insert(atom);
+        }
+    }
+}

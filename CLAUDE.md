@@ -68,8 +68,12 @@ src-tauri/src/
   tracks/               scan.rs (audio files in dropped folders), tags.rs (lofty + configurable tag-field mapping),
                         find.rs (finding missing files in a chosen folder, by name and best-matching folders),
                         decode.rs (opening a file to decode it, the one way: playing, silences, waveforms),
-                        write.rs ("Write changes back to original file": the ONLY code that modifies audio files; always through a copy
-                        in the file's folder that replaces it in one step, so a crash never leaves it half-written and playback reading it is undisturbed)
+                        metadata.rs (a file's metadata, all of it, for the dialog that edits it: every tag, the standard ones it lacks blank, custom ones,
+                        each with what the tag mapping reads from it), write/ (saving into a file's tags: the ONLY code that modifies audio files;
+                        mod.rs, fields.rs: "Write changes back to original file", a track's fields where the tag mapping says; metadata.rs: any
+                        tag, from the dialog; file.rs: opening a file by its format, and always saving through a copy in the file's folder that
+                        replaces it in one step, so a crash never leaves it half-written and playback reading it is undisturbed; custom.rs: custom
+                        tags, several values each; in_step.rs: an MP3's ID3v1 tag and a WAV's RIFF INFO list kept in step)
   milonga/              model.rs (model/layout.rs: where tandas go, with the cortina slots between them; model/tracks.rs: removing and
                         moving tracks), look.rs (the
                         display's look), file.rs (only place that reads/writes .milonga files).

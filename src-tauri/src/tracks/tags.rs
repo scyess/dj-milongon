@@ -36,6 +36,14 @@ use ts_rs::TS;
 
 use super::Track;
 
+/// The freeform MP4 atoms' "mean" that iTunes, and every reader, uses
+/// (`----:com.apple.iTunes:NAME`).
+pub(crate) const ITUNES_MEAN: &str = "com.apple.iTunes";
+
+/// ID3v2 keeps a frame's several values in one, separated by this (the
+/// standard's own separator).
+pub(crate) const ID3V2_SEPARATOR: char = '\0';
+
 /// A tag field that a track field can be read from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", content = "name", rename_all = "camelCase")]
@@ -262,26 +270,27 @@ pub fn list_tags(path: &Path) -> Result<Vec<FoundTag>, TagError> {
 }
 
 /// The format's own tag, kept for [`TagField::Custom`] lookups.
-enum NativeTag {
+pub(crate) enum NativeTag {
     Id3v2(Id3v2Tag),
     Vorbis(VorbisComments),
     Mp4(Ilst),
     None,
 }
 
-/// One file's tags, read once, in both of lofty's views.
-struct FileTags {
-    generic: Option<Tag>,
-    native: NativeTag,
+/// One file's tags, read once, in both of lofty's views (the metadata
+/// dialog's reading uses them too: `metadata.rs`).
+pub(crate) struct FileTags {
+    pub(crate) generic: Option<Tag>,
+    pub(crate) native: NativeTag,
     /// How long, and the audio's bit rate (kbps, 0 if unknown).
-    sound: Sound,
+    pub(crate) sound: Sound,
 }
 
 /// A file's length and bit rate, from its format's properties.
 #[derive(Clone, Copy)]
-struct Sound {
-    duration: Duration,
-    kbps: u32,
+pub(crate) struct Sound {
+    pub(crate) duration: Duration,
+    pub(crate) kbps: u32,
 }
 
 /// A file's length and bit rate, from its format's properties (lofty
@@ -302,6 +311,11 @@ fn sound(properties: impl Into<FileProperties>) -> Sound {
 
 impl FileTags {
     fn read(path: &Path) -> Result<Self, TagError> {
+        Ok(Self::read_typed(path)?.1)
+    }
+
+    /// The file's tags, and its format.
+    pub(crate) fn read_typed(path: &Path) -> Result<(FileType, Self), TagError> {
         let probe = Probe::open(path)?.guess_file_type()?;
         let file_type = probe.file_type().ok_or(TagError::UnknownFormat)?;
         let mut reader = probe.into_inner();
@@ -351,7 +365,7 @@ impl FileTags {
             }
             other => return Err(TagError::UnsupportedFormat(other)),
         };
-        Ok(tags)
+        Ok((file_type, tags))
     }
 
     fn from_id3v2(tag: Option<&Id3v2Tag>, sound: Sound) -> Self {
@@ -463,6 +477,12 @@ impl NativeTag {
                     }) => Some((&**description, &**content)),
                     _ => None,
                 })
+                // Several values, one frame (the metadata dialog writes them so).
+                .flat_map(|(name, content)| {
+                    content
+                        .split(ID3V2_SEPARATOR)
+                        .map(move |value| (name, value))
+                })
                 .collect(),
             NativeTag::Vorbis(vc) => {
                 let read_as_standard = |key: &str| {
@@ -479,9 +499,7 @@ impl NativeTag {
             NativeTag::Mp4(ilst) => ilst
                 .into_iter()
                 .filter_map(|atom| match atom.ident() {
-                    AtomIdent::Freeform { mean, name } if mean == "com.apple.iTunes" => {
-                        Some((name, atom))
-                    }
+                    AtomIdent::Freeform { mean, name } if mean == ITUNES_MEAN => Some((name, atom)),
                     _ => None,
                 })
                 .flat_map(|(name, atom)| {
@@ -498,11 +516,15 @@ impl NativeTag {
     fn custom(&self, name: &str) -> Option<&str> {
         match self {
             NativeTag::Id3v2(tag) => tag.into_iter().find_map(|frame| match frame {
+                // Of several values in one frame, the first.
                 Frame::UserText(ExtendedTextFrame {
                     description,
                     content,
                     ..
-                }) if description.eq_ignore_ascii_case(name) => Some(&**content),
+                }) if description.eq_ignore_ascii_case(name) => content
+                    .split(ID3V2_SEPARATOR)
+                    .map(str::trim)
+                    .find(|value| !value.is_empty()),
                 _ => None,
             }),
             // Vorbis comment keys are case-insensitive by spec, and lofty's `get` honors that.
@@ -512,7 +534,7 @@ impl NativeTag {
                     AtomIdent::Freeform {
                         mean,
                         name: atom_name,
-                    } => mean == "com.apple.iTunes" && atom_name.eq_ignore_ascii_case(name),
+                    } => mean == ITUNES_MEAN && atom_name.eq_ignore_ascii_case(name),
                     AtomIdent::Fourcc(_) => false,
                 })?;
                 atom.data().find_map(|data| match data {
