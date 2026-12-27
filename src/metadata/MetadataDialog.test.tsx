@@ -74,7 +74,7 @@ describe("the metadata dialog", () => {
     expect(calls.find((c) => c.cmd === "track_metadata")?.args).toEqual({
       path: "/music/Recuerdo.mp3",
     });
-    expect(dialog().getByText("Recuerdo.mp3")).toBeInTheDocument();
+    expect(dialog().getByText("/music/Recuerdo.mp3")).toBeInTheDocument();
     expect(dialog().getByText("MP3 · 3:05 · 320 kbps")).toBeInTheDocument();
     expect(dialog().getByLabelText("Track Number")).toHaveValue("");
     expect(

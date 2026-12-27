@@ -129,9 +129,8 @@ export function MetadataDialog({
     >
       <form onSubmit={(event) => void write(event)}>
         <h2 id={`${id}-title`}>Track Metadata</h2>
-        <p className="metadata-file" title={path}>
-          {fileName(path)}
-        </p>
+        {/* Its whole path (the owner's, 2026-12-26), to select and copy. */}
+        <p className="metadata-file">{path}</p>
         {metadata === null ? (
           !error && <p className="metadata-reading">Reading the file…</p>
         ) : (

@@ -1,4 +1,7 @@
 import { create } from "zustand";
+import type { TagChange } from "../ipc/bindings/TagChange";
+import { writeTrackMetadata } from "../ipc/metadata";
+import { fileName } from "../shared/path";
 import type { LibraryAdded } from "../ipc/bindings/LibraryAdded";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import type { LibraryUndone } from "../ipc/bindings/LibraryUndone";
@@ -134,6 +137,13 @@ export type LibraryState = {
    * subfolders' too unless `subfolders` is false.
    */
   add: (paths: string[], subfolders?: boolean) => Promise<void>;
+  /**
+   * The metadata dialog's "Write changes back to original file" (asked
+   * already), from the library: writes `changes` into the file at `path`;
+   * Rust tells the library, and the milonga if it has the file. Why it
+   * couldn't, if it couldn't (else null).
+   */
+  writeMetadata: (path: string, changes: TagChange[]) => Promise<string | null>;
   /** "Add Music" (the Mac): folders and tracks chosen together, then added. */
   addMusic: () => Promise<void>;
   /** "Add Folder" (elsewhere): folders chosen, then added. */
@@ -403,6 +413,19 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
           added.added > 0 && filtering(get().filter) ? " The filter may hide some." : "";
         notify(describeAdd(added) + hidden);
       }),
+
+    writeMetadata: async (path, changes) => {
+      try {
+        await writeTrackMetadata(path, changes);
+      } catch (err) {
+        return message(err);
+      }
+      notify(`Written to the tags of “${fileName(path)}”.`);
+      // The milonga in this window (the main one's) shows it too; from the
+      // library's own window, Rust tells the main one.
+      milongaChanged();
+      return null;
+    },
 
     addMusic: () =>
       choosing(async () => {

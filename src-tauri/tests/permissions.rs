@@ -25,16 +25,21 @@ const DISPLAY_PERMISSIONS: &[&str] = &[
 ];
 
 /// What the library's own window may do: listen for the library and the
-/// preview, ask its questions and choose folders, drag files out by the
-/// system's drag, and call the commands its panel uses.
+/// preview, ask its questions and choose folders, show a track's
+/// right-click menu, drag files out by the system's drag, and call the
+/// commands its panel uses.
 const LIBRARY_PERMISSIONS: &[&str] = &[
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:webview:allow-internal-toggle-devtools",
+    "core:menu:allow-new",
+    "core:menu:allow-popup",
     "dialog:allow-open",
     "dialog:allow-message",
     "drag:allow-start-drag",
     "allow-library-view",
+    "allow-track-metadata",
+    "allow-track-metadata-write",
     "allow-library-add",
     "allow-library-choose-music",
     "allow-library-nested-folders",

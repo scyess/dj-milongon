@@ -16,7 +16,7 @@ use crate::tracks::write::{TagChange, write_metadata};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Rewritten {
     /// The open milonga has it: its rows show what the file says now (their
-    /// overrides still apply on top).
+    /// overrides on top, but for those the file now says exactly, which go).
     pub in_milonga: bool,
     /// The library has it: its entry was read again.
     pub in_library: bool,
@@ -37,8 +37,8 @@ impl AppState {
 
     /// Writes `changes` into the file at `path` (the open milonga's or the
     /// library's), then reads it again where it's shown: the milonga's rows
-    /// (their overrides still apply on top: not an unsaved change), then
-    /// the library's entry. Never as a side effect: only the DJ's "Write
+    /// (`Session::reread_file`: an override the file now says exactly goes),
+    /// then the library's entry. Never as a side effect: only the DJ's "Write
     /// changes back to original file", after the question.
     pub(super) fn track_metadata_write(
         &self,
@@ -196,6 +196,67 @@ mod tests {
             row.track.singer.as_deref(),
             Some("Mine"),
             "its override stays"
+        );
+    }
+
+    #[test]
+    fn a_milonga_edit_the_file_now_says_exactly_goes_and_the_milonga_must_save_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tagged(&dir, "Recuerdo.mp3");
+        // Saved with the DJ's edits, opened: nothing unsaved.
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef::with_overrides(
+            &path,
+            TrackOverrides {
+                singer: Some("Roberto Chanel".into()),
+                genre: Some("Vals".into()),
+                ..TrackOverrides::default()
+            },
+        )]));
+        let file = dir.path().join("Saved.milonga");
+        crate::milonga::file::save(&file, &milonga).unwrap();
+        let state = AppState::for_tests();
+        *state.session().unwrap() = Session::open(&file, &TagMapping::default(), 3000).unwrap();
+        assert!(state.session().unwrap().unsaved().is_none());
+        let singer = TagChange {
+            key: MetadataKey::Custom("SINGER".into()),
+            values: vec!["Roberto Chanel".into()],
+        };
+        state.track_metadata_write(&path, &[singer]).unwrap();
+        let session = state.session().unwrap();
+        let row = &session.view().tandas[0].tracks[0];
+        assert_eq!(row.overrides.singer, None, "the file says it now");
+        assert_eq!(
+            row.overrides.genre.as_deref(),
+            Some("Vals"),
+            "still the milonga's own"
+        );
+        assert_eq!(row.track.singer.as_deref(), Some("Roberto Chanel"));
+        assert!(session.unsaved().is_some(), "its file must save that");
+    }
+
+    #[test]
+    fn a_milonga_back_as_saved_after_its_edit_went_has_nothing_to_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tagged(&dir, "Recuerdo.mp3");
+        let state = with_milonga(&dir, &[&path]);
+        let edit = Edit::SetTrackOverrides {
+            at: TrackPos { tanda: 0, index: 0 },
+            overrides: TrackOverrides {
+                singer: Some("Roberto Chanel".into()),
+                ..TrackOverrides::default()
+            },
+        };
+        state.session().unwrap().apply(edit).unwrap();
+        assert!(state.session().unwrap().unsaved().is_some());
+        let singer = TagChange {
+            key: MetadataKey::Custom("SINGER".into()),
+            values: vec!["Roberto Chanel".into()],
+        };
+        state.track_metadata_write(&path, &[singer]).unwrap();
+        assert!(
+            state.session().unwrap().unsaved().is_none(),
+            "the milonga is as saved again"
         );
     }
 

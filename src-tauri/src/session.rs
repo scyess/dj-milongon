@@ -469,14 +469,50 @@ impl Session {
     }
 
     /// Reads the file at `path` again (its tags just written by the
-    /// metadata dialog), if the milonga has it; the DJ's overrides stay as
-    /// they are and still apply on top, so it isn't an unsaved change.
-    /// Whether it had it.
+    /// metadata dialog), if the milonga has it. The DJ's overrides stay and
+    /// still apply on top, but for those the file now says exactly (no
+    /// longer an edit: `effective_overrides`; a title only if the file has a
+    /// title tag, not its name standing in), which go (the owner's,
+    /// 2026-12-26): the milonga's file must then save that, unless it's back
+    /// as saved (not a step to undo, as "Write changes back"). None go if
+    /// the file couldn't be read (gone, or damaged: its tags would seem
+    /// blank). Whether it had it.
     pub fn reread_file(&mut self, path: &str, mapping: &TagMapping) -> bool {
         if !self.files.contains_key(path) {
             return false;
         }
-        self.keep_file(path.to_owned(), read_file(Path::new(path), mapping));
+        let info = read_file(Path::new(path), mapping);
+        if !info.missing && info.track.tag_error.is_none() {
+            let file = &info.track;
+            let changed: Vec<(usize, usize, TrackOverrides)> = self
+                .milonga
+                .tandas()
+                .enumerate()
+                .flat_map(|(t, tanda)| {
+                    tanda
+                        .tracks
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, track)| track.path == path)
+                        .filter_map(move |(i, track)| {
+                            let mut left = effective_overrides(file, &track.overrides);
+                            if file.sources.title.is_none() {
+                                left.title.clone_from(&track.overrides.title);
+                            }
+                            (left != track.overrides).then_some((t, i, left))
+                        })
+                })
+                .collect();
+            if !changed.is_empty() {
+                for (tanda, index, left) in changed {
+                    // Positions just found: only a logic error could fail.
+                    let set = self.milonga.set_track_overrides(tanda, index, left);
+                    debug_assert!(set.is_ok(), "{set:?}");
+                }
+                self.dirty = self.differs_from_saved();
+            }
+        }
+        self.keep_file(path.to_owned(), info);
         true
     }
 
@@ -1801,6 +1837,52 @@ mod tests {
             read_files([&*file.to_string_lossy()], &TagMapping::default()),
         );
         assert_eq!(session.view().tandas[0].tracks[0].tags.title, "Ausencia");
+    }
+
+    #[test]
+    fn a_file_that_cant_be_read_again_or_a_title_from_its_name_keeps_the_djs_edits() {
+        use crate::tracks::metadata::{MetadataKey, key_name};
+        use crate::tracks::write::{TagChange, write_metadata};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("recuerdo.mp3");
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tagged.mp3"),
+            &file,
+        )
+        .unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let edits = TrackOverrides {
+            title: Some("recuerdo".into()),
+            singer: Some("".into()),
+            ..TrackOverrides::default()
+        };
+        let mut milonga = Milonga::default();
+        milonga.push_tanda(Tanda::new(vec![TrackRef::with_overrides(
+            &path,
+            edits.clone(),
+        )]));
+        let mut session = Session::recovered(milonga, None, &TagMapping::default());
+        // As kept in the milonga (the view leaves out one matching what shows).
+        let overrides = |session: &Session| {
+            session.milonga().tandas().next().unwrap().tracks[0]
+                .overrides
+                .clone()
+        };
+
+        // Its title tag removed: its name ("recuerdo") stands in, which the
+        // file doesn't say.
+        let no_title = TagChange {
+            key: MetadataKey::Standard(key_name(lofty::tag::ItemKey::TrackTitle)),
+            values: vec![],
+        };
+        write_metadata(&file, &[no_title]).unwrap();
+        assert!(session.reread_file(&path, &TagMapping::default()));
+        assert_eq!(overrides(&session), edits);
+        // Gone: its tags would seem blank (the hidden singer "matching"), so
+        // nothing goes.
+        fs::remove_file(&file).unwrap();
+        assert!(session.reread_file(&path, &TagMapping::default()));
+        assert_eq!(overrides(&session), edits);
     }
 
     #[test]

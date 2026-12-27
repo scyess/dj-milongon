@@ -25,6 +25,7 @@ pub async fn track_metadata<R: Runtime>(
 #[tauri::command]
 pub async fn track_metadata_write<R: Runtime>(
     app: AppHandle<R>,
+    window: tauri::Window<R>,
     path: String,
     changes: Vec<TagChange>,
 ) -> Result<MilongaView, CommandError> {
@@ -40,8 +41,10 @@ pub async fn track_metadata_write<R: Runtime>(
         }
         let session = state.session()?;
         if in_milonga {
-            // Its rows, and the display, show what the file says now.
+            // Its rows, and the display, show what the file says now; from
+            // the library's own window, the main window is told.
             milonga_changed(&handle, state, &session)?;
+            library_window::tell_main(&handle, window.label());
         }
         Ok(session.view())
     })

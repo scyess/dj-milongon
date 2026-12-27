@@ -33,6 +33,7 @@ import { PreviewButton } from "../player/PreviewButton";
 import { usePlayerStore } from "../player/playerStore";
 import { useLibraryStore } from "./libraryStore";
 import { RowDragLabel } from "./RowDragLabel";
+import { useTrackMenu } from "./trackMenu";
 import { tracksDrag, useRowDrag } from "./useRowDrag";
 import { ExtraCell } from "../notes/ExtraCell";
 import { formatDuration } from "../shared/duration";
@@ -110,6 +111,7 @@ function reveal(scroller: HTMLElement, index: number) {
  * Delete removes them.
  */
 export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
+  const trackMenu = useTrackMenu();
   const scroller = useRef<HTMLDivElement>(null);
   const height = useSize(scroller).height || UNKNOWN_HEIGHT;
   const [top, setTop] = useState(0);
@@ -212,6 +214,24 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
     event.preventDefault();
   };
 
+  /**
+   * Right-click on a track (Ctrl-click on a Mac): its menu, "Track
+   * Metadata". From the keyboard (Shift+F10, the menu key), the table has
+   * it: the track the keyboard is on, its menu at its row.
+   */
+  const onContextMenu = (event: React.MouseEvent) => {
+    const row = (event.target as Element).closest<HTMLElement>("tr[data-path]");
+    const track = row
+      ? tracks.find((t) => t.path === row.dataset.path)
+      : cursorIndex >= 0
+        ? tracks[cursorIndex]
+        : undefined;
+    if (!track) return;
+    event.preventDefault();
+    const place = row ? null : document.getElementById(rowId(list, cursorIndex));
+    const rect = place?.getBoundingClientRect();
+    trackMenu.open(track, rect && { x: rect.left + 12, y: rect.bottom });
+  };
   return (
     <div
       className="library-scroll"
@@ -249,6 +269,7 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
           // The keyboard's place: the arrow keys, ⌘A, Delete.
           tabIndex={0}
           onKeyDown={onKeyDown}
+          onContextMenu={onContextMenu}
         >
           <thead>
             <tr aria-rowindex={1}>
@@ -314,6 +335,8 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
                     const mode = clickMode(event);
                     if (mode) useLibraryStore.getState().click(track.path, mode);
                   }}
+                  data-path={track.path}
+                  aria-haspopup="menu"
                 >
                   {columns.map((column) => (
                     <td key={column} className={COLUMNS[column].className}>
@@ -330,6 +353,7 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
         </table>
       </DndContext>
       <RowDragLabel />
+      {trackMenu.dialog}
     </div>
   );
 }
