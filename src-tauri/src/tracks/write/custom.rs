@@ -2,7 +2,7 @@
 //! each format's native tag, each format in its own way.
 
 use lofty::id3::v2::{ExtendedTextFrame, Frame, Id3v2Tag};
-use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst};
+use lofty::mp4::{Atom, AtomData, AtomIdent, DataType, Ilst};
 use lofty::ogg::tag::VorbisComments;
 
 use crate::tracks::tags::{ID3V2_SEPARATOR, ITUNES_MEAN};
@@ -17,6 +17,13 @@ pub(super) trait CustomFields {
     /// The custom field `name`'s values (its name's case aside), in order
     /// (ID3v2's blank ones skipped, as the reader skips them).
     fn custom_values(&self, name: &str) -> Vec<String>;
+
+    /// An MP4's tempo, its `tmpo` atom, in place of any it had (none:
+    /// removed): like a custom field, kept in the native tag, as lofty's
+    /// generic tag would write it as text, which other apps don't read.
+    /// Other formats keep their BPM as text, through the generic tag:
+    /// nothing to do here.
+    fn set_tempo(&mut self, _bpm: Option<u16>) {}
 }
 
 impl CustomFields for Id3v2Tag {
@@ -90,6 +97,9 @@ impl CustomFields for VorbisComments {
     }
 }
 
+/// An MP4's tempo atom.
+const TEMPO: AtomIdent<'static> = AtomIdent::Fourcc(*b"tmpo");
+
 impl CustomFields for Ilst {
     /// MP4: a freeform `----:com.apple.iTunes:NAME` atom, its values its data.
     fn set_custom(&mut self, name: &str, values: &[&str]) {
@@ -143,5 +153,20 @@ impl CustomFields for Ilst {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A 16-bit whole number, as iTunes writes it (lofty's own integer
+    /// atoms take four bytes, of which some apps read only the first two).
+    fn set_tempo(&mut self, bpm: Option<u16>) {
+        self.remove(&TEMPO).for_each(drop);
+        if let Some(bpm) = bpm {
+            self.insert(Atom::new(
+                TEMPO,
+                AtomData::Unknown {
+                    code: DataType::BeSignedInteger,
+                    data: bpm.to_be_bytes().to_vec(),
+                },
+            ));
+        }
     }
 }

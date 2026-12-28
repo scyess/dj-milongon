@@ -77,6 +77,15 @@ fn resolve(change: &TagChange, tag_type: TagType) -> Result<Edit<'_>, WriteError
             {
                 return Err(WriteError::NotANumber(label(key)));
             }
+            // A BPM out of what music has would read back as none (an
+            // MP4's is two bytes, the app reads 1 to 999).
+            if key == ItemKey::IntegerBpm
+                && values
+                    .iter()
+                    .any(|value| !value.parse().is_ok_and(|bpm: u32| (1..=999).contains(&bpm)))
+            {
+                return Err(WriteError::BpmRange);
+            }
             Ok(Edit::Standard(key, values))
         }
         MetadataKey::Custom(name) => {
@@ -107,14 +116,29 @@ impl TagEditor for TagEdits<'_> {
         T::Remainder: MergeTag<Merged = T>,
     {
         let (remainder, mut generic) = native.split_tag();
+        // An MP4's BPM is its `tmpo` atom, a number, which the generic tag
+        // would write as text, beside the one it had (`custom.rs`).
+        let mp4 = generic.tag_type() == TagType::Mp4Ilst;
+        let mut tempo = None;
         for edit in &self.0 {
-            if let Edit::Standard(key, values) = edit
-                && !set_standard(&mut generic, std::slice::from_ref(key), values)
-            {
-                return Err(WriteError::UnsupportedTag(label(*key)));
+            match edit {
+                Edit::Standard(ItemKey::IntegerBpm, values) if mp4 => {
+                    let bpm = values.first().map(|value| value.parse::<u16>()).transpose();
+                    tempo =
+                        Some(bpm.map_err(|_| WriteError::NotANumber(label(ItemKey::IntegerBpm)))?);
+                }
+                Edit::Standard(key, values) => {
+                    if !set_standard(&mut generic, std::slice::from_ref(key), values) {
+                        return Err(WriteError::UnsupportedTag(label(*key)));
+                    }
+                }
+                Edit::Custom(..) => {}
             }
         }
         let mut native = remainder.merge_tag(generic);
+        if let Some(bpm) = tempo {
+            native.set_tempo(bpm);
+        }
         for edit in &self.0 {
             if let Edit::Custom(name, values) = edit {
                 native.set_custom(name, values);
@@ -353,6 +377,26 @@ mod tests {
         // No changes: the file isn't even rewritten.
         write_metadata(&path, &[]).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn an_m4as_bpm_is_shown_and_written_as_its_tempo_atom() {
+        let (_dir, path) = copy_of("tagged.m4a");
+        let bpm = standard(ItemKey::IntegerBpm);
+        super::super::write_bpm(&path, 126).unwrap();
+        let shown = read_metadata(&path, &TagMapping::default()).unwrap();
+        assert_eq!(values(&shown, &bpm), ["126"], "its tmpo atom, a number");
+        write_metadata(&path, &[change(bpm.clone(), &["64"])]).unwrap();
+        let after = read_metadata(&path, &TagMapping::default()).unwrap();
+        assert_eq!(values(&after, &bpm), ["64"], "replaced, not added beside");
+        assert_eq!(read_track(&path, &TagMapping::default()).bpm, Some(64));
+        write_metadata(&path, &[change(bpm.clone(), &[])]).unwrap();
+        let removed = read_metadata(&path, &TagMapping::default()).unwrap();
+        assert!(values(&removed, &bpm).is_empty());
+        for out in ["0", "1000", "40000"] {
+            let refused = write_metadata(&path, &[change(bpm.clone(), &[out])]);
+            assert!(matches!(refused, Err(WriteError::BpmRange)), "{out}");
+        }
     }
 
     #[test]

@@ -577,7 +577,7 @@ impl NativeTag {
 /// An MP4's `tmpo` atom: a whole number, as iTunes and the DJ apps write it
 /// (a signed or unsigned integer, or two bytes of an implicit type), or
 /// text; within 1 to 999.
-fn mp4_tempo(ilst: &Ilst) -> Option<u32> {
+pub(crate) fn mp4_tempo(ilst: &Ilst) -> Option<u32> {
     let atom = ilst.get(&AtomIdent::Fourcc(*b"tmpo"))?;
     atom.data()
         .find_map(|data| match data {

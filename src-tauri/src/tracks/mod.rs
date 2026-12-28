@@ -7,6 +7,7 @@
 //!
 //! Also the cortina folder's list ([`read_cortina_folder`]).
 
+pub mod bpm;
 pub mod decode;
 pub mod find;
 pub mod metadata;

@@ -5,6 +5,8 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, FileType};
@@ -46,9 +48,58 @@ pub(super) fn writable(path: &Path) -> Result<PathBuf, WriteError> {
     Ok(path)
 }
 
+/// One tag write at a time in the app (Find BpM's, in the background, the
+/// metadata dialog's, the milonga's "Write changes back"), so two never
+/// share the copy's name ([`copy_path`]) nor both edit the file as it was,
+/// the later undoing the earlier; and none once the app quits, so it never
+/// ends partway through a copy, left hidden in the music's folder. Its lock
+/// is outside the app's order: it takes no other, and only the milonga's
+/// "Write changes back" holds one while taking it (the session's, while it
+/// writes, as it always has).
+pub(crate) struct Writes {
+    turn: Mutex<()>,
+    closed: AtomicBool,
+}
+
+impl Writes {
+    const fn new() -> Self {
+        Self {
+            turn: Mutex::new(()),
+            closed: AtomicBool::new(false),
+        }
+    }
+
+    /// This write's turn (waiting for one going on), or refused: the app
+    /// is quitting. Nothing it guards can be left half done by a panic (the
+    /// copy is removed or put in place), so a poisoned lock is as good as
+    /// any.
+    fn begin(&self) -> Result<MutexGuard<'_, ()>, WriteError> {
+        let turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(WriteError::Quitting);
+        }
+        Ok(turn)
+    }
+
+    /// The app quits: waits for a write going on, and refuses any after.
+    fn close(&self) {
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        self.closed.store(true, Ordering::SeqCst);
+    }
+}
+
+static WRITES: Writes = Writes::new();
+
+/// The app quits: a tag write going on (Find BpM's) finishes first, and
+/// none starts after.
+pub fn close_writes() {
+    WRITES.close();
+}
+
 /// Edits the tags of the file at `path` (as [`writable`] gives it) with
 /// `editor`, and saves it.
 pub(super) fn rewrite(path: &Path, editor: &impl TagEditor) -> Result<(), WriteError> {
+    let _turn = WRITES.begin()?;
     let probe = Probe::open(path)?.guess_file_type()?;
     let file_type = probe.file_type().ok_or(WriteError::UnknownFormat)?;
     let mut reader = probe.into_inner();
@@ -256,6 +307,14 @@ pub(crate) fn sync_folder(path: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn once_the_app_quits_no_write_starts() {
+        let writes = Writes::new();
+        drop(writes.begin().unwrap());
+        writes.close();
+        assert!(matches!(writes.begin(), Err(WriteError::Quitting)));
+    }
+
     use super::super::fields::{Field, write_fields};
     use super::super::testing::{copy_of, folder_of, set};
     use super::*;

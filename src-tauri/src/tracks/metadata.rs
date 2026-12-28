@@ -18,7 +18,7 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use super::tags::{
-    FileTags, ID3V2_SEPARATOR, ITUNES_MEAN, NativeTag, TagError, TagField, TagMapping,
+    FileTags, ID3V2_SEPARATOR, ITUNES_MEAN, NativeTag, TagError, TagField, TagMapping, mp4_tempo,
 };
 
 /// A file's metadata, as the dialog shows it.
@@ -328,11 +328,20 @@ fn read_typed(path: &Path, mapping: &TagMapping) -> Result<(TagType, TrackMetada
         .into_iter()
         .map(|key| {
             let name = MetadataKey::Standard(key_name(key));
+            let mut values = standard_values(generic, key);
+            // An MP4's BPM, its `tmpo` atom: a number, which lofty's
+            // generic view leaves out.
+            if key == ItemKey::IntegerBpm
+                && values.is_empty()
+                && let NativeTag::Mp4(ilst) = &file.native
+            {
+                values.extend(mp4_tempo(ilst).map(|bpm| bpm.to_string()));
+            }
             MetadataTag {
                 mapped: mapped(mapping, &name, tag_type),
                 key: name,
                 label: label(key),
-                values: standard_values(generic, key),
+                values,
                 multiple: holds_several(key),
             }
         })

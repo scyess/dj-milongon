@@ -56,6 +56,29 @@
   color: var(--error);
 }
 
+/* Find BpM: how it goes (a bar, Cancel), then what it did (×). */
+.find-bpm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.find-bpm-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.find-bpm progress {
+  flex: 0 1 120px;
+  min-width: 40px;
+}
+
+.find-bpm-close {
+  padding: 0 6px;
+}
+
 .library-empty {
   margin: 8px 12px 0 0;
   color: var(--muted);

@@ -47,6 +47,9 @@ pub struct AppState {
     /// Each track's waveform, measured on a thread of its own (set at
     /// startup; its lock is outside the order: `waveform.rs`).
     pub(super) waveforms: std::sync::OnceLock<crate::waveform::WaveformStore>,
+    /// Find BpM's run, if one goes on (its lock is outside the order:
+    /// `bpm_state.rs`).
+    pub(super) finding_bpm: super::bpm_state::FindingBpm,
     /// Development builds only, for checking the problem log by hand:
     /// `DJ_MILONGON_TEST_PROBLEM=1 npm run tauri dev` makes every event
     /// from the main deck fail after it's handled (the music plays on, the
@@ -119,6 +122,7 @@ impl AppState {
             drag_folder: std::sync::OnceLock::new(),
             presets_folder: std::sync::OnceLock::new(),
             waveforms: std::sync::OnceLock::new(),
+            finding_bpm: super::bpm_state::FindingBpm::default(),
             #[cfg(debug_assertions)]
             test_problem: std::env::var_os("DJ_MILONGON_TEST_PROBLEM").is_some(),
         };

@@ -70,6 +70,18 @@ impl AppState {
     ) -> Result<Rewritten, CommandError> {
         let Rewritten { in_library, .. } = self.known_file(path)?;
         write_metadata(Path::new(path), changes).map_err(SessionError::Write)?;
+        self.reread_written(path, in_library)
+    }
+
+    /// The file at `path`, just written, read again where it's shown: the
+    /// milonga's rows (`Session::reread_file`: an override the file now
+    /// says exactly goes), then the library's entry (`in_library`: it has
+    /// the file). Also Find BpM's (`bpm_state.rs`).
+    pub(super) fn reread_written(
+        &self,
+        path: &str,
+        in_library: bool,
+    ) -> Result<Rewritten, CommandError> {
         let mapping = self.tag_mapping()?;
         let in_milonga = {
             let mut session = self.session()?;

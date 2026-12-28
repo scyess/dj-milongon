@@ -4,33 +4,44 @@ import { showTrackMenu } from "./contextMenu";
 
 type Item = { text: string; enabled: boolean; handler?: { onmessage?: () => void } };
 
+const actions = () => ({ onMetadata: vi.fn(), onFindBpm: vi.fn() });
+
 describe("a library track's right-click menu", () => {
-  it("is made once (on and off) and shown for each track, off for a missing file", async () => {
+  it("is made once for each set of items on, and acts for the track it was last shown for", async () => {
     let rid = 0;
     const calls = fakeBackend({
       "plugin:menu|new": () => [++rid, `menu-${rid}`],
       "plugin:menu|popup": () => null,
     });
-    const first = vi.fn();
-    const second = vi.fn();
-    await showTrackMenu(false, first);
-    await showTrackMenu(true, second, { x: 40, y: 120 });
+    const [first, second, third] = [actions(), actions(), actions()];
+    await showTrackMenu({ metadata: true, findBpm: true }, first);
+    await showTrackMenu({ metadata: false, findBpm: false }, second, { x: 40, y: 120 });
+    await showTrackMenu({ metadata: true, findBpm: true }, third);
 
     const made = calls.filter((c) => c.cmd === "plugin:menu|new");
     expect(made).toHaveLength(2);
-    const items = made.map((c) => (c.args.options as { items: Item[] }).items[0]);
-    expect(items.map((item) => [item.text, item.enabled])).toEqual([
-      ["Track Metadata", true],
-      ["Track Metadata", false],
+    const items = made.map((c) => (c.args.options as { items: Item[] }).items);
+    expect(items.map((menu) => menu.map((item) => [item.text, item.enabled]))).toEqual([
+      [
+        ["Track Metadata", true],
+        ["Find BpM", true],
+      ],
+      [
+        ["Track Metadata", false],
+        ["Find BpM", false],
+      ],
     ]);
     const shown = calls.filter((c) => c.cmd === "plugin:menu|popup").map((c) => c.args);
-    expect(shown.map((args) => args.rid)).toEqual([1, 2]);
+    expect(shown.map((args) => args.rid)).toEqual([1, 2, 1]);
     expect(shown[0].at).toBeNull();
     expect(shown[1].at).not.toBeNull();
 
-    // Chosen: it opens the dialog for the track it was last shown for.
-    items[0].handler?.onmessage?.();
-    expect(second).toHaveBeenCalledOnce();
-    expect(first).not.toHaveBeenCalled();
+    // Chosen: for the track (and selection) it was last shown for.
+    items[0][0].handler?.onmessage?.();
+    items[0][1].handler?.onmessage?.();
+    expect(third.onMetadata).toHaveBeenCalledOnce();
+    expect(third.onFindBpm).toHaveBeenCalledOnce();
+    expect(first.onMetadata).not.toHaveBeenCalled();
+    expect(first.onFindBpm).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 //! Saving into an audio file's tags: the DJ's edits to a track's fields
-//! ("Write changes back to original file", [`write_fields`]), and any of
-//! its tags from the metadata dialog ([`write_metadata`]).
+//! ("Write changes back to original file", [`write_fields`]), any of its
+//! tags from the metadata dialog ([`write_metadata`]), and its BPM from
+//! "Find BpM" ([`write_bpm`]).
 //!
 //! This is the only code that modifies audio files, and it only runs when the
 //! DJ explicitly asks. It must never lose anything it wasn't asked to change:
@@ -22,9 +23,12 @@
 //! INFO list: the fields they have are kept in step (`in_step.rs`).
 //!
 //! The files: `fields.rs` (a track's fields, by the tag mapping),
-//! `metadata.rs` (any tag), `file.rs` (opening a file by its format and
-//! saving it through a copy, for both), `custom.rs`, `in_step.rs`.
+//! `metadata.rs` (any tag), `bpm.rs` (Find BpM's measured BPM), `file.rs`
+//! (opening a file by its format and saving it through a copy, for all
+//! three, one write at a time), `custom.rs` (custom tags, and an MP4's
+//! tempo), `in_step.rs`.
 
+mod bpm;
 mod custom;
 mod fields;
 mod file;
@@ -42,7 +46,9 @@ use thiserror::Error;
 
 use super::tags::TagError;
 
+pub use bpm::write_bpm;
 pub use fields::{Field, FieldWrite, write_fields};
+pub use file::close_writes;
 pub(crate) use file::{replace_file, sync_folder};
 pub use metadata::{TagChange, write_metadata};
 
@@ -82,6 +88,12 @@ pub enum WriteError {
     /// A tag that holds one value given several.
     #[error("{0} can hold only one value")]
     OneValue(String),
+    /// A BPM given out of what music has.
+    #[error("BPM must be from 1 to 999")]
+    BpmRange,
+    /// The app is quitting: no write starts.
+    #[error("the app is quitting")]
+    Quitting,
     /// A custom tag's name this file can't have, and why.
     #[error("“{name}” can't name a custom tag in this file: {why}")]
     CustomName { name: String, why: &'static str },

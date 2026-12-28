@@ -17,6 +17,9 @@ import { useLibraryStore } from "./libraryStore";
 import { useNotesStore } from "../notes/notesStore";
 import { usePlayerStore } from "../player/playerStore";
 import { onSavedTandasChanged } from "../ipc/tandas";
+import { onFindBpm } from "../ipc/bpm";
+import { useBpmStore } from "./bpmStore";
+import { FindBpmStatus } from "./FindBpmStatus";
 import { SavedTandas } from "./SavedTandas";
 import { useLibraryWindowStore } from "./libraryWindowStore";
 import { isOwnDrag, isOwnWindow } from "./ownWindow";
@@ -88,6 +91,11 @@ export function LibraryPanel({ id }: { id: string }) {
       listenThenAsk(
         onLibraryFilter((filter) => store().adoptFilter(filter)),
         () => void store().loadFilter(),
+      ),
+      // Find BpM, started in either window.
+      listenThenAsk(
+        onFindBpm((progress) => useBpmStore.getState().take(progress)),
+        () => void useBpmStore.getState().load(),
       ),
     ];
     return () => stops.forEach((stop) => stop());
@@ -271,6 +279,7 @@ export function LibraryPanel({ id }: { id: string }) {
               <AddButtons busy={busy} />
             </div>
           </div>
+          <FindBpmStatus />
           <p className="library-notice" role="status">
             {notice}
           </p>

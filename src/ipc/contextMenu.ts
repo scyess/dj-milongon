@@ -1,44 +1,60 @@
 import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 
-/** What "Track Metadata" does now: the track it was shown for. */
-let target: (() => void) | null = null;
+/** Which of the menu's items are on. */
+export type TrackMenuChoices = {
+  /** "Track Metadata": the track right-clicked isn't missing. */
+  metadata: boolean;
+  /** "Find BpM": a selected track isn't missing, and no run goes on. */
+  findBpm: boolean;
+};
+
+/** What the menu's items do now: for the track (and selection) it was shown for. */
+export type TrackMenuActions = {
+  onMetadata: () => void;
+  onFindBpm: () => void;
+};
+
+let target: TrackMenuActions | null = null;
 
 /**
- * The menu, made once per window (each made would be kept by Rust until
- * closed): one with "Track Metadata" on, one with it off (a missing file).
- * Made again if making it failed.
+ * The menus, each made once per window (each made would be kept by Rust
+ * until closed), by which items are on (at most four). Made again if
+ * making one failed.
  */
-let menus: Promise<{ on: Menu; off: Menu }> | null = null;
+const menus = new Map<string, Promise<Menu>>();
 
-function made() {
-  menus ??= Promise.all([build(true), build(false)])
-    .then(([on, off]) => ({ on, off }))
-    .catch((err: unknown) => {
-      menus = null;
+function made({ metadata, findBpm }: TrackMenuChoices): Promise<Menu> {
+  const key = `${metadata}/${findBpm}`;
+  let menu = menus.get(key);
+  if (!menu) {
+    menu = Menu.new({
+      items: [
+        { text: "Track Metadata", enabled: metadata, action: () => target?.onMetadata() },
+        { text: "Find BpM", enabled: findBpm, action: () => target?.onFindBpm() },
+      ],
+    }).catch((err: unknown) => {
+      menus.delete(key);
       throw err;
     });
-  return menus;
-}
-
-function build(enabled: boolean): Promise<Menu> {
-  return Menu.new({
-    items: [{ text: "Track Metadata", enabled, action: () => target?.() }],
-  });
+    menus.set(key, menu);
+  }
+  return menu;
 }
 
 /**
  * A library track's right-click menu, the system's own: "Track Metadata"
- * (its only item for now: the owner's, 2026-12-26), off for a missing file.
- * `onMetadata` opens the dialog. Where the pointer is, or `at` (in the
- * window, for the keyboard's menu key: at the row).
+ * (the track's), off for a missing file (the owner's, 2026-12-26); "Find
+ * BpM" (the selected tracks'; milestone 21, the owner's, 2026-12-28). Where
+ * the pointer is, or `at` (in the window, for the keyboard's menu key: at
+ * the row).
  */
 export async function showTrackMenu(
-  missing: boolean,
-  onMetadata: () => void,
+  choices: TrackMenuChoices,
+  actions: TrackMenuActions,
   at?: { x: number; y: number },
 ): Promise<void> {
-  const { on, off } = await made();
-  target = onMetadata;
-  await (missing ? off : on).popup(at && new LogicalPosition(at.x, at.y));
+  const menu = await made(choices);
+  target = actions;
+  await menu.popup(at && new LogicalPosition(at.x, at.y));
 }

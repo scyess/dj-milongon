@@ -577,6 +577,70 @@ fn a_tracks_metadata_is_read_and_written_and_the_milonga_shows_it() {
     assert!(invoke(&main, "track_metadata", json!({ "path": &stranger })).is_err());
 }
 
+/// A WAV file at `path` of `seconds` of clicks at `bpm` (short bursts of
+/// noise, mono, 16-bit, 44.1 kHz).
+fn write_clicks(path: &Path, bpm: f32, seconds: f32) {
+    const RATE: u32 = 44_100;
+    let mut samples = vec![0i16; (seconds * RATE as f32) as usize];
+    let every = 60.0 * RATE as f32 / bpm;
+    let mut seed: u32 = 1;
+    let mut beat = 0.0;
+    while (beat * every) < samples.len() as f32 {
+        let start = (beat * every) as usize;
+        for (i, sample) in samples.iter_mut().skip(start).take(882).enumerate() {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = (seed >> 16) as i16 as f32 / f32::from(i16::MAX);
+            *sample = (noise * 20_000.0 * (1.0 - i as f32 / 882.0)) as i16;
+        }
+        beat += 1.0;
+    }
+    let data = (samples.len() * 2) as u32;
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    for field in [16u32, 1 | (1 << 16), RATE, RATE * 2, 2 | (16 << 16)] {
+        bytes.extend_from_slice(&field.to_le_bytes());
+    }
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data.to_le_bytes());
+    for sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn find_bpm_measures_library_tracks_in_the_background_and_writes_their_files() {
+    let app = TestApp::start();
+    let main = app.main();
+    let path = app.dir.path().join("clicks.wav");
+    write_clicks(&path, 120.0, 15.0);
+    invoke(
+        &main,
+        "library_add",
+        json!({ "paths": [&path], "subfolders": true }),
+    )
+    .unwrap();
+    let progress = events(&main, "find-bpm");
+    invoke(&main, "library_find_bpm", json!({ "paths": [&path] })).unwrap();
+    let over = loop {
+        let told = next(&progress);
+        if told["finished"] == true {
+            break told;
+        }
+    };
+    assert_eq!(
+        over,
+        json!({ "seq": 3, "total": 1, "done": 1, "written": 1, "failed": [], "finished": true, "cancelled": false })
+    );
+    let library = invoke(&main, "library_view", json!({})).unwrap();
+    assert_eq!(library["tracks"][0]["bpm"], 120);
+    // A page opened later asks how it went.
+    let asked = invoke(&main, "library_find_bpm_progress", json!({})).unwrap();
+    assert_eq!(asked, over);
+}
+
 #[test]
 fn the_main_window_lists_the_installed_fonts_and_the_display_may_not() {
     let app = TestApp::start();

@@ -166,6 +166,9 @@ pub fn app<R: Runtime>(
             commands::metadata::track_metadata,
             commands::metadata::track_metadata_write,
             commands::metadata::track_metadata_custom,
+            commands::bpm::library_find_bpm,
+            commands::bpm::library_find_bpm_cancel,
+            commands::bpm::library_find_bpm_progress,
             commands::library::library_add,
             commands::library::library_choose_music,
             commands::library::library_nested_folders,
@@ -273,9 +276,11 @@ pub fn run() {
         .run(|app, event| {
             // Quitting (⌘Q closes the main window first, which asks about
             // unsaved changes; the Dock's Quit, or logging out, doesn't): a
+            // tag write going on (Find BpM's) finishes, and none starts; a
             // change still waiting to be copied is written now, and the
             // library's.
             if let tauri::RunEvent::Exit = event {
+                tracks::write::close_writes();
                 let state = app.state::<AppState>();
                 state.recovery().flush();
                 state.library().flush();

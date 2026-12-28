@@ -3,6 +3,8 @@
 //! Commands stay thin. They lock state, call into the domain modules, and
 //! convert errors to strings the UI can show.
 
+pub mod bpm;
+mod bpm_state;
 pub mod display;
 pub mod equalizer;
 pub mod error;

@@ -39,5 +39,6 @@ export function libraryHandlers(tracks: LibraryTrack[] = []) {
     library_filter_set: () => null,
     library_window_is_open: () => false,
     library_milonga_files: () => [],
+    library_find_bpm_progress: () => null,
   };
 }

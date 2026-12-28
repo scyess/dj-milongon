@@ -20,6 +20,8 @@ pub enum CommandError {
     CustomTag(#[from] crate::tracks::metadata::CustomTagError),
     #[error("that file isn't in the open milonga")]
     NotInMilonga,
+    #[error("Find BpM is at work already: wait for it, or cancel it")]
+    FindingBpm,
     #[error("that saved tanda isn't in the library any more")]
     NoSavedTanda,
     #[error("the library's saved tandas can't be saved now (the library says why)")]

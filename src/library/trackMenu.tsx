@@ -2,20 +2,35 @@ import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import { showTrackMenu } from "../ipc/contextMenu";
 import { MetadataDialog } from "../metadata/MetadataDialog";
 import { useModal } from "../shared/modal";
+import { findingBpm, useBpmStore } from "./bpmStore";
 import { useLibraryStore } from "./libraryStore";
 
 /**
- * A library track's right-click menu (milestone 15, step 9): the track is
- * selected, alone, and the system's menu offers "Track Metadata", which
- * opens the dialog for its file. `open` shows it (`at`: where, for the
- * keyboard's menu key); `dialog` is the dialog, when open (for the file it
- * was opened for).
+ * A library track's right-click menu (milestone 15, step 9; milestone 21):
+ * a track already selected keeps the selection, another is selected alone;
+ * the system's menu offers "Track Metadata", which opens the dialog for its
+ * file, and "Find BpM", for the selected tracks. `open` shows it (`at`:
+ * where, for the keyboard's menu key); `dialog` is the dialog, when open
+ * (for the file it was opened for).
  */
 export function useTrackMenu() {
   const modal = useModal<string>();
   const open = (track: LibraryTrack, at?: { x: number; y: number }) => {
-    useLibraryStore.getState().click(track.path, "only");
-    void showTrackMenu(track.missing, () => modal.show(track.path), at).catch((err: unknown) =>
+    const library = useLibraryStore.getState();
+    if (!library.selected.includes(track.path)) library.click(track.path, "only");
+    const selected = new Set(useLibraryStore.getState().selected);
+    const chosen = useLibraryStore
+      .getState()
+      .visible.filter((t) => selected.has(t.path) && !t.missing);
+    const choices = {
+      metadata: !track.missing,
+      findBpm: chosen.length > 0 && !findingBpm(useBpmStore.getState().progress),
+    };
+    const actions = {
+      onMetadata: () => modal.show(track.path),
+      onFindBpm: () => void useBpmStore.getState().start(chosen),
+    };
+    void showTrackMenu(choices, actions, at).catch((err: unknown) =>
       console.error("The track's menu couldn't open:", err),
     );
   };
