@@ -87,11 +87,12 @@ describe("telling what ships", () => {
 });
 
 describe("choosing among licenses", () => {
-  it("prefers MIT, then Apache, Zlib, BSD and MPL", () => {
+  it("prefers MIT, then Apache, Zlib, BSD, MPL and Boost", () => {
     expect(standardChoice("MIT OR Apache-2.0")).toBe("MIT");
     expect(standardChoice("Apache-2.0/MIT")).toBe("MIT");
     expect(standardChoice("Zlib OR Apache-2.0")).toBe("Apache-2.0");
     expect(standardChoice("MPL-2.0")).toBe("MPL-2.0");
+    expect(standardChoice("BSL-1.0")).toBe("BSL-1.0");
   });
 
   it("chooses nothing when it can't: several at once, an unknown license, none", () => {

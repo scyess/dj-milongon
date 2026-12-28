@@ -12,6 +12,7 @@ export type TrackMenuChoices = {
 /** What the menu's items do now: for the track (and selection) it was shown for. */
 export type TrackMenuActions = {
   onMetadata: () => void;
+  onCopyPath: () => void;
   onFindBpm: () => void;
 };
 
@@ -31,6 +32,7 @@ function made({ metadata, findBpm }: TrackMenuChoices): Promise<Menu> {
     menu = Menu.new({
       items: [
         { text: "Track Metadata", enabled: metadata, action: () => target?.onMetadata() },
+        { text: "Copy File Path", action: () => target?.onCopyPath() },
         { text: "Find BpM", enabled: findBpm, action: () => target?.onFindBpm() },
       ],
     }).catch((err: unknown) => {
@@ -44,8 +46,9 @@ function made({ metadata, findBpm }: TrackMenuChoices): Promise<Menu> {
 
 /**
  * A library track's right-click menu, the system's own: "Track Metadata"
- * (the track's), off for a missing file (the owner's, 2026-12-26); "Find
- * BpM" (the selected tracks'; milestone 21, the owner's, 2026-12-28). Where
+ * (the track's), off for a missing file (the owner's, 2026-12-26); "Copy
+ * File Path" (the selected tracks', a missing one's too; milestone 21, the
+ * owner's, 2026-12-28); "Find BpM" (the selected tracks'). Where
  * the pointer is, or `at` (in the window, for the keyboard's menu key: at
  * the row).
  */

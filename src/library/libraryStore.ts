@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { TagChange } from "../ipc/bindings/TagChange";
+import { copyText } from "../ipc/clipboard";
 import { writeTrackMetadata } from "../ipc/metadata";
 import { fileName } from "../shared/path";
 import type { LibraryAdded } from "../ipc/bindings/LibraryAdded";
@@ -8,6 +9,7 @@ import type { LibraryUndone } from "../ipc/bindings/LibraryUndone";
 import * as ipc from "../ipc/library";
 import type { ClickMode } from "../shared/clickMode";
 import { message } from "../shared/message";
+import { WINDOWS } from "../shared/platform";
 import { describeRepair } from "../shared/repairNotice";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { applyFilter, filtering, NO_FILTER, sameFilter, type LibraryFilter } from "./filter";
@@ -144,6 +146,12 @@ export type LibraryState = {
    * couldn't, if it couldn't (else null).
    */
   writeMetadata: (path: string, changes: TagChange[]) => Promise<string | null>;
+  /**
+   * "Copy File Path": the files at `paths` on the system's clipboard, one
+   * per line (`windows`: its line ends), whether the File column shows or
+   * not (the owner's, 2026-12-28); said in the notice.
+   */
+  copyPaths: (paths: string[], windows?: boolean) => Promise<void>;
   /** "Add Music" (the Mac): folders and tracks chosen together, then added. */
   addMusic: () => Promise<void>;
   /** "Add Folder" (elsewhere): folders chosen, then added. */
@@ -425,6 +433,22 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
       // library's own window, Rust tells the main one.
       milongaChanged();
       return null;
+    },
+
+    copyPaths: async (paths, windows = WINDOWS) => {
+      if (paths.length === 0) return;
+      try {
+        // Windows' lines end with CR LF (its older text fields want them).
+        await copyText(paths.join(windows ? "\r\n" : "\n"));
+      } catch (err) {
+        set({ error: `Couldn't copy the path: ${message(err)}` });
+        return;
+      }
+      notify(
+        paths.length === 1
+          ? `Copied the path of “${fileName(paths[0])}”.`
+          : `Copied the paths of ${paths.length} tracks.`,
+      );
     },
 
     addMusic: () =>

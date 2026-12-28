@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: every app command, the dialogs, and closing the display window",
+  "description": "The main window: every app command, the dialogs, closing the display window, and writing a file's path to the clipboard (never reading it)",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -9,6 +9,7 @@
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-message",
+    "clipboard-manager:allow-write-text",
     "allow-app-version",
     "allow-problem-log",
     "allow-milonga-view",

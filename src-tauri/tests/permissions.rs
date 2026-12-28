@@ -26,8 +26,8 @@ const DISPLAY_PERMISSIONS: &[&str] = &[
 
 /// What the library's own window may do: listen for the library and the
 /// preview, ask its questions and choose folders, show a track's
-/// right-click menu, drag files out by the system's drag, and call the
-/// commands its panel uses.
+/// right-click menu, copy a file's path, drag files out by the system's
+/// drag, and call the commands its panel uses.
 const LIBRARY_PERMISSIONS: &[&str] = &[
     "core:event:allow-listen",
     "core:event:allow-unlisten",
@@ -36,6 +36,7 @@ const LIBRARY_PERMISSIONS: &[&str] = &[
     "core:menu:allow-popup",
     "dialog:allow-open",
     "dialog:allow-message",
+    "clipboard-manager:allow-write-text",
     "drag:allow-start-drag",
     "allow-library-view",
     "allow-track-metadata",
@@ -341,6 +342,28 @@ fn the_page_calls_exactly_the_commands_rust_has() {
 #[test]
 fn the_main_window_may_call_every_command() {
     assert_eq!(commands_in(&granted("main")), declared());
+}
+
+#[test]
+fn no_window_may_read_the_clipboard_only_write_text() {
+    for window in [
+        "main",
+        "library",
+        "display",
+        "equalizer-main",
+        "equalizer-preview",
+    ] {
+        let clipboard: Vec<String> = granted(window)
+            .into_iter()
+            .filter(|name| name.starts_with("clipboard-manager:"))
+            .collect();
+        assert!(
+            clipboard
+                .iter()
+                .all(|name| name == "clipboard-manager:allow-write-text"),
+            "{window}: {clipboard:?}"
+        );
+    }
 }
 
 #[test]

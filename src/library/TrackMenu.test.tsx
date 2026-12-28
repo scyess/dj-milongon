@@ -263,4 +263,62 @@ describe("a library track's right-click menu", () => {
     render(<LibraryPanel id="library" />);
     expect(await screen.findByText("Finding BpM: 12 of 40")).toBeInTheDocument();
   });
+  it("copies the selected tracks' file paths, a missing one's too, whether the File column shows or not", async () => {
+    const calls = fakeBackend({
+      ...settingsHandlers(),
+      ...libraryHandlers(TRACKS),
+      "plugin:clipboard-manager|write_text": () => null,
+    });
+    render(<LibraryPanel id="library" />);
+    await screen.findByText("Recuerdo");
+    expect(screen.queryByRole("columnheader", { name: /^File/ })).toBeNull();
+
+    fireEvent.contextMenu(row("La yumba"));
+    await waitFor(() => expect(menu.shown).toHaveLength(1));
+    await act(async () => menu.shown[0].actions.onCopyPath());
+    const copied = () =>
+      calls.filter((c) => c.cmd === "plugin:clipboard-manager|write_text").map((c) => c.args.text);
+    expect(copied()).toEqual(["/music/La yumba.mp3"]);
+    expect(document.querySelector(".library-notice")).toHaveTextContent(
+      "Copied the path of “La yumba.mp3”.",
+    );
+
+    // Both selected, in the list's order, one per line.
+    act(() => useLibraryStore.getState().click("/music/Recuerdo.mp3", "toggle"));
+    fireEvent.contextMenu(row("Recuerdo"));
+    await waitFor(() => expect(menu.shown).toHaveLength(2));
+    await act(async () => menu.shown[1].actions.onCopyPath());
+    expect(copied()[1]).toBe("/music/Recuerdo.mp3\n/music/La yumba.mp3");
+    expect(document.querySelector(".library-notice")).toHaveTextContent(
+      "Copied the paths of 2 tracks.",
+    );
+    // On Windows, its lines' ends.
+    await act(() => useLibraryStore.getState().copyPaths(["C:\\a.mp3", "C:\\b.mp3"], true));
+    expect(copied()[2]).toBe("C:\\a.mp3\r\nC:\\b.mp3");
+
+    // A track not selected, right-clicked while another is: its path alone.
+    act(() => useLibraryStore.getState().click("/music/La yumba.mp3", "only"));
+    fireEvent.contextMenu(row("Recuerdo"));
+    await waitFor(() => expect(menu.shown).toHaveLength(3));
+    await act(async () => menu.shown[2].actions.onCopyPath());
+    expect(copied()[3]).toBe("/music/Recuerdo.mp3");
+  });
+
+  it("says why the path couldn't be copied", async () => {
+    fakeBackend({
+      ...settingsHandlers(),
+      ...libraryHandlers(TRACKS),
+      "plugin:clipboard-manager|write_text": () => {
+        throw new Error("the clipboard is busy");
+      },
+    });
+    render(<LibraryPanel id="library" />);
+    await screen.findByText("Recuerdo");
+    fireEvent.contextMenu(row("Recuerdo"));
+    await waitFor(() => expect(menu.shown).toHaveLength(1));
+    await act(async () => menu.shown[0].actions.onCopyPath());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't copy the path: the clipboard is busy",
+    );
+  });
 });

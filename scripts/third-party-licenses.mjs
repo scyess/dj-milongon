@@ -14,7 +14,8 @@
 // ("MIT OR Apache-2.0") is used under one (MIT first), so the other
 // choices' files are left out, never its other notices. For the few whose
 // package has no license file, the license's standard text (from SPDX, in
-// scripts/license-texts/) stands in, naming its authors.
+// scripts/license-texts/) stands in, naming its authors where the text has
+// a place for them (the Boost license's has none).
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -26,8 +27,15 @@ const TEXTS = join(ROOT, "scripts", "license-texts");
 export const THIRD_PARTY = "licenses/third-party.txt";
 /** Where it is, wherever this runs from. */
 export const THIRD_PARTY_PATH = join(ROOT, THIRD_PARTY);
-/** The systems the installers are built for: the crates differ a little. */
-export const TARGETS = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"];
+/**
+ * The systems the installers are built for (the Mac's, Windows', Linux's
+ * packages): the crates differ a little.
+ */
+export const TARGETS = [
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+  "x86_64-unknown-linux-gnu",
+];
 
 /**
  * The licenses a choice can fall on, in the order preferred (each has a
@@ -39,6 +47,9 @@ const CHOSEN = [
   { id: "Zlib", file: /zlib/i },
   { id: "BSD-3-Clause", file: /bsd/i },
   { id: "MPL-2.0", file: /mpl/i },
+  // The Boost license: clipboard-win's (the Windows clipboard, under Tauri's
+  // clipboard plugin), whose crate has no license file.
+  { id: "BSL-1.0", file: /bsl|boost/i },
 ];
 /** How the files of other licenses offered in a choice are named, to leave them out. */
 const OTHER_FILES = { Unlicense: /^unlicense/i, "0BSD": /0bsd/i };

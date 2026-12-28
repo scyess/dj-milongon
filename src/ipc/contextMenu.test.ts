@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { fakeBackend } from "../test/milonga";
 import { showTrackMenu } from "./contextMenu";
 
-type Item = { text: string; enabled: boolean; handler?: { onmessage?: () => void } };
+type Item = { text: string; enabled?: boolean; handler?: { onmessage?: () => void } };
 
-const actions = () => ({ onMetadata: vi.fn(), onFindBpm: vi.fn() });
+const actions = () => ({ onMetadata: vi.fn(), onCopyPath: vi.fn(), onFindBpm: vi.fn() });
 
 describe("a library track's right-click menu", () => {
   it("is made once for each set of items on, and acts for the track it was last shown for", async () => {
@@ -21,13 +21,15 @@ describe("a library track's right-click menu", () => {
     const made = calls.filter((c) => c.cmd === "plugin:menu|new");
     expect(made).toHaveLength(2);
     const items = made.map((c) => (c.args.options as { items: Item[] }).items);
-    expect(items.map((menu) => menu.map((item) => [item.text, item.enabled]))).toEqual([
+    expect(items.map((menu) => menu.map((item) => [item.text, item.enabled ?? true]))).toEqual([
       [
         ["Track Metadata", true],
+        ["Copy File Path", true],
         ["Find BpM", true],
       ],
       [
         ["Track Metadata", false],
+        ["Copy File Path", true],
         ["Find BpM", false],
       ],
     ]);
@@ -37,9 +39,9 @@ describe("a library track's right-click menu", () => {
     expect(shown[1].at).not.toBeNull();
 
     // Chosen: for the track (and selection) it was last shown for.
-    items[0][0].handler?.onmessage?.();
-    items[0][1].handler?.onmessage?.();
+    for (const item of items[0]) item.handler?.onmessage?.();
     expect(third.onMetadata).toHaveBeenCalledOnce();
+    expect(third.onCopyPath).toHaveBeenCalledOnce();
     expect(third.onFindBpm).toHaveBeenCalledOnce();
     expect(first.onMetadata).not.toHaveBeenCalled();
     expect(first.onFindBpm).not.toHaveBeenCalled();

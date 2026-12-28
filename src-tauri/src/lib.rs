@@ -84,6 +84,8 @@ pub fn app<R: Runtime>(
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_drag::init())
+        // "Copy File Path" (the library's right-click menu).
+        .plugin(tauri_plugin_clipboard_manager::init())
         // Managed before the app starts, for `setup` and every command. Tauri
         // creates the windows, then runs `setup` at once on the main thread,
         // before a page can call anything (its calls arrive on that thread):

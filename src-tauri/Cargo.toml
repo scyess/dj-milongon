@@ -45,6 +45,10 @@ rodio = { version = "0.23", default-features = false, features = ["playback", "f
 # files"): a Mac drive may name "Corazón" with a separate accent mark. The
 # Unicode project's own, already built for Tauri's URLs: nothing new.
 icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+# "Copy File Path" in the library's right-click menu: the system's
+# clipboard, from a native menu's click (the web view's own clipboard wants
+# a click in the page). Tauri's own, MIT or Apache-2.0.
+tauri-plugin-clipboard-manager = "2.5.0"
 
 
 # The libraries optimized in dev builds too (`npm run tauri dev`), and so in

@@ -9,7 +9,7 @@ import { useLibraryStore } from "./libraryStore";
  * A library track's right-click menu (milestone 15, step 9; milestone 21):
  * a track already selected keeps the selection, another is selected alone;
  * the system's menu offers "Track Metadata", which opens the dialog for its
- * file, and "Find BpM", for the selected tracks. `open` shows it (`at`:
+ * file, and, for the selected tracks, "Copy File Path" and "Find BpM". `open` shows it (`at`:
  * where, for the keyboard's menu key); `dialog` is the dialog, when open
  * (for the file it was opened for).
  */
@@ -19,15 +19,16 @@ export function useTrackMenu() {
     const library = useLibraryStore.getState();
     if (!library.selected.includes(track.path)) library.click(track.path, "only");
     const selected = new Set(useLibraryStore.getState().selected);
-    const chosen = useLibraryStore
-      .getState()
-      .visible.filter((t) => selected.has(t.path) && !t.missing);
+    // In the list's order.
+    const all = useLibraryStore.getState().visible.filter((t) => selected.has(t.path));
+    const chosen = all.filter((t) => !t.missing);
     const choices = {
       metadata: !track.missing,
       findBpm: chosen.length > 0 && !findingBpm(useBpmStore.getState().progress),
     };
     const actions = {
       onMetadata: () => modal.show(track.path),
+      onCopyPath: () => void library.copyPaths(all.map((t) => t.path)),
       onFindBpm: () => void useBpmStore.getState().start(chosen),
     };
     void showTrackMenu(choices, actions, at).catch((err: unknown) =>
