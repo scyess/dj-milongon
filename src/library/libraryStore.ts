@@ -118,6 +118,21 @@ export type LibraryState = {
   loadMilongaFiles: () => Promise<void>;
   /** The selected tracks, by path (only ones shown). */
   selected: string[];
+  /**
+   * A track "Show in Library" asked for, selected, until the list has
+   * brought it into view and taken the keyboard (it may not be shown yet:
+   * the library opening, "Hide missing" being turned off).
+   */
+  revealing: string | null;
+  /**
+   * "Show in Library" (the milonga's right-click menu): the track at `path`
+   * selected, alone, and brought into view, the keyboard in the list;
+   * the filter cleared, or the missing tracks shown, if they hid it (the
+   * owner's, 2026-12-28), the notice saying so. Asked before its tracks
+   * are here, once they are; one the list hasn't (gone meanwhile): the
+   * notice says so.
+   */
+  reveal: (path: string) => void;
   /** The track Shift-clicks (and Shift-arrows) count from. */
   anchor: string | null;
   /** The track the arrow keys move from (the last one clicked or moved to). */
@@ -182,6 +197,7 @@ export const initialLibraryState = {
   problem: null,
   notice: null,
   selected: [],
+  revealing: null,
   anchor: null,
   cursor: null,
   busy: false,
@@ -323,12 +339,16 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
       try {
         const view = await ipc.getLibrary();
         if (mine !== latest) return;
+        const first = get().tracks === null;
         set({
           tracks: view.tracks,
           ...show(view.tracks, get().filter),
           problem: view.problem ?? null,
           error: null,
         });
+        // "Show in Library" asked for before its tracks were here.
+        const waiting = get().revealing;
+        if (first && waiting !== null) get().reveal(waiting);
       } catch (err) {
         if (mine === latest) set({ error: message(err) });
       }
@@ -400,6 +420,39 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
 
     selectAll: () => set({ selected: order() }),
 
+    reveal: (path) => {
+      const { tracks, filter, clearFilter, click } = get();
+      const track = tracks?.find((t) => t.path === path);
+      const name = `“${fileName(path)}”`;
+      // Its tracks not here yet: shown once they are (`load`).
+      if (tracks === null) {
+        set({ revealing: path });
+        return;
+      }
+      // Not in its list (removed since the menu opened): nothing to show.
+      if (!track) {
+        set({ revealing: null });
+        notify(`${name} isn't in the library.`);
+        return;
+      }
+      const said: string[] = [];
+      if (applyFilter([track], filter).length === 0) {
+        clearFilter();
+        said.push("the filter was cleared");
+      }
+      const { preferences, change } = usePreferencesStore.getState();
+      if (track.missing && preferences.libraryHideMissing) {
+        void change({ libraryHideMissing: false });
+        said.push("missing tracks are shown again");
+      }
+      click(path, "only");
+      set({ revealing: path });
+      if (said.length > 0) {
+        const what = said.join(", and ");
+        notify(`To show ${name}, ${what}.`);
+      }
+    },
+
     move: (by, extend) => {
       const paths = order();
       if (paths.length === 0) return;
@@ -410,7 +463,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
       get().click(next, extend ? "range" : "only");
     },
 
-    clearSelection: () => set({ selected: [], anchor: null, cursor: null }),
+    clearSelection: () => set({ selected: [], anchor: null, cursor: null, revealing: null }),
 
     add: (paths, subfolders = true) =>
       busy(async () => {

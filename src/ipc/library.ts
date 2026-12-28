@@ -6,6 +6,7 @@ import type { LibraryAdded } from "./bindings/LibraryAdded";
 import type { LibraryChanged } from "./bindings/LibraryChanged";
 import type { LibraryFilter } from "./bindings/LibraryFilter";
 import type { LibraryRemoval } from "./bindings/LibraryRemoval";
+import type { LibraryReveal } from "./bindings/LibraryReveal";
 import type { RemoveMode } from "./bindings/RemoveMode";
 import type { LibraryRepaired } from "./bindings/LibraryRepaired";
 import type { LibraryUndone } from "./bindings/LibraryUndone";
@@ -19,6 +20,25 @@ import type { LibraryView } from "./bindings/LibraryView";
 
 export function getLibrary(): Promise<LibraryView> {
   return invoke<LibraryView>("library_view");
+}
+
+/** Whether the library has the file at `path` (the milonga's "Show in Library" is off otherwise). */
+export function libraryHas(path: string): Promise<boolean> {
+  return invoke<boolean>("library_has", { path });
+}
+
+/**
+ * "Show in Library" from the milonga: where the track at `path` is shown
+ * ("here": the main window's page shows it; "inItsWindow": Rust told the
+ * library's own window, and brought it to the front).
+ */
+export function revealInLibrary(path: string): Promise<LibraryReveal> {
+  return invoke<LibraryReveal>("library_reveal", { path });
+}
+
+/** In the library's own window: a track to show, from the milonga's "Show in Library". */
+export function onLibraryReveal(handler: (path: string) => void): Promise<UnlistenFn> {
+  return listen<string>("library-reveal", (event) => handler(event.payload));
 }
 
 /** The library changed (ask for it again), with how many tracks the open milonga added. */

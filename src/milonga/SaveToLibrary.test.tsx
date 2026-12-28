@@ -1,17 +1,27 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { MilongaView } from "../../ipc/bindings/MilongaView";
-import type { TandaView } from "../../ipc/bindings/TandaView";
-import { initialPreferencesState, usePreferencesStore } from "../../settings/preferencesStore";
-import { createFakeDrop, fakeBackend, makeTanda, makeView } from "../../test/milonga";
-import { initialCortinaFolderState, useCortinaFolderStore } from "../cortinaFolderStore";
-import { MilongaPane } from "../MilongaPane";
-import { initialMilongaState, useMilongaStore } from "../milongaStore";
+import type { MilongaView } from "../ipc/bindings/MilongaView";
+import type { TandaView } from "../ipc/bindings/TandaView";
+import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
+import { createFakeDrop, fakeBackend, makeTanda, makeView } from "../test/milonga";
+import { initialCortinaFolderState, useCortinaFolderStore } from "./cortinaFolderStore";
+import { MilongaPane } from "./MilongaPane";
+import { initialMilongaState, useMilongaStore } from "./milongaStore";
 
-vi.mock("../../ipc/fileDrop", () => ({
+vi.mock("../ipc/fileDrop", () => ({
   onFileDrop: (...args: Parameters<ReturnType<typeof createFakeDrop>["onFileDrop"]>) =>
     createFakeDrop().onFileDrop(...args),
+}));
+
+// The system's menus need a real window: the test stands in for them.
+type Shown = { on: Record<string, boolean>; actions: Record<string, () => void> };
+const menus = vi.hoisted(() => ({ shown: [] as Shown[] }));
+vi.mock("../ipc/contextMenu", () => ({
+  showTandaMenu: async (on: Record<string, boolean>, actions: Record<string, () => void>) => {
+    menus.shown.push({ on, actions });
+  },
+  showMilongaTrackMenu: async () => {},
 }));
 
 /** One tanda, as `change` makes it (saved to the library, a name...). */
@@ -23,22 +33,24 @@ async function setup(view: MilongaView, handlers: Parameters<typeof fakeBackend>
   const user = userEvent.setup();
   const calls = fakeBackend({ milonga_view: () => view, ...handlers });
   render(<MilongaPane belowDetails={null} />);
-  const heading = await screen.findByRole("heading", { name: view.tandas[0].label });
-  // Its tab opened.
-  await user.click(heading);
+  await screen.findByRole("heading", { name: view.tandas[0].label });
   return { user, calls };
 }
 
-const details = () => within(screen.getByRole("complementary", { name: "Details" }));
-/** 💾→📚, named by what it does now. */
-const SAVE = /^(Save to Library|Write changes back to library|Saved in the library)/;
-const saveButton = () => details().getByRole("button", { name: SAVE });
+/** The tanda's right-click menu, from its header: what it offers, and its actions. */
+async function tandaMenu(label: string): Promise<Shown> {
+  const before = menus.shown.length;
+  fireEvent.contextMenu(screen.getByRole("region", { name: label }).querySelector("header")!);
+  await waitFor(() => expect(menus.shown).toHaveLength(before + 1));
+  return menus.shown[before];
+}
 
 describe("saving a tanda to the library", () => {
   beforeEach(() => {
     useMilongaStore.setState(initialMilongaState);
     useCortinaFolderStore.setState(initialCortinaFolderState);
     usePreferencesStore.setState(initialPreferencesState);
+    menus.shown = [];
   });
 
   it("confirms its name, orchestra and genre in a dialog first, then saves it", async () => {
@@ -58,9 +70,11 @@ describe("saving a tanda to the library", () => {
     const { user, calls } = await setup(view, {
       tanda_to_library: () => ({ kind: "done", view: saved }),
     });
-    expect(saveButton()).toHaveAttribute("title", "Save to Library");
-    await user.click(saveButton());
-    const dialog = within(screen.getByRole("dialog", { name: "Save to Library" }));
+    const menu = await tandaMenu(tanda.label);
+    // Not saved yet: nothing to update.
+    expect(menu.on).toEqual({ addNew: true, update: false });
+    act(() => menu.actions.addNew());
+    const dialog = within(screen.getByRole("dialog", { name: "Add New to Library" }));
     // Never named: its orchestra and years suggested.
     expect(dialog.getByLabelText("Name")).toHaveValue("Osvaldo Pugliese 1944");
     expect(dialog.getByLabelText("Orchestra")).toHaveValue("Osvaldo Pugliese");
@@ -81,10 +95,11 @@ describe("saving a tanda to the library", () => {
       orchestra: null,
       genre: "Milonga",
       replace: false,
+      // New: for a tanda not linked yet, Rust makes one either way.
+      asNew: true,
     });
-    // Saved and unchanged: off.
-    expect(saveButton()).toBeDisabled();
-    expect(saveButton()).toHaveAttribute("title", "Saved in the library, unchanged");
+    // Saved and unchanged: still nothing to update.
+    expect((await tandaMenu("Pugliese 1944")).on).toEqual({ addNew: true, update: false });
   });
 
   it("asks before replacing another saved tanda of the same name", async () => {
@@ -95,8 +110,9 @@ describe("saving a tanda to the library", () => {
         args.replace ? { kind: "done", view } : { kind: "ask", name: "Pugliese 1944" },
       "plugin:dialog|message": () => answer,
     });
-    await user.click(saveButton());
-    const dialog = within(screen.getByRole("dialog", { name: "Save to Library" }));
+    const menu = await tandaMenu(view.tandas[0].label);
+    act(() => menu.actions.addNew());
+    const dialog = within(screen.getByRole("dialog", { name: "Add New to Library" }));
     await user.clear(dialog.getByLabelText("Genre"));
     await user.type(dialog.getByLabelText("Genre"), "Vals");
     await user.click(dialog.getByRole("button", { name: "Save" }));
@@ -117,24 +133,20 @@ describe("saving a tanda to the library", () => {
     expect(sent).toEqual([false, false, true]);
   });
 
-  it("writes a changed tanda back, asking first, marked ● on its card", async () => {
+  it("writes a changed tanda back with Update in Library, asking first", async () => {
     const changed = milonga({
       name: "Pugliese 1944",
       overrides: { genre: "Vals" },
       libraryLink: { name: "Pugliese 44", changed: true },
     });
     let answer = "Cancel";
-    const { user, calls } = await setup(changed, {
+    const { calls } = await setup(changed, {
       tanda_to_library: () => ({ kind: "done", view: changed }),
       "plugin:dialog|message": () => answer,
     });
-    // On its card too, marked ● there.
-    const card = within(screen.getByRole("region", { name: "Pugliese 1944" }));
-    expect(card.getByRole("button", { name: SAVE })).toHaveClass("changed");
-    expect(card.getByRole("button", { name: SAVE })).toHaveTextContent("●");
-    expect(saveButton()).toHaveAttribute("title", "Write changes back to library");
-    expect(saveButton()).toHaveClass("changed");
-    await user.click(saveButton());
+    const menu = await tandaMenu("Pugliese 1944");
+    expect(menu.on).toEqual({ addNew: true, update: true });
+    await act(async () => menu.actions.update());
     await waitFor(() => expect(calls.some((c) => c.cmd === "plugin:dialog|message")).toBe(true));
     expect(calls.find((c) => c.cmd === "plugin:dialog|message")?.args.message).toBe(
       // By the saved tanda's name: what's replaced.
@@ -143,7 +155,7 @@ describe("saving a tanda to the library", () => {
     expect(calls.some((c) => c.cmd === "tanda_to_library")).toBe(false);
 
     answer = "Replace";
-    await user.click(saveButton());
+    await act(async () => menu.actions.update());
     await waitFor(() => expect(calls.some((c) => c.cmd === "tanda_to_library")).toBe(true));
     // No dialog: as it is.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -157,32 +169,55 @@ describe("saving a tanda to the library", () => {
 
   it("writes back an unnamed tanda under its saved copy's name", async () => {
     const changed = milonga({ libraryLink: { name: "Pugliese 44", changed: true } });
-    const { user, calls } = await setup(changed, {
+    const { calls } = await setup(changed, {
       tanda_to_library: () => ({ kind: "done", view: changed }),
       "plugin:dialog|message": () => "Replace",
     });
-    await user.click(saveButton());
+    const menu = await tandaMenu(changed.tandas[0].label);
+    await act(async () => menu.actions.update());
     await waitFor(() => expect(calls.some((c) => c.cmd === "tanda_to_library")).toBe(true));
     expect(calls.find((c) => c.cmd === "tanda_to_library")?.args.name).toBe("Pugliese 44");
   });
 
-  it("can't save an empty tanda", async () => {
-    await setup(makeView({ tandas: [makeTanda([])] }));
-    expect(saveButton()).toBeDisabled();
-    expect(saveButton()).toHaveAccessibleName("Save to Library (an empty tanda can't be saved)");
+  it("marks a saved tanda's header 📚, with ● once changed since", async () => {
+    const view = makeView({
+      tandas: [
+        { ...makeTanda(["Recuerdo"]), libraryLink: { name: "Pugliese 44", changed: false } },
+        { ...makeTanda(["La yumba"]), libraryLink: { name: "Pugliese 46", changed: true } },
+        makeTanda(["Gallo ciego"]),
+      ],
+    });
+    await setup(view);
+    const header = (label: string) =>
+      within(screen.getByRole("region", { name: label }).querySelector("header")!);
+    const saved = header(view.tandas[0].label).getByRole("img", { name: /library/ });
+    expect(saved).toHaveAccessibleName("Saved in the library as “Pugliese 44”");
+    expect(saved).toHaveTextContent(/^📚$/);
+    const changed = header(view.tandas[1].label).getByRole("img", { name: /library/ });
+    expect(changed).toHaveAccessibleName("Saved in the library as “Pugliese 46”, changed since");
+    expect(changed).toHaveTextContent("📚●");
+    expect(changed.title).toMatch(/right-click this header and choose Update in Library/);
+    expect(header(view.tandas[2].label).queryByRole("img", { name: /library/ })).toBeNull();
   });
 
-  it("saves from the tanda's card too, without selecting the tanda", async () => {
+  it("can't save an empty tanda", async () => {
+    const view = makeView({ tandas: [makeTanda([])] });
+    await setup(view);
+    expect((await tandaMenu(view.tandas[0].label)).on).toEqual({ addNew: false, update: false });
+  });
+
+  it("leaves the dialog's clicks and right-clicks to it, not the tanda", async () => {
     const view = milonga();
-    const user = userEvent.setup();
-    fakeBackend({ milonga_view: () => view });
-    render(<MilongaPane belowDetails={null} />);
-    const card = within(await screen.findByRole("region", { name: view.tandas[0].label }));
-    await user.click(card.getByRole("button", { name: SAVE }));
-    const dialog = screen.getByRole("dialog", { name: "Save to Library" });
-    expect(within(dialog).getByLabelText("Name")).toHaveValue("Osvaldo Pugliese 1944");
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    const { user } = await setup(view);
+    const menu = await tandaMenu(view.tandas[0].label);
+    act(() => useMilongaStore.setState({ selection: null }));
+    act(() => menu.actions.addNew());
+    const dialog = within(screen.getByRole("dialog", { name: "Add New to Library" }));
+    // A field's own menu, not the tanda's.
+    fireEvent.contextMenu(dialog.getByLabelText("Name"));
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(menus.shown).toHaveLength(1);
     expect(useMilongaStore.getState().selection).toBeNull();
   });
 });

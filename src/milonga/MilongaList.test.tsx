@@ -1,12 +1,14 @@
 import { Profiler, type ComponentProps } from "react";
 import type { DragEndEvent } from "@dnd-kit/core";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBackend, makeTanda, makeTrackView, makeView } from "../test/milonga";
 import { settingsHandlers } from "../test/settings";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { MilongaList } from "./MilongaList";
+import { LIBRARY_DROP_ID } from "./dnd";
+import { useTandaDropStore, whenTandaDropped } from "../shared/tandaDrop";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 import { makePlayback, nowPlaying } from "../test/player";
 import { initialPlayerState, usePlayerStore } from "../player/playerStore";
@@ -54,6 +56,14 @@ async function fire(
     await dnd.props![handler]!(event);
   });
 }
+
+// A drop into the library: its own test (MilongaMenus.test.tsx).
+const library = vi.hoisted(() => ({ dropped: [] as string[] }));
+vi.mock("./libraryDrop", () => ({
+  dropIntoLibrary: async (tanda: { label: string }) => {
+    library.dropped.push(tanda.label);
+  },
+}));
 
 const view = makeView({
   tandas: [makeTanda(["Recuerdo", "La yumba"]), makeTanda(["Gallo ciego"])],
@@ -405,6 +415,53 @@ describe("MilongaList drag and drop", () => {
       expect(headers.slice(0, 3)).toEqual(["#", "Time", "Title"]);
     }
     expect(edit).not.toHaveBeenCalled();
+  });
+
+  it("drags a tanda from anywhere on its header but its name and buttons", async () => {
+    const header = screen.getByRole("region", { name: "Tanda 1" }).querySelector("header")!;
+    const press = (on: Element) => {
+      fireEvent.pointerDown(on, { button: 0, isPrimary: true, clientX: 10, clientY: 10 });
+      // Past the few pixels a click may slip.
+      fireEvent.pointerMove(on, { isPrimary: true, clientX: 10, clientY: 40 });
+    };
+    press(header.querySelector(".tanda-info")!);
+    expect(useMilongaStore.getState().dragging).toBe(true);
+    await act(async () => fireEvent.pointerUp(header, { isPrimary: true }));
+    expect(useMilongaStore.getState().dragging).toBe(false);
+
+    press(within(header).getByRole("button", { name: "Tanda 1" }));
+    press(within(header).getByRole("button", { name: "Remove Tanda 1" }));
+    expect(useMilongaStore.getState().dragging).toBe(false);
+  });
+
+  it("starts no drag from the press of a click that's a right-click (Ctrl on a Mac)", () => {
+    // The tests aren't on a Mac: there, the other key is the Windows key.
+    const info = screen.getByRole("region", { name: "Tanda 1" }).querySelector(".tanda-info")!;
+    fireEvent.pointerDown(info, { button: 0, isPrimary: true, metaKey: true, clientX: 10 });
+    fireEvent.pointerMove(info, { isPrimary: true, clientX: 10, clientY: 40 });
+    expect(useMilongaStore.getState().dragging).toBe(false);
+    const row = screen.getByText("Recuerdo").closest("tr")!;
+    fireEvent.pointerDown(row, { button: 0, isPrimary: true, metaKey: true, clientX: 10 });
+    fireEvent.pointerMove(row, { isPrimary: true, clientX: 10, clientY: 40 });
+    expect(useMilongaStore.getState().dragging).toBe(false);
+  });
+
+  it("drops a tanda into the library when let go over it, the milonga left alone", async () => {
+    library.dropped = [];
+    const shown = vi.fn();
+    whenTandaDropped(shown);
+    const overLibrary = (active: string) =>
+      ({ ...drag(active), collisions: [{ id: LIBRARY_DROP_ID }] }) as unknown as DragEndEvent;
+    await fire("onDragStart", drag("tanda:1"));
+    await fire("onDragMove", overLibrary("tanda:1"));
+    expect(useTandaDropStore.getState().over).toBe(true);
+    await fire("onDragEnd", overLibrary("tanda:1"));
+    expect(useTandaDropStore.getState().over).toBe(false);
+    expect(library.dropped).toEqual(["Tanda 2"]);
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(edit).not.toHaveBeenCalled();
+    // Taken where it was let go: no flying back.
+    expect(dnd.overlay?.dropAnimation).toBeNull();
   });
 
   it("puts the preview back when the drag is cancelled", async () => {

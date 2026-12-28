@@ -24,12 +24,13 @@ export function useTrackMenu() {
     const chosen = all.filter((t) => !t.missing);
     const choices = {
       metadata: !track.missing,
+      copyPath: true,
       findBpm: chosen.length > 0 && !findingBpm(useBpmStore.getState().progress),
     };
     const actions = {
-      onMetadata: () => modal.show(track.path),
-      onCopyPath: () => void library.copyPaths(all.map((t) => t.path)),
-      onFindBpm: () => void useBpmStore.getState().start(chosen),
+      metadata: () => modal.show(track.path),
+      copyPath: () => void library.copyPaths(all.map((t) => t.path)),
+      findBpm: () => void useBpmStore.getState().start(chosen),
     };
     void showTrackMenu(choices, actions, at).catch((err: unknown) =>
       console.error("The track's menu couldn't open:", err),

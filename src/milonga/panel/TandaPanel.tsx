@@ -7,7 +7,6 @@ import { TandaName } from "../TandaName";
 import { StyleField, TextField } from "./fields";
 import { OwnDisplay } from "./OwnDisplay";
 import { PanelTitle } from "./PanelTitle";
-import { SaveToLibrary } from "./SaveToLibrary";
 import { useOverrideEditor } from "./useOverrideEditor";
 
 type TandaKey = "orchestra" | "singer" | "years" | "genre";
@@ -64,7 +63,6 @@ export function TandaPanel({ view, index }: { view: MilongaView; index: number }
         >
           ▶ Play this tanda
         </button>
-        <SaveToLibrary tanda={tanda} />
       </div>
       {field("orchestra", "Orchestra")}
       {field("singer", "Singer")}

@@ -9,6 +9,8 @@ import { historyKey, undoOrRedo } from "../shared/textField";
 import { LibraryPanel } from "./LibraryPanel";
 import { useLibraryStore } from "./libraryStore";
 import { useOtherWindow } from "./useOtherWindow";
+import { onLibraryReveal } from "../ipc/library";
+import { revealTrack } from "./reveal";
 
 /** Undo or Redo in the library's own window: a text field's typing, else the library's. */
 function history(kind: "undo" | "redo") {
@@ -41,6 +43,10 @@ export function LibraryApp() {
 
   // 🎧 is all it plays: it follows the headphones' preview only.
   useEffect(() => usePlayerStore.getState().followPreview(), []);
+
+  // "Show in Library" from the milonga, in the main window: Rust brought
+  // this window to the front.
+  useEffect(() => listening(onLibraryReveal(revealTrack)), []);
 
   useEffect(() => {
     window.addEventListener("keydown", handleShortcut);

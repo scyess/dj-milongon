@@ -28,6 +28,8 @@
     "allow-milonga-repair",
     "allow-repair-folder",
     "allow-library-view",
+    "allow-library-has",
+    "allow-library-reveal",
     "allow-track-metadata",
     "allow-track-metadata-write",
     "allow-track-metadata-custom",

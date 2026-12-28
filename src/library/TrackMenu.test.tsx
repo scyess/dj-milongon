@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BpmProgress } from "../ipc/bindings/BpmProgress";
 import type { TrackMetadata } from "../ipc/bindings/TrackMetadata";
-import type { TrackMenuActions, TrackMenuChoices } from "../ipc/contextMenu";
+import type { TrackMenuItem } from "../ipc/contextMenu";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
 import { libraryHandlers, makeLibraryTrack } from "../test/library";
 import { fakeBackend, makeView } from "../test/milonga";
@@ -15,15 +15,15 @@ import { initialLibraryState, useLibraryStore, whenMilongaChanges } from "./libr
 
 // The system's menu needs a real window: the test stands in for it.
 type Shown = {
-  choices: TrackMenuChoices;
-  actions: TrackMenuActions;
+  choices: Record<TrackMenuItem, boolean>;
+  actions: Record<TrackMenuItem, () => void>;
   at?: { x: number; y: number };
 };
 const menu = vi.hoisted(() => ({ shown: [] as Shown[] }));
 vi.mock("../ipc/contextMenu", () => ({
   showTrackMenu: async (
-    choices: TrackMenuChoices,
-    actions: TrackMenuActions,
+    choices: Record<TrackMenuItem, boolean>,
+    actions: Record<TrackMenuItem, () => void>,
     at?: { x: number; y: number },
   ) => {
     menu.shown.push({ choices, actions, at });
@@ -81,14 +81,14 @@ describe("a library track's right-click menu", () => {
     fireEvent.contextMenu(row("Recuerdo"));
     expect(row("Recuerdo")).toHaveAttribute("aria-selected", "true");
     await waitFor(() => expect(menu.shown).toHaveLength(1));
-    expect(menu.shown[0].choices).toEqual({ metadata: true, findBpm: true });
+    expect(menu.shown[0].choices).toEqual({ metadata: true, copyPath: true, findBpm: true });
     // A missing track's: offered, greyed out.
     fireEvent.contextMenu(row("La yumba"));
     await waitFor(() =>
-      expect(menu.shown[1]?.choices).toEqual({ metadata: false, findBpm: false }),
+      expect(menu.shown[1]?.choices).toEqual({ metadata: false, copyPath: true, findBpm: false }),
     );
 
-    menu.shown[0].actions.onMetadata();
+    menu.shown[0].actions.metadata();
     const dialog = within(await screen.findByRole("dialog", { name: "Track Metadata" }));
     const title = await dialog.findByLabelText("Title");
     await user.clear(title);
@@ -121,7 +121,7 @@ describe("a library track's right-click menu", () => {
     await screen.findByText("Recuerdo");
     fireEvent.contextMenu(row("Recuerdo"));
     await waitFor(() => expect(menu.shown).toHaveLength(1));
-    menu.shown[0].actions.onMetadata();
+    menu.shown[0].actions.metadata();
     const dialog = within(await screen.findByRole("dialog", { name: "Track Metadata" }));
     await user.type(await dialog.findByLabelText("Title"), "!");
     await user.click(dialog.getByRole("button", { name: "Write changes back to original file" }));
@@ -171,8 +171,8 @@ describe("a library track's right-click menu", () => {
     for (const title of ["Recuerdo", "Gallo ciego", "La yumba"]) {
       expect(row(title)).toHaveAttribute("aria-selected", "true");
     }
-    expect(menu.shown[0].choices).toEqual({ metadata: true, findBpm: true });
-    await act(async () => menu.shown[0].actions.onFindBpm());
+    expect(menu.shown[0].choices).toEqual({ metadata: true, copyPath: true, findBpm: true });
+    await act(async () => menu.shown[0].actions.findBpm());
 
     const asked = calls.find((c) => c.cmd === "plugin:dialog|message")?.args;
     expect(asked?.message).toBe(
@@ -199,7 +199,7 @@ describe("a library track's right-click menu", () => {
     // selected is selected alone.
     fireEvent.contextMenu(row("Patético"));
     await waitFor(() => expect(menu.shown).toHaveLength(2));
-    expect(menu.shown[1].choices).toEqual({ metadata: true, findBpm: false });
+    expect(menu.shown[1].choices).toEqual({ metadata: true, copyPath: true, findBpm: false });
     expect(row("Recuerdo")).toHaveAttribute("aria-selected", "false");
     expect(row("Patético")).toHaveAttribute("aria-selected", "true");
 
@@ -236,11 +236,11 @@ describe("a library track's right-click menu", () => {
     await screen.findByText("Recuerdo");
     fireEvent.contextMenu(row("Recuerdo"));
     await waitFor(() => expect(menu.shown).toHaveLength(1));
-    await act(async () => menu.shown[0].actions.onFindBpm());
+    await act(async () => menu.shown[0].actions.findBpm());
     expect(calls.some((c) => c.cmd === "library_find_bpm")).toBe(false);
 
     answer = "Find BpM";
-    await act(async () => menu.shown[0].actions.onFindBpm());
+    await act(async () => menu.shown[0].actions.findBpm());
     expect(await screen.findByRole("alert")).toHaveTextContent("Find BpM is at work already");
     await userEvent.setup().click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -275,7 +275,7 @@ describe("a library track's right-click menu", () => {
 
     fireEvent.contextMenu(row("La yumba"));
     await waitFor(() => expect(menu.shown).toHaveLength(1));
-    await act(async () => menu.shown[0].actions.onCopyPath());
+    await act(async () => menu.shown[0].actions.copyPath());
     const copied = () =>
       calls.filter((c) => c.cmd === "plugin:clipboard-manager|write_text").map((c) => c.args.text);
     expect(copied()).toEqual(["/music/La yumba.mp3"]);
@@ -287,7 +287,7 @@ describe("a library track's right-click menu", () => {
     act(() => useLibraryStore.getState().click("/music/Recuerdo.mp3", "toggle"));
     fireEvent.contextMenu(row("Recuerdo"));
     await waitFor(() => expect(menu.shown).toHaveLength(2));
-    await act(async () => menu.shown[1].actions.onCopyPath());
+    await act(async () => menu.shown[1].actions.copyPath());
     expect(copied()[1]).toBe("/music/Recuerdo.mp3\n/music/La yumba.mp3");
     expect(document.querySelector(".library-notice")).toHaveTextContent(
       "Copied the paths of 2 tracks.",
@@ -300,7 +300,7 @@ describe("a library track's right-click menu", () => {
     act(() => useLibraryStore.getState().click("/music/La yumba.mp3", "only"));
     fireEvent.contextMenu(row("Recuerdo"));
     await waitFor(() => expect(menu.shown).toHaveLength(3));
-    await act(async () => menu.shown[2].actions.onCopyPath());
+    await act(async () => menu.shown[2].actions.copyPath());
     expect(copied()[3]).toBe("/music/Recuerdo.mp3");
   });
 
@@ -316,7 +316,7 @@ describe("a library track's right-click menu", () => {
     await screen.findByText("Recuerdo");
     fireEvent.contextMenu(row("Recuerdo"));
     await waitFor(() => expect(menu.shown).toHaveLength(1));
-    await act(async () => menu.shown[0].actions.onCopyPath());
+    await act(async () => menu.shown[0].actions.copyPath());
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't copy the path: the clipboard is busy",
     );

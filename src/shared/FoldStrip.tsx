@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import { classNames } from "./classNames";
 import "./fold.css";
 
 /**
@@ -13,6 +14,7 @@ export function FoldStrip({
   button,
   action,
   note,
+  dropArea,
 }: {
   /** The panel's id (the strip takes it while it's folded). */
   id: string;
@@ -25,10 +27,17 @@ export function FoldStrip({
   action?: string;
   /** Something gone wrong to say (its button failed), under it. */
   note?: string | null;
+  /** Where something dragged is dropped (marked by `attribute`), outlined while it's over it. */
+  dropArea?: { attribute: string; over: boolean };
 }) {
   const label = action ?? `Show the ${name.toLowerCase()}`;
   return (
-    <aside className="fold-strip" id={id} aria-label={name}>
+    <aside
+      className={classNames("fold-strip", dropArea?.over && "drop-hover")}
+      id={id}
+      aria-label={name}
+      {...(dropArea ? { [dropArea.attribute]: "" } : {})}
+    >
       <button
         ref={button}
         type="button"

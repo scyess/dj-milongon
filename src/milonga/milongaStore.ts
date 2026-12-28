@@ -150,9 +150,9 @@ export type MilongaState = {
   /** A saved tanda dragged from the library: a new tanda where it was let go. */
   insertSavedTanda: (id: string, target: DropTarget | null) => Promise<void>;
   /**
-   * Saves a tanda to the library ("💾→📚"), or writes its changes back
-   * there; if another saved tanda has the name, asks "Replace [name]?"
-   * first. One step to undo in the milonga (its name, orchestra and genre,
+   * Saves a tanda to the library (its menu's "Add New to Library…"), or
+   * writes its changes back there; if another saved tanda has the name,
+   * asks "Replace [name]?" first. One step to undo in the milonga (its name, orchestra and genre,
    * and its link). Whether it was saved (not when the DJ said No, or it
    * failed: the error says why).
    */

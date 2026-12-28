@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask, message } from "@tauri-apps/plugin-dialog";
 import type { DropTarget } from "./bindings/DropTarget";
 import type { ItemId } from "./bindings/ItemId";
 import type { MilongaView } from "./bindings/MilongaView";
@@ -21,20 +21,28 @@ export function onSavedTandasChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("saved-tandas", () => handler());
 }
 
-/** What the "Save to Library" dialog asks for: null orchestra or genre is the tracks'. */
+/** What the "Add New to Library" dialog asks for: null orchestra or genre is the tracks'. */
 export type TandaToSave = {
   tanda: ItemId;
   name: string;
   orchestra: string | null;
   genre: string | null;
+  /** A new saved tanda, even for one linked ("Add New to Library…"). */
+  asNew?: boolean;
 };
 
 /**
- * Saves a milonga's tanda to the library. Another saved tanda of the same
- * name is replaced only with `replace`: without it, Rust asks first ("ask").
+ * Saves a milonga's tanda to the library: over the saved tanda it's linked
+ * to, else as a new one (with `asNew`, a new one even for a linked tanda).
+ * Another saved tanda of the same name is replaced only with `replace`:
+ * without it, Rust asks first ("ask").
  */
 export function tandaToLibrary(saving: TandaToSave, replace: boolean): Promise<TandaSaving> {
-  return invoke<TandaSaving>("tanda_to_library", { ...saving, replace });
+  return invoke<TandaSaving>("tanda_to_library", {
+    ...saving,
+    replace,
+    asNew: saving.asNew ?? false,
+  });
 }
 
 /** Removes a saved tanda (the milonga's tandas linked to it are then unlinked: ask for it again). */
@@ -65,6 +73,29 @@ export function askReplaceSavedTanda(name: string): Promise<boolean> {
     okLabel: "Replace",
     cancelLabel: "Cancel",
   });
+}
+
+const UPDATE_EXISTING = "Update Existing Tanda";
+const ADD_NEW = "Add New Tanda";
+
+/**
+ * A tanda linked to the saved tanda `name` dropped on the library's Tandas
+ * tab: its changes written over that one, or added as a new one, or
+ * nothing (Escape, the close box).
+ */
+export async function askTandaDrop(name: string): Promise<"update" | "addNew" | "cancel"> {
+  const answer = await message(
+    `This tanda is saved in the library as ${name}. Update ${name} with it, or add it as a new tanda?`,
+    {
+      title: "Add to Library",
+      kind: "info",
+      // Left to right: Cancel, Add New Tanda, then Update Existing Tanda.
+      buttons: { yes: UPDATE_EXISTING, no: ADD_NEW, cancel: "Cancel" },
+    },
+  );
+  if (answer === UPDATE_EXISTING) return "update";
+  if (answer === ADD_NEW) return "addNew";
+  return "cancel";
 }
 
 /** "Replace [tanda name] in the library with this tanda?" (writing changes back). */

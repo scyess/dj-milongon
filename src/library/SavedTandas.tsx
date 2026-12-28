@@ -4,7 +4,7 @@ import { PreviewButton } from "../player/PreviewButton";
 import { classNames } from "../shared/classNames";
 import "../shared/trackCells.css";
 import { describeTime } from "../shared/duration";
-import { prepareTandaDrag } from "./ownWindow";
+import { isOwnWindow, prepareTandaDrag } from "./ownWindow";
 import { RowDragLabel } from "./RowDragLabel";
 import { useSavedTandasStore } from "./savedTandasStore";
 import { useRowDrag, type DragStart } from "./useRowDrag";
@@ -25,8 +25,8 @@ function details(tanda: SavedTandaView): string {
 }
 
 /**
- * The library's Tandas tab: the tandas the DJ saved from a milonga
- * ("💾→📚"), by name, orchestra and genre. Each opens to show its tracks
+ * The library's Tandas tab: the tandas the DJ saved from a milonga (a
+ * tanda's right-click menu, or one dragged into the library), by name, orchestra and genre. Each opens to show its tracks
  * (each with 🎧, to preview it on the headphones), goes with × (asking
  * first), and is dragged into the milonga, where it's
  * always a new tanda. They aren't renamed or changed here: that's done in
@@ -41,7 +41,8 @@ export function SavedTandas() {
   if (tandas.length === 0) {
     return (
       <p className="library-empty">
-        No saved tandas yet. Save one from a milonga with 💾→📚 in its tanda tab.
+        No saved tandas yet. To save one, right-click a tanda&apos;s header in the milonga and
+        choose “Add New to Library…”{isOwnWindow() ? "" : ", or drag the tanda onto the library"}.
       </p>
     );
   }

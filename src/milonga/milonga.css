@@ -82,6 +82,8 @@
 .tanda-header h3 {
   min-width: 0;
   overflow: hidden;
+  /* Not where it's dragged from (renamed by a click); clicked, it selects the tanda. */
+  cursor: pointer;
 }
 
 .rename-field {
@@ -507,8 +509,9 @@
 
 /* --- selection and dragging --- */
 
+/* Clicked to select it, and dragged from anywhere but its name and buttons. */
 .tanda-header {
-  cursor: pointer;
+  cursor: grab;
 }
 
 .tanda.selected {
@@ -551,7 +554,20 @@
   outline: 2px solid var(--accent);
 }
 
-/* A tanda's ▾ (open) or ▸ (folded), before its handle. */
+/* ⠿: the keyboard's way to move a tanda (Tab to it, Space, the arrows,
+   Space), and what a screen reader names. The mouse drags the header
+   itself, so it shows only while the keyboard is on it (the owner's,
+   2026-12-28); out of the flex row meanwhile, so it takes no room. */
+.tanda-header .drag-handle:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A tanda's ▾ (open) or ▸ (folded), first in its header. */
 .tanda-fold {
   all: unset;
   cursor: pointer;
@@ -1102,26 +1118,24 @@
   justify-content: space-between;
 }
 
-/* 💾→📚 on the Tanda tab and the tanda's card: off while saved and
-   unchanged; accent, with ●, once changed since. */
-.save-to-library.changed {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-/* On the tanda's card: left of its time, pushing both to the right. */
-.tanda-save {
+/* 📚 on a tanda's header: saved in the library; ● once changed since.
+   Left of its time, pushing both to the right. */
+.tanda-library {
+  flex: none;
   margin-left: auto;
-}
-
-.tanda-save .save-to-library {
-  padding: 0 6px;
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
-.tanda-save + .tanda-time,
-.tanda-save + .tanda-remove {
+.tanda-library-dot {
+  margin-left: 3px;
+  color: var(--accent);
+  font-size: 18px;
+  line-height: 0;
+}
+
+.tanda-library + .tanda-time,
+.tanda-library + .tanda-remove {
   margin-left: 0;
 }
 

@@ -1,5 +1,6 @@
 //! The library's saved tandas (its Tandas tab, milestone 11): tandas the
-//! DJ saved from a milonga ("💾→📚"), to put in other milongas. Kept in
+//! DJ saved from a milonga (a tanda's menu, or one dropped into the
+//! library), to put in other milongas. Kept in
 //! `saved.tandas` beside the library's file, in the milonga file's format
 //! for a tanda (the same Rust type, the same version: `milonga::file`).
 //!

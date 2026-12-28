@@ -37,6 +37,24 @@ pub struct LibraryChanged {
     pub added: u32,
 }
 
+/// Sent to the library's own window with a file's path: "Show in Library"
+/// (milestone 18, item 4), from the milonga in the main window. It shows
+/// the track there, selected; Rust has brought the window to the front.
+pub const LIBRARY_REVEAL_EVENT: &str = "library-reveal";
+
+/// Where "Show in Library" shows a track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum LibraryReveal {
+    /// The library hasn't the file (a missing one it never had).
+    NotInLibrary,
+    /// In the main window, beside the milonga: its page shows it.
+    Here,
+    /// In the library's own window, told (and brought to the front).
+    InItsWindow,
+}
+
 /// The library, for the Tracks tab.
 #[tauri::command]
 pub async fn library_view<R: Runtime>(app: AppHandle<R>) -> Result<LibraryView, CommandError> {
@@ -46,6 +64,55 @@ pub async fn library_view<R: Runtime>(app: AppHandle<R>) -> Result<LibraryView, 
         Ok(view)
     })
     .await
+}
+
+/// Whether the library has the file at `path`: the milonga's "Show in
+/// Library" is off for one it hasn't.
+#[tauri::command]
+pub async fn library_has<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+) -> Result<bool, CommandError> {
+    blocking(app, move |state| {
+        Ok(state.library_locked()?.contains(&path))
+    })
+    .await
+}
+
+/// "Show in Library" from the milonga: the track at `path` shown in the
+/// library, selected. In its own window, if open: told there, and the
+/// window brought to the front; else the main window's page shows it.
+#[tauri::command]
+pub async fn library_reveal<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+) -> Result<LibraryReveal, CommandError> {
+    let asked = path.clone();
+    let has = blocking(app.clone(), move |state| {
+        Ok(state.library_locked()?.contains(&asked))
+    })
+    .await?;
+    if !has {
+        return Ok(LibraryReveal::NotInLibrary);
+    }
+    // No lock held: the window's calls answer from the main thread.
+    let Some(window) = app.get_webview_window(LIBRARY_WINDOW) else {
+        return Ok(LibraryReveal::Here);
+    };
+    // To that window only: no other hears it (the display window mustn't).
+    app.emit_to(LIBRARY_WINDOW, LIBRARY_REVEAL_EVENT, &path)
+        .map_err(window_error)?;
+    // Shown there whether or not it comes forward (minimized, it's restored).
+    if let Err(err) = window
+        .unminimize()
+        .and_then(|()| window.show())
+        .and_then(|()| window.set_focus())
+    {
+        app.state::<AppState>()
+            .problems()
+            .record("bringing the library forward", err);
+    }
+    Ok(LibraryReveal::InItsWindow)
 }
 
 /// The files the open milonga refers to, which the library marks.

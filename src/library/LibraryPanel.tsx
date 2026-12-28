@@ -3,6 +3,7 @@ import { onFileDrop } from "../ipc/fileDrop";
 import { onLibraryChanged, onLibraryFilter, onMilongaFiles } from "../ipc/library";
 import { classNames } from "../shared/classNames";
 import { OWN_DROP_ATTRIBUTE, OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
+import { TANDA_DROP_ATTRIBUTE, useTandaDropStore } from "../shared/tandaDrop";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { listening, listenThenAsk } from "../shared/listening";
 import { FilterBar } from "./FilterBar";
@@ -56,6 +57,8 @@ export function LibraryPanel({ id }: { id: string }) {
   const saved = useSavedTandasStore((s) => s.tandas);
   const savedError = useSavedTandasStore((s) => s.error);
   const windowError = useLibraryWindowStore((s) => s.error);
+  /** A tanda dragged from the milonga is over the library. */
+  const tandaOver = useTandaDropStore((s) => s.over);
   // A preview that failed (a file gone): the main window's player bar says
   // so; the library's own window has none.
   const previewError = usePlayerStore((s) => (isOwnWindow() ? s.error : null));
@@ -185,17 +188,28 @@ export function LibraryPanel({ id }: { id: string }) {
 
   if (collapsed && !own) {
     return (
-      <FoldStrip id={id} name="Library" icon="📚" onOpen={() => fold(false)} button={toggle} />
+      <FoldStrip
+        id={id}
+        name="Library"
+        icon="📚"
+        onOpen={() => fold(false)}
+        button={toggle}
+        // A tanda dragged from the milonga goes into the library here too.
+        dropArea={{ attribute: TANDA_DROP_ATTRIBUTE, over: tandaOver }}
+      />
     );
   }
 
   return (
     <aside
       ref={panel}
-      className={classNames("library-panel", dropHover && "drop-hover")}
+      className={classNames("library-panel", (dropHover || tandaOver) && "drop-hover")}
       id={id}
       aria-label="Library"
       {...{ [OWN_DROP_ATTRIBUTE]: "", [OWN_KEYS_ATTRIBUTE]: "", [LIBRARY_ATTRIBUTE]: "" }}
+      // A tanda dragged from the milonga goes into the library anywhere in
+      // it (beside the milonga: never in its own window).
+      {...(own ? {} : { [TANDA_DROP_ATTRIBUTE]: "" })}
       onFocus={onFocus}
       onBlur={onBlur}
       onKeyDown={onKeyDown}

@@ -4,7 +4,7 @@ import { showTrackMenu } from "./contextMenu";
 
 type Item = { text: string; enabled?: boolean; handler?: { onmessage?: () => void } };
 
-const actions = () => ({ onMetadata: vi.fn(), onCopyPath: vi.fn(), onFindBpm: vi.fn() });
+const actions = () => ({ metadata: vi.fn(), copyPath: vi.fn(), findBpm: vi.fn() });
 
 describe("a library track's right-click menu", () => {
   it("is made once for each set of items on, and acts for the track it was last shown for", async () => {
@@ -14,9 +14,10 @@ describe("a library track's right-click menu", () => {
       "plugin:menu|popup": () => null,
     });
     const [first, second, third] = [actions(), actions(), actions()];
-    await showTrackMenu({ metadata: true, findBpm: true }, first);
-    await showTrackMenu({ metadata: false, findBpm: false }, second, { x: 40, y: 120 });
-    await showTrackMenu({ metadata: true, findBpm: true }, third);
+    const on = { metadata: true, copyPath: true, findBpm: true };
+    await showTrackMenu(on, first);
+    await showTrackMenu({ ...on, metadata: false, findBpm: false }, second, { x: 40, y: 120 });
+    await showTrackMenu(on, third);
 
     const made = calls.filter((c) => c.cmd === "plugin:menu|new");
     expect(made).toHaveLength(2);
@@ -40,10 +41,10 @@ describe("a library track's right-click menu", () => {
 
     // Chosen: for the track (and selection) it was last shown for.
     for (const item of items[0]) item.handler?.onmessage?.();
-    expect(third.onMetadata).toHaveBeenCalledOnce();
-    expect(third.onCopyPath).toHaveBeenCalledOnce();
-    expect(third.onFindBpm).toHaveBeenCalledOnce();
-    expect(first.onMetadata).not.toHaveBeenCalled();
-    expect(first.onFindBpm).not.toHaveBeenCalled();
+    expect(third.metadata).toHaveBeenCalledOnce();
+    expect(third.copyPath).toHaveBeenCalledOnce();
+    expect(third.findBpm).toHaveBeenCalledOnce();
+    expect(first.metadata).not.toHaveBeenCalled();
+    expect(first.findBpm).not.toHaveBeenCalled();
   });
 });

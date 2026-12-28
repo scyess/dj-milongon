@@ -30,6 +30,7 @@ import {
   layoutOf,
   moveAcross,
   NEW_TANDA_ID,
+  onLibrary,
   parseId,
   rowsDrop,
   tandaId,
@@ -51,6 +52,29 @@ import { COLUMNS } from "../shared/trackColumns";
 import { TANDA_COLUMNS } from "./tandaColumns";
 import { TandaBlock } from "./TandaBlock";
 import type { ItemId } from "../ipc/bindings/ItemId";
+import { tandaDropped, useTandaDropStore } from "../shared/tandaDrop";
+import { clickMode } from "../shared/clickMode";
+import { dropIntoLibrary } from "./libraryDrop";
+import { SaveToLibraryDialog } from "./SaveToLibrary";
+
+/**
+ * dnd-kit's pointer sensor, but never for a Ctrl-click on a Mac: a
+ * right-click there (a menu opens), which WebKit sends as the main
+ * button's press. Left waiting, a drag would start once the menu had
+ * taken the release and the mouse moved, no button held. (The library's
+ * rows leave it alone too: `useRowDrag`.) As in Java, a subclass hides
+ * the static it redefines.
+ */
+class MilongaPointerSensor extends PointerSensor {
+  static activators: typeof PointerSensor.activators = [
+    {
+      eventName: "onPointerDown",
+      handler: (event, options) =>
+        clickMode(event.nativeEvent) !== null &&
+        PointerSensor.activators[0].handler(event, options),
+    },
+  ];
+}
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 
@@ -63,9 +87,9 @@ type Props = {
 /**
  * The tandas and cortina slots, with drag and drop: tracks within and between
  * tandas and into cortina slots, cortinas into tandas, several selected rows
- * together, tandas by their handle. Rust applies each move; while dragging,
- * a local `layout` previews where one track will land, and a line where a
- * cortina or several rows will.
+ * together, tandas by their headers (or into the library beside it). Rust
+ * applies each move; while dragging, a local `layout` previews where one
+ * track will land, and a line where a cortina or several rows will.
  */
 // Memoized: dragging the side panel's border re-renders the pane on every
 // pointer move, and the list doesn't change with it.
@@ -93,7 +117,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
 
   const sensors = useSensors(
     // A small distance before dragging starts, so a click still selects.
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(MilongaPointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: keyboardCoordinates }),
   );
 
@@ -117,6 +141,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
     setInsertion(null);
     setDragging(false);
     setSeveral(null);
+    useTandaDropStore.setState({ over: false });
   };
 
   /** Where a cortina or rows dragged now would land (the pointer's half of the track it's over). */
@@ -128,7 +153,16 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
     );
 
   const onDragMove = (event: DragMoveEvent) => {
-    if (parseId(event.active.id)?.kind !== "cortina" && !several) return;
+    const dragged = parseId(event.active.id);
+    if (dragged?.kind === "tanda") {
+      // Over the library (beside the milonga): it shows it. An empty tanda
+      // can't be saved.
+      const over =
+        onLibrary(event.collisions) && (view.tandas[dragged.index]?.tracks.length ?? 0) > 0;
+      if (useTandaDropStore.getState().over !== over) useTandaDropStore.setState({ over });
+      return;
+    }
+    if (dragged?.kind !== "cortina" && !several) return;
     const next = landing(event);
     setInsertion((current) =>
       current?.tanda === next?.tanda && current?.index === next?.index ? current : next,
@@ -161,7 +195,7 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
     }
   };
 
-  const onDragEnd = async ({ active, over }: DragEndEvent) => {
+  const onDragEnd = async ({ active, over, collisions }: DragEndEvent) => {
     const id = String(active.id);
     const overId = over ? String(over.id) : null;
     const dragged = parseId(id);
@@ -173,6 +207,20 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
       const preferences = usePreferencesStore.getState();
       const next = columnDrop(preferences.preferences.trackColumns, id, overId);
       if (next) await preferences.change({ trackColumns: [...next] });
+      return;
+    }
+    // A tanda let go over the library: into it, the milonga left as it is;
+    // the library shows its saved tandas. (An empty one goes back.)
+    if (dragged?.kind === "tanda" && onLibrary(collisions)) {
+      const tanda = view.tandas[dragged.index];
+      reset();
+      if (!tanda || tanda.tracks.length === 0) return;
+      // Taken where it was let go: no flying back.
+      setMoved(true);
+      tandaDropped();
+      void dropIntoLibrary(tanda).catch((err: unknown) =>
+        console.error("The tanda couldn't go into the library:", err),
+      );
       return;
     }
     let change: Edit | null;
@@ -275,6 +323,8 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
           <div className="drag-preview">{view.cortinas[active.slot]?.track.title}</div>
         )}
       </DragOverlay>
+      {/* A tanda's "Add New to Library" (its menu, or dropped into the library). */}
+      <SaveToLibraryDialog view={view} />
     </DndContext>
   );
 });

@@ -16,6 +16,7 @@ import {
   moveAcross,
   parseId,
   NEW_TANDA_ID,
+  onLibrary,
   tandaMoveEdit,
   trackDrop,
   trackMoveEdit,
@@ -196,6 +197,32 @@ describe("collision", () => {
       droppableContainers: [...rects.keys()].map((id) => ({ id })),
       pointerCoordinates: { x: 50, y: pointerY },
     } as unknown as Parameters<CollisionDetection>[0]).map((c) => c.id);
+
+  it("leaves a tanda dragged over the library to it", () => {
+    // The library, beside the milonga on its right here.
+    const overLibrary = (x: number) => x >= 300;
+    const at = (x: number, y: number | null = 50, active = "tanda:1") =>
+      collisionFor(
+        false,
+        overLibrary,
+      )({
+        active: { id: active },
+        collisionRect: rect(40),
+        droppableRects: rects,
+        droppableContainers: [...rects.keys()].map((id) => ({ id })),
+        pointerCoordinates: y === null ? null : { x, y },
+      } as unknown as Parameters<CollisionDetection>[0]);
+    expect(onLibrary(at(350))).toBe(true);
+    // None of the milonga's: its tandas go back meanwhile.
+    expect(at(350).map((c) => c.id)).not.toContain("tanda:0");
+    expect(onLibrary(at(150))).toBe(false);
+    expect(at(150).map((c) => c.id)).toEqual(["tanda:0"]);
+    // Moved with the keyboard, there's no pointer: among the tandas.
+    expect(onLibrary(at(350, null))).toBe(false);
+    // A track is never dropped into the library.
+    expect(onLibrary(at(350, 50, "track:0:0"))).toBe(false);
+    expect(onLibrary(null)).toBe(false);
+  });
 
   it("drops a track in the new-tanda zone only while the pointer is in it", () => {
     expect(collide("track:0:0", 150)).toEqual(["newTanda"]);

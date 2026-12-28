@@ -165,6 +165,8 @@ pub fn app<R: Runtime>(
             commands::milonga::milonga_repair,
             commands::milonga::repair_folder,
             commands::library::library_view,
+            commands::library::library_has,
+            commands::library::library_reveal,
             commands::metadata::track_metadata,
             commands::metadata::track_metadata_write,
             commands::metadata::track_metadata_custom,

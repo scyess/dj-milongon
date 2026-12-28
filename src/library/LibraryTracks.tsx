@@ -179,6 +179,17 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
     if (cursorIndex >= 0 && scroller.current) reveal(scroller.current, cursorIndex);
   }, [moves, cursorIndex]);
 
+  // "Show in Library": once its track is in the list (the library opened,
+  // the missing shown), into view, and the keyboard here. After the
+  // filter's going back to the top, above.
+  const revealing = useLibraryStore((s) => s.revealing);
+  useEffect(() => {
+    if (revealing === null || revealing !== cursor || cursorIndex < 0 || !scroller.current) return;
+    reveal(scroller.current, cursorIndex);
+    table.current?.focus({ preventScroll: true });
+    useLibraryStore.setState({ revealing: null });
+  }, [revealing, cursor, cursorIndex]);
+
   const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
     // Taken already (Escape ending a drag), or a header's (sorting, moving
     // its column): the list's keys are the list's own (from a row's 🎧

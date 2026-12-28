@@ -7,6 +7,9 @@ import { onEditMenu, onFileMenu } from "./ipc/milonga";
 import { onCloseRequested } from "./ipc/window";
 import { libraryTakesUndo } from "./library/focus";
 import { useLibraryStore, whenMilongaChanges } from "./library/libraryStore";
+import { revealTrack, showSavedTandas } from "./library/reveal";
+import { whenShownHere } from "./shared/showInLibrary";
+import { whenTandaDropped } from "./shared/tandaDrop";
 import { useOtherWindow } from "./library/useOtherWindow";
 import { onMilongaChanged } from "./ipc/libraryWindow";
 import { WithLibrary } from "./library/WithLibrary";
@@ -133,6 +136,10 @@ function App() {
   useEffect(() => {
     const reread = () => void useMilongaStore.getState().reread();
     whenMilongaChanges(reread);
+    // "Show in Library" from the milonga, the library beside it.
+    whenShownHere(revealTrack);
+    // A tanda dragged from the milonga into the library beside it.
+    whenTandaDropped(showSavedTandas);
     return listening(onMilongaChanged(reread));
   }, []);
 

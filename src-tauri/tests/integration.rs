@@ -787,6 +787,7 @@ fn a_tanda_saved_to_the_library_goes_into_the_milonga_again_linked() {
     let tanda = view["tandas"][0]["id"].clone();
     let saving = json!({
         "tanda": tanda, "name": "Pugliese 44", "orchestra": null, "genre": null, "replace": false,
+        "asNew": false,
     });
     let done = invoke(&main, "tanda_to_library", saving).unwrap();
     assert_eq!(done["kind"], "done");
@@ -865,6 +866,31 @@ fn the_library_pops_out_into_its_own_window_and_drags_a_saved_tanda_back() {
         Ok(json!([track]))
     );
 
+    // "Show in Library" from the milonga: told to the library's own window
+    // only (not the main window, nor any other); a file it hasn't, nowhere.
+    let (revealed, leaked) = (
+        events(&library, "library-reveal"),
+        events(&main, "library-reveal"),
+    );
+    assert_eq!(
+        invoke(&main, "library_has", json!({ "path": track })),
+        Ok(json!(true))
+    );
+    assert_eq!(
+        invoke(&main, "library_reveal", json!({ "path": track })),
+        Ok(json!("inItsWindow"))
+    );
+    assert_eq!(next(&revealed), json!(track));
+    assert_eq!(
+        invoke(
+            &main,
+            "library_reveal",
+            json!({ "path": "/nowhere/else.mp3" })
+        ),
+        Ok(json!("notInLibrary"))
+    );
+    assert!(leaked.try_recv().is_err());
+
     // The filter set in one window: the other hears it, and asks for it.
     let filtered = events(&library, "library-filter");
     let filter =
@@ -877,7 +903,7 @@ fn the_library_pops_out_into_its_own_window_and_drags_a_saved_tanda_back() {
     // dropped on the milonga, goes in as the saved tanda.
     let saving = json!({
         "tanda": view["tandas"][0]["id"], "name": "Pugliese 44",
-        "orchestra": null, "genre": null, "replace": false,
+        "orchestra": null, "genre": null, "replace": false, "asNew": false,
     });
     invoke(&main, "tanda_to_library", saving).unwrap();
     let id = invoke(&library, "saved_tandas", json!({})).unwrap()[0]["id"].clone();

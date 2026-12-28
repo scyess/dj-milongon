@@ -17,6 +17,7 @@ import { isRowSelected } from "./rows";
 import "../shared/trackCells.css";
 import { PlayingMark } from "./PlayingMark";
 import { useHighlightStore } from "./highlightStore";
+import { openTrackMenu } from "./trackMenu";
 
 type Props = {
   cortina: TrackView | null;
@@ -86,6 +87,15 @@ export function CortinaSlot({ cortina, slot, id, hovered }: Props) {
         const mode = clickMode(event);
         if (cortina && mode) clickRow({ kind: "cortina", slot }, mode);
         else if (mode === "only") select({ kind: "cortina", slot });
+      }}
+      // A cortina's "Show in Library"; an empty slot has no menu.
+      onContextMenu={(event) => {
+        if (!cortina) return;
+        openTrackMenu(
+          event,
+          cortina.track.path,
+          () => !selected && clickRow({ kind: "cortina", slot }, "only"),
+        );
       }}
       // As for a track (the same setting): plays the milonga from this
       // cortina, as its "Play from here" button does; not for a missing

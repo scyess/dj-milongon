@@ -18,6 +18,7 @@ import { isRowSelected } from "./rows";
 import "../shared/trackCells.css";
 import { ExtraCell } from "../notes/ExtraCell";
 import { PlayingMark } from "./PlayingMark";
+import { openTrackMenu } from "./trackMenu";
 
 /** What in a row is its own: a press or double-click there isn't the row's. */
 const CONTROLS = "button, input, textarea, .comment-area";
@@ -151,6 +152,10 @@ export function TrackRow({
         const mode = clickMode(event);
         if (row && mode) clickRow(row, mode);
       }}
+      // "Show in Library"; a row not selected is selected, alone.
+      onContextMenu={(event) =>
+        openTrackMenu(event, track.path, () => row && !selected && clickRow(row, "only"))
+      }
       // A setting (on by default): selects the track and plays the milonga
       // from it, exactly as its "Play from here" button does, even while
       // another track plays. Not for a missing file (that button is off

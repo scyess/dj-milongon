@@ -1,3 +1,4 @@
+import type { PointerEventHandler } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import {
   horizontalListSortingStrategy,
@@ -19,7 +20,9 @@ import { withSelectionKey } from "../shared/clickMode";
 import { describeTime } from "../shared/duration";
 import { useMilongaStore } from "./milongaStore";
 import { TandaName } from "./TandaName";
-import { SaveToLibrary } from "./panel/SaveToLibrary";
+import { askToUpdate, LibraryMark, requestAddNew } from "./SaveToLibrary";
+import { showTandaMenu } from "../ipc/contextMenu";
+import { menuPlace } from "../shared/menuPlace";
 import { TrackRow } from "./TrackRow";
 import { useShallow } from "zustand/react/shallow";
 import { usePreferencesStore } from "../settings/preferencesStore";
@@ -46,6 +49,9 @@ type Props = {
   /** Several rows are dragged: the tracks stay put (a line shows where they'd land). */
   still?: boolean;
 };
+
+/** What on a tanda's header isn't where it's dragged from: its name, its buttons. */
+const NOT_A_HANDLE = "h3, button, input";
 
 /**
  * One tanda: its derived header, then its tracks in play order. Both can be
@@ -83,6 +89,7 @@ export function TandaBlock({
   // preference changed, and every tanda would redraw.
   const columns = usePreferencesStore(useShallow((s) => s.preferences.trackColumns));
   const columnMenu = useColumnMenu(TANDA_COLUMNS, "Tanda columns");
+  const link = tanda.libraryLink ?? null;
 
   const { info } = tanda;
   const header = [info.orchestra, info.singer, info.years, info.genre, info.style].filter(Boolean);
@@ -117,6 +124,32 @@ export function TandaBlock({
         className="tanda-header"
         // Tandas are selected alone (the owner's rule): with Shift or ⌘, nothing.
         onClick={(event) => !withSelectionKey(event) && select({ kind: "tanda", index })}
+        // Dragged from anywhere on it (the owner's, 2026-12-28), but its
+        // name (renamed by a click) and its buttons; ⠿ is the keyboard's. A click still
+        // selects: the drag starts only once the pointer has moved.
+        onPointerDown={(event) => {
+          if (event.target instanceof Element && event.target.closest(NOT_A_HANDLE)) return;
+          (listeners?.onPointerDown as PointerEventHandler | undefined)?.(event);
+        }}
+        // Its menu (milestone 18, item 3): into the library. The tanda is
+        // selected, as a library track right-clicked is.
+        onContextMenu={(event) => {
+          // Renaming it: the field's own menu.
+          if (event.target instanceof Element && event.target.closest("input")) return;
+          event.preventDefault();
+          select({ kind: "tanda", index });
+          // An empty tanda can't be saved, nor written back (Rust refuses it).
+          const saveable = tanda.tracks.length > 0;
+          const update = () =>
+            void askToUpdate(tanda).catch((err: unknown) =>
+              console.error("The tanda couldn't be updated in the library:", err),
+            );
+          void showTandaMenu(
+            { addNew: saveable, update: saveable && link?.changed === true },
+            { addNew: () => requestAddNew(tanda.id), update },
+            menuPlace(event),
+          ).catch((err: unknown) => console.error("The tanda's menu couldn't open:", err));
+        }}
       >
         <button
           type="button"
@@ -149,11 +182,7 @@ export function TandaBlock({
         {playingHere && <PlayingMark />}
         <span className="tanda-info">{header.join(" · ")}</span>
         {folded && <FoldedCount tracks={tanda.tracks} />}
-        {/* Its clicks, and its dialog's (a portal, still inside in React's
-            tree), aren't the header's: they'd select the tanda. */}
-        <span className="tanda-save" onClick={(e) => e.stopPropagation()}>
-          <SaveToLibrary tanda={tanda} />
-        </span>
+        {link && <LibraryMark link={link} />}
         {tanda.tracks.length > 0 && (
           <span className="tanda-time" title={time.note ?? undefined}>
             {time.text}

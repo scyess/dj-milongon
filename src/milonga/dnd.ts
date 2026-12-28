@@ -16,9 +16,12 @@ import { moveItem } from "../shared/arrays";
 import { moveOnto } from "../shared/arrays";
 import { sidewaysOnly } from "../shared/columnDrag";
 import { isColumn } from "../shared/trackColumns";
+import { overTandaDrop } from "../shared/tandaDrop";
 
 /**
- * Drag and drop inside the milonga, as pure functions over string ids.
+ * Drag and drop inside the milonga, as pure functions over string ids
+ * (the library's place on the page asked of `overTandaDrop`, which the
+ * tests replace).
  *
  * dnd-kit identifies draggables and drop zones by id:
  * - `track:T:I` a track, by its position in the view when the drag started;
@@ -70,8 +73,20 @@ export function parseId(id: string | number | null): DragId | null {
 }
 
 /**
+ * A tanda's drag over the library beside the milonga: no drop zone of the
+ * milonga's (its tandas go back to their places meanwhile), and a drop
+ * there goes into the library (`onLibrary`).
+ */
+export const LIBRARY_DROP_ID = "library";
+
+/** Whether a drag's `collisions` say it's over the library (a tanda's). */
+export function onLibrary(collisions: { id: string | number }[] | null): boolean {
+  return collisions?.[0]?.id === LIBRARY_DROP_ID;
+}
+
+/**
  * Only consider drop zones of the kind being dragged: tandas land among
- * tandas; tracks among tracks and track areas, or in a cortina slot, the
+ * tandas, unless the pointer is over the library (`onLibrary`); tracks among tracks and track areas, or in a cortina slot, the
  * new-tanda zone or a gap above a tanda when the pointer is in it (otherwise
  * the nearest track would always win); cortinas among tracks too, but only
  * while the pointer is in a tanda: let go anywhere else (its own slot, say,
@@ -80,7 +95,11 @@ export function parseId(id: string | number | null): DragId | null {
  * the pointer is in, or a new tanda; never a slot (it holds one).
  */
 export const collisionFor =
-  (several: boolean): CollisionDetection =>
+  (
+    several: boolean,
+    /** Whether a point in the window is over the library (the page's: `overTandaDrop`). */
+    overLibrary: (x: number, y: number) => boolean = overTandaDrop,
+  ): CollisionDetection =>
   (args) => {
     const dragging = parseId(args.active.id)?.kind;
     const only = (...kinds: string[]) =>
@@ -98,7 +117,11 @@ export const collisionFor =
       if (inTanda.length === 0) return [];
       return closestCorners({ ...args, droppableContainers: only("track", "tracks") });
     }
-    if (dragging === "tanda") return closestCenter({ ...args, droppableContainers: only("tanda") });
+    if (dragging === "tanda") {
+      const pointer = args.pointerCoordinates;
+      if (pointer && overLibrary(pointer.x, pointer.y)) return [{ id: LIBRARY_DROP_ID }];
+      return closestCenter({ ...args, droppableContainers: only("tanda") });
+    }
     if (dragging === "column") {
       // Among its own tanda's headers.
       const headers = args.droppableContainers.filter((c) => sameHeaderRow(args.active.id, c.id));

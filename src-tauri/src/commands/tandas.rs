@@ -1,7 +1,7 @@
 //! Commands for the library's saved tandas (its Tandas tab, milestone 11):
-//! listing them, saving a milonga's tanda as one ("💾→📚"), removing one,
-//! putting one in the milonga. Thin wiring: the rules are in
-//! `tandas_state.rs`.
+//! listing them, saving a milonga's tanda as one (its menu, or a drop into
+//! the library), removing one, putting one in the milonga. Thin wiring:
+//! the rules are in `tandas_state.rs`.
 
 use super::milonga::milonga_changed;
 use super::tandas_state::{SavedTandaView, TandaSaving};
@@ -21,10 +21,11 @@ pub async fn saved_tandas<R: Runtime>(
     blocking(app, |state| state.saved_tandas_view()).await
 }
 
-/// Saves the milonga's tanda `tanda` to the library ("💾→📚", after its
-/// dialog): its name, and orchestra and genre as overrides (null: as
+/// Saves the milonga's tanda `tanda` to the library (after "Add New to
+/// Library", or "Update in Library"): its name, and orchestra and genre as overrides (null: as
 /// derived). Another saved tanda of that name is replaced only with
-/// `replace` (else "ask").
+/// `replace` (else "ask"). `as_new`: a new saved tanda, even for one
+/// linked ("Add New to Library…").
 #[tauri::command]
 pub async fn tanda_to_library<R: Runtime>(
     app: AppHandle<R>,
@@ -33,6 +34,7 @@ pub async fn tanda_to_library<R: Runtime>(
     orchestra: Option<String>,
     genre: Option<String>,
     replace: bool,
+    as_new: bool,
 ) -> Result<TandaSaving, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
@@ -42,7 +44,7 @@ pub async fn tanda_to_library<R: Runtime>(
             orchestra,
             genre,
         };
-        let saving = state.save_tanda(&mut session, tanda, &as_saved, replace)?;
+        let saving = state.save_tanda(&mut session, tanda, &as_saved, replace, as_new)?;
         if matches!(saving, TandaSaving::Done { .. }) {
             milonga_changed(&handle, state, &session)?;
             emit_pages(&handle, SAVED_TANDAS_EVENT, &());

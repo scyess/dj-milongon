@@ -124,10 +124,11 @@ impl AppState {
     }
 
     /// Saves the open milonga's tanda `id` to the library as the dialog
-    /// set it (`as_saved`): over the saved tanda it's linked to ("Write
-    /// changes back to library"), or as a new one. Another saved tanda of
-    /// the same name is replaced only if `replace` (else the page asks):
-    /// unlinked, it's saved over that one (keeping its id, so the tandas
+    /// set it (`as_saved`): over the saved tanda it's linked to ("Update
+    /// in Library"), or as a new one (`as_new`: "Add New to Library…",
+    /// even for a linked tanda, then linked to the new one). Another saved
+    /// tanda of the same name is replaced only if `replace` (else the page
+    /// asks): unlinked, it's saved over that one (keeping its id, so the tandas
     /// linked to it follow); linked to another, its own copy takes the new
     /// content and that one is removed (as by its ×: tandas linked to it
     /// are no longer). The milonga's tanda takes the name, orchestra and
@@ -139,11 +140,12 @@ impl AppState {
         id: ItemId,
         as_saved: &AsSaved,
         replace: bool,
+        as_new: bool,
     ) -> Result<TandaSaving, CommandError> {
         if !self.library().saves_tandas() {
             return Err(CommandError::TandasNotSaved);
         }
-        let linked = session.linked_id(id)?;
+        let linked = if as_new { None } else { session.linked_id(id)? };
         let clash = (self.library_locked()?.saved())
             .named(&as_saved.name, linked.as_deref())
             .map(|saved| saved.id.clone());
@@ -216,7 +218,7 @@ mod tests {
 
     fn save(state: &AppState, session: &mut Session, id: ItemId, name: &str) -> MilongaView {
         match state
-            .save_tanda(session, id, &as_saved(name), true)
+            .save_tanda(session, id, &as_saved(name), true, false)
             .unwrap()
         {
             TandaSaving::Done { view } => *view,
@@ -307,7 +309,7 @@ mod tests {
         let (state, mut session, a, b) = setup(&dir);
         save(&state, &mut session, a, "Pugliese 44");
         let asked = state
-            .save_tanda(&mut session, b, &as_saved(" pugliese 44 "), false)
+            .save_tanda(&mut session, b, &as_saved(" pugliese 44 "), false, false)
             .unwrap();
         assert!(matches!(asked, TandaSaving::Ask { ref name } if name == "pugliese 44"));
         assert_eq!(names(&state), ["Pugliese 44"], "nothing yet");
@@ -324,7 +326,7 @@ mod tests {
         save(&state, &mut session, a, "Pugliese 44");
         save(&state, &mut session, b, "Di Sarli 41");
         let asked = state
-            .save_tanda(&mut session, a, &as_saved("Di Sarli 41"), false)
+            .save_tanda(&mut session, a, &as_saved("Di Sarli 41"), false, false)
             .unwrap();
         assert!(matches!(asked, TandaSaving::Ask { .. }));
         let view = save(&state, &mut session, a, "Di Sarli 41");
@@ -334,10 +336,29 @@ mod tests {
     }
 
     #[test]
+    fn a_linked_tanda_added_new_is_a_second_copy_linked_to_it_the_first_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, mut session, a, _) = setup(&dir);
+        save(&state, &mut session, a, "Pugliese 44");
+        let first = session.linked_id(a).unwrap().unwrap();
+        // Under its own name: asked first, as any other of that name.
+        let asked = state
+            .save_tanda(&mut session, a, &as_saved("Pugliese 44"), false, true)
+            .unwrap();
+        assert!(matches!(asked, TandaSaving::Ask { .. }));
+        state
+            .save_tanda(&mut session, a, &as_saved("Pugliese 44 (II)"), false, true)
+            .unwrap();
+        assert_eq!(names(&state), ["Pugliese 44", "Pugliese 44 (II)"]);
+        let second = session.linked_id(a).unwrap().unwrap();
+        assert_ne!(first, second, "linked to the new copy");
+    }
+
+    #[test]
     fn nothing_is_saved_while_the_saved_tandas_cant_be() {
         let (state, mut session, a, _) = setup(&tempfile::tempdir().unwrap());
         let unsaved = AppState::for_tests();
-        let refused = unsaved.save_tanda(&mut session, a, &as_saved("Pugliese 44"), false);
+        let refused = unsaved.save_tanda(&mut session, a, &as_saved("Pugliese 44"), false, false);
         assert!(matches!(refused, Err(CommandError::TandasNotSaved)));
         assert_eq!(session.milonga().tanda(0).unwrap().library_id(), None);
         drop(state);
