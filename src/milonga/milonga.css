@@ -22,7 +22,7 @@
   min-width: 0;
 }
 
-/* At the right: "Repair milonga" (grey while no file is missing), "Clear empty tandas",
+/* At the right: "Find missing tracks" (grey while no file is missing), "Clear empty tandas",
    "Reset columns". */
 .milonga-toolbar-end {
   display: flex;

@@ -29,17 +29,10 @@ function repairAction(only?: string): RepairAction {
   };
 }
 
-/** "Repair library", left of "Columns ▾": grey (off) while no track is missing. */
+/** "Find missing tracks", left of "Columns ▾": grey (off) while no track is missing. */
 export function LibraryRepairButton() {
   const missing = useLibraryStore((s) => s.tracks?.some((track) => track.missing) === true);
-  return (
-    <RepairAllButton
-      target="library"
-      label="Repair library"
-      missing={missing}
-      action={repairAction()}
-    />
-  );
+  return <RepairAllButton target="library" missing={missing} action={repairAction()} />;
 }
 
 /** "Repair" after a missing track's MISSING tag: looks for its file only. */

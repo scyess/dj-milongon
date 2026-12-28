@@ -1,7 +1,8 @@
 /* The Repair buttons (shared/repair.tsx): the milonga's and the library's. */
 
-/* "Repair milonga" and "Repair library": a spinner over its words while it searches (they stay,
-   unseen, keeping its width and name). */
+/* "Find missing tracks" (the milonga's and the library's): a spinner over
+   its words while it searches (they stay, unseen, keeping its width and
+   name). */
 .repair-button {
   position: relative;
 }
@@ -16,10 +17,9 @@
   margin: auto;
 }
 
-/* "Repair milonga", "Repair library" and a missing file's "Repair":
-   yellow, to stand out, and the one searching under its spinner. "Repair
-   milonga" or "Repair library" off (nothing missing, or another repair
-   running): the system's own grey button, as "Clear empty tandas" and
+/* "Find missing tracks" and a missing file's "Repair": yellow, to stand
+   out, and the one searching under its spinner. "Find missing tracks" off
+   (nothing missing, or another repair running): the system's own grey button, as "Clear empty tandas" and
    "Reset columns" are. */
 .repair-yellow:is(:enabled, [aria-busy="true"]) {
   border: 1px solid var(--repair-border);

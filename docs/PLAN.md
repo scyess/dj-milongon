@@ -380,11 +380,63 @@ Phase 2 (the owner's `docs/DJ Milongón Phase 2.md`, 2026-12-15): one milestone 
       - README: "Install it" for Linux (`sudo apt install ./….deb`, dnf, the AppImage and FUSE), the Linux folders in Troubleshooting.
     - To check on Ubuntu or Ubuntu Studio: the `.deb` installs with apt, the app is in the menu as "DJ Milongón", plays through each output (both menus list the devices), and the display window opens on a second monitor.
 
+- A small thing before Phase 3 (the owner's, 2026-12-27): "Repair milonga" and "Repair library" now both read "Find missing tracks" (the tooltip still "Try to find missing files"; read out with where each looks, "Find missing tracks in the library", since the two sit side by side; the import notice says "“Find missing tracks” can look for them"). A missing row's "Repair" keeps its name.
+
+Phase 3 (the owner's `docs/DJ Milongón Phase 3.md`, 2026-12-27): one milestone per section, as the document has them. The document holds each item's requirements; the notes under each item are mine (what it touches, what to ask before building). Taken in the order below (Claude's suggestion, agreed by the owner, 2026-12-27), one item at a time, each discussed as it comes up, one commit each, checked in the app before the next.
+
+- **The order (Claude's suggestion, agreed by the owner, 2026-12-27):**
+  1. The Windows bug first (the library's accent bar), as Phase 2 put bugs first. It needs the owner's PC to check.
+  2. Small things that stand alone: the equalizer's dB labels; folding tandas; and the two milonga settings together, the cortina's automatic fade and "Show Next Tanda", since each changes the milonga file (one `schemaVersion` bump for both, not two).
+  3. The column menu, built once in `shared/` for the tandas and the library, with the BpM column (a new column, through the same menu).
+  4. Tandas into the library (the right-click menu, the drag), then the question of keeping 💾→📚.
+  5. The library's own editing and colors: a cell's double-click writing its tag (milestone 15's dialog's writing, reused), the genre colors, and ➡ into the milonga.
+  6. Big libraries: an import's progress and Cancel first, then the 60,000-track discussion, then the file browser (its tag search reads many files, so it needs the progress, the cancelling and whatever the 60,000 discussion settles).
+  7. The milonga's `.zip` export, after step 6 (copying gigabytes of music needs the same progress and Cancel), and after relative paths in the milonga file (another file format change).
+  8. The things to evaluate first: the equalizer's clipping view and reverb, the video background, comparing milongas, and the sound settings Mixxx has (the owner's addition, 2026-12-27).
+
+18. **Milonga pane** (the document's "Milonga Pane").
+    1. Folding a tanda into its header bar. To ask: kept in the milonga file or only for the run (I'd say only for the run: a view, like the side panel's tab); "fold all / open all"; a track dropped on a folded tanda goes to its end.
+    2. Columns from a right-click on the column headers, in place of "Columns ▾", several chosen before it closes, the columns changing as each is checked. The system's own menus (macOS, Windows) close at each click, so this is the page's own popup, as "Columns ▾" is now (which already changes the columns as each is checked): no new library, nothing fragile. Shared by the tandas and the library (`shared/ColumnPicker.tsx`), "Reset columns" in it too. To ask: does "Columns ▾" go, or stay as well (a right-click is hard to discover)?
+    3. A milonga's tanda into the library two more ways:
+       - A right-click menu on a tanda (the system's own, as the library's tracks have): "Add New to Library" (the save dialog, as 💾→📚 opens), and "Update in Library" for a tanda linked to a saved one.
+       - Dragged onto the library's Tandas tab: "Add New Tanda" or "Update Existing Tanda" for one already saved. Into the library beside the milonga it's a drag within the page; into the library's own window, it's a system drag out of the main window, which nothing does yet (more work: to ask whether the docked library is enough at first).
+       - After these, remind the owner to decide whether 💾→📚 stays.
+
+19. **Equalizer** (the document's "Equalizer").
+    1. The −15 to +15 labelled as dB.
+    2. A better view of clipping about to happen, shown whether the equalizer is on or off, for each band and the pre-amp. To evaluate, with the document's two options and others. What we have: each track's waveform (1000 columns of peak and loudness, the whole sound, not per frequency) and the deck's clip light (the sound after the equalizer and the volume, as it plays). The catch for both options: how high a band can go before clipping depends on how much of the track is in that band, which the waveform doesn't hold. A whole-track measure through the equalizer's settings (decoded in the background, as the waveforms are; about a second's work a track) would give the track's true peak after the equalizer, so how far the pre-amp can go exactly; per band, it would need each band's share measured too. To bring options with their costs before building.
+    3. A small Reverb slider (0, far left, to start). To ask: which output (the main's, the preview's, both); part of the equalizer, following its On/Off, or on its own; saved with the settings as the levels are. The reverb runs on the audio thread, so it's made with all its buffers ahead (nothing allocated or locked while playing).
+
+20. **The milonga's details** (the document's "Details", "Milonga").
+    1. A preset cortina time: after that many seconds a cortina fades by itself (as Fade cortina does: the fade, then 1 s of silence). Per milonga, off by default (new milongas, and files without it); a default number of seconds in Settings, used when it's turned on. A file format change (`schemaVersion`). The waveform's amber band would show where the automatic fade starts.
+    2. "Show Next Tanda" on the display, per milonga, on by default (and for files without it). A file format change too: built together with 1, one bump.
+    3. A video as the display's background, to evaluate first: the three systems' web views play MP4 (H.264) in the page (Linux's needs GStreamer's codecs installed); muted and looped; the content policy opened for the asset protocol's video; its cost while the music plays (the audio has its own thread, so a stutter would be the video's, not the sound's); the side panel's preview too. A file format change (a video beside the image).
+
+21. **The library** (the document's "Library").
+    1. **Bug:** the accent bar (a track the open milonga has) doesn't seem to show on Windows. To look at with the owner's PC (likely the paths' spelling: the library keys Windows paths with `\`, and `milonga-files` may send them otherwise, or a letter case).
+    2. The column menu, as milestone 18's item 2 (one piece of work for both).
+    3. A BpM column, offered but not shown by default. To ask: read from the file's BPM tag (ID3's TBPM, Vorbis's BPM, MP4's tmpo: cheap, read with the tags), or worked out from the audio (a beat detector: much more work, and for tango often wrong). I'd read the tag.
+    4. Tracks colored by genre, the colors chosen in Settings (the default: the text color, as now). The open question answered: one color per genre is enough; the app can keep it legible in both themes, adjusting its lightness (in a perceptual color space, OKLCH) until it contrasts enough with each theme's background, so a yellow stays a yellow, darker on white. To ask: "Cortina" is a genre tag's value here (in the library, a track is a cortina only by its tag)?
+    5. A double-click on a library cell edits that tag in the file, after the usual question. This ends milestone 11's "no editing in the library" (that rule was about edits kept in the library; this writes the file, as the Track Metadata dialog does, and reuses its writing).
+    6. ➡ on each library track's right (outside the columns, always shown; faint but working for a track the milonga has), and ⌘↵ (the document says "to the library": the milonga, surely), putting it into the selected tanda; with none selected, a list of the tandas in order and "New Tanda" at the bottom. This takes up "Later"'s frozen "Add to milonga" idea. To ask: a cortina slot selected, or a track (its tanda?).
+    7. A file browser in the library (a third tab?), to see a file's metadata and preview it before adding it. To discuss: a tab or a window; how it shows folders.
+    8. Its search: by tags, over files not yet imported (an orchestra, say). Reading every file's tags in a folder tree is slow on a big one: kept as the library keeps its tags, read in the background, shown as they come.
+    9. To discuss: 60,000 tracks in the library at once. What to look at: `library.json` (one file, written whole after each change), the startup look at every file, the whole library sent to the page (`library`), the filter's lists, memory; the list already makes only the rows in view.
+    10. A long import shows that it's working (a progress bar), and
+    11. can be cancelled.
+
+22. **The application menu** (the document's "Application Menu").
+    1. Export the milonga as a `.zip` to play anywhere DJ Milongón is: its music files, its background images (every look's), anything else it points to, and a `.milonga` with paths relative to the archive's. Notes: a milonga's paths are absolute today, so a milonga reading relative paths (from its own folder) is a file format change; music is compressed already, so the archive stores it as is (fast), and may be gigabytes (Zip64 past 4 GB); it needs progress and Cancel (milestone 21's 10 and 11); a new dependency (the `zip` crate; its license checked, `licenses/third-party.txt`). To ask: two files of the same name from different folders; the comments and ratings, or saved tandas, along too?
+
+23. **Miscellaneous** (the document's "Miscellaneous").
+    1. To discuss: comparing the open milonga with another `.milonga` file, to see which tracks are in both (what the DJ played before). Options to bring: marking those tracks in the milonga and the library (as the accent bar marks the milonga's), a list of them, or more than one file compared at once (all of last month's).
+    2. To discuss (the owner's addition, 2026-12-27, with a screenshot of Mixxx's Sound Hardware preferences, `docs/images/mixxx advanced options.jpg`): whether to offer Mixxx's Sound API, Sample Rate and Audio Buffer. What to look at: the sound systems cpal (under rodio) offers on each (macOS: Core Audio only; Windows: WASAPI, and ASIO as a build option needing Steinberg's SDK, whose license may not sit with the GPL; Linux: ALSA, and JACK as a build option), so a choice of API may be a Windows and Linux question only; the sample rate a device opens at (44.1 kHz files on a 48 kHz device are resampled: by us, or the system); the buffer's size (cpal can ask for a fixed one: smaller is quicker to answer, larger safer against dropouts; with no live mixing, the app gains little from a small one, so the question may be mostly about dropouts on a slow machine). Asked of the owner when it comes up: what problem it would solve (dropouts, a pro audio interface, a sound card's own driver).
+
 ## Later
 
 Moved out of the milestones by the owner, to come back to.
 
-- An "Add to milonga" button or ⌘↵ in the library (milestone 11, the pop-out): frozen by the owner on 2026-12-24, kept as an idea to review some day, not planned. The open question if it's ever taken up: where added tracks and saved tandas would land (the end of the milonga, after the selection, a new tanda).
+- An "Add to milonga" button or ⌘↵ in the library (milestone 11, the pop-out): frozen by the owner on 2026-12-24, kept as an idea to review some day, not planned. Taken up again in Phase 3 (milestone 21, item 6, the owner's, 2026-12-27). The open question if it's ever taken up: where added tracks and saved tandas would land (the end of the milonga, after the selection, a new tanda).
 
 - Looking up a track's details on MusicBrainz (milestone 10, item 3): shelved on 2026-12-21 while MusicBrainz is overloaded; its decisions and what was learned are under milestone 10, the code on the branch `lookup-musicbrainz`.
 

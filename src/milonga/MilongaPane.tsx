@@ -185,7 +185,7 @@ export function MilongaPane({
       </div>
       {notice && (
         // At the right of the list's column, by the buttons that give most
-        // notices ("Repair milonga", "Clear empty tandas").
+        // notices ("Find missing tracks", "Clear empty tandas").
         <div
           className="milonga-notice-row"
           style={{ gridTemplateColumns: sideColumns(sideWidth, sideCollapsed) }}

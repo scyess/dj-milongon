@@ -96,18 +96,24 @@ function Working({ busy, children }: { busy: boolean; children: ReactNode }) {
 }
 
 /**
- * "Repair milonga" or "Repair library", tooltip "Try to find missing
- * files": yellow, and grey (off) while no file is missing (`missing`).
- * Looks for every missing file.
+ * "Find missing tracks" (the milonga's or the library's; the owner's name,
+ * 2026-12-27), tooltip "Try to find missing files": yellow, and grey (off)
+ * while no file is missing (`missing`). Looks for every missing file. Read
+ * out with where it looks ("Find missing tracks in the library"): the two
+ * are side by side.
  */
+/** Where each looks, in words (its name read out). */
+const WHERE: Record<"milonga" | "library", string> = {
+  milonga: "in the milonga",
+  library: "in the library",
+};
+
 export function RepairAllButton({
   target,
-  label,
   missing,
   action,
 }: {
   target: "milonga" | "library";
-  label: string;
   missing: boolean;
   action: RepairAction;
 }) {
@@ -121,7 +127,9 @@ export function RepairAllButton({
       disabled={off || !missing}
       onClick={(e) => void repair(e.currentTarget)}
     >
-      <Working busy={busy}>{label}</Working>
+      <Working busy={busy}>
+        Find missing tracks <span className="visually-hidden">{WHERE[target]}</span>
+      </Working>
     </button>
   );
 }

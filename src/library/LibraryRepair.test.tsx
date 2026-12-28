@@ -49,7 +49,7 @@ function setup(
   return { user, calls };
 }
 
-const repairAll = () => screen.getByRole("button", { name: "Repair library" });
+const repairAll = () => screen.getByRole("button", { name: "Find missing tracks in the library" });
 const notice = () => document.querySelector(".library-notice")!;
 
 describe("Repair in the library", () => {

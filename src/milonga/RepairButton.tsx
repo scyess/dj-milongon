@@ -28,20 +28,13 @@ function repairAction(only?: ItemId): RepairAction {
 }
 
 /**
- * "Repair milonga", tooltip "Try to find missing files" (milestone 10, item
+ * "Find missing tracks", tooltip "Try to find missing files" (milestone 10, item
  * 4; left of "Clear empty tandas", the owner's, 2026-12-21): yellow, and
  * grey (off) while no file is missing. Looks for every missing file.
  */
 export function RepairButton() {
   const missing = useMilongaStore((s) => hasMissing(s.view));
-  return (
-    <RepairAllButton
-      target="milonga"
-      label="Repair milonga"
-      missing={missing}
-      action={repairAction()}
-    />
-  );
+  return <RepairAllButton target="milonga" missing={missing} action={repairAction()} />;
 }
 
 /**

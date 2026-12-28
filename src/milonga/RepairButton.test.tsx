@@ -20,7 +20,7 @@ function milonga(found = false): MilongaView {
   return makeView({ tandas: [tanda] });
 }
 
-const button = () => screen.queryByRole("button", { name: "Repair milonga" });
+const button = () => screen.queryByRole("button", { name: "Find missing tracks in the milonga" });
 
 describe("Try to find missing files", () => {
   beforeEach(() => {
@@ -44,7 +44,9 @@ describe("Try to find missing files", () => {
       milonga_repair: () => repaired,
     });
     render(<MilongaPane />);
-    await user.click(await screen.findByRole("button", { name: "Repair milonga" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Find missing tracks in the milonga" }),
+    );
 
     expect(await screen.findByText("Repaired 1 of 1 missing file.")).toBeInTheDocument();
     const dialog = calls.find((c) => c.cmd === "plugin:dialog|open");
@@ -69,7 +71,9 @@ describe("Try to find missing files", () => {
       milonga_repair: () => new Promise((resolve) => (answer = resolve)),
     });
     render(<MilongaPane />);
-    await user.click(await screen.findByRole("button", { name: "Repair milonga" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Find missing tracks in the milonga" }),
+    );
     expect(calls.some((c) => c.cmd === "milonga_repair")).toBe(false);
     expect(button()).toHaveAttribute("title", "Try to find missing files");
     expect(button()?.querySelector(".working")).toBeNull();
@@ -99,7 +103,9 @@ describe("Try to find missing files", () => {
       milonga_repair: () => Promise.reject("that folder isn't there any more"),
     });
     render(<MilongaPane />);
-    await user.click(await screen.findByRole("button", { name: "Repair milonga" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Find missing tracks in the milonga" }),
+    );
 
     expect(await screen.findByRole("alert")).toHaveTextContent("that folder isn't there any more");
     expect(button()).toBeEnabled();
@@ -219,7 +225,7 @@ describe("Try to find missing files", () => {
       }),
     });
     render(<MilongaPane />);
-    (await screen.findByRole("button", { name: "Repair milonga" })).focus();
+    (await screen.findByRole("button", { name: "Find missing tracks in the milonga" })).focus();
     await user.keyboard("{Enter}");
 
     expect(await screen.findByText("Repaired 1 of 1 missing file.")).toBeInTheDocument();
@@ -244,7 +250,7 @@ describe("Try to find missing files", () => {
       }),
     });
     render(<MilongaPane />);
-    (await screen.findByRole("button", { name: "Repair milonga" })).focus();
+    (await screen.findByRole("button", { name: "Find missing tracks in the milonga" })).focus();
     await user.keyboard("{Enter}");
 
     expect(await screen.findByText(/1 wasn't found/)).toBeInTheDocument();

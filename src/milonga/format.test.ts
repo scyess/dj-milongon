@@ -53,10 +53,10 @@ describe("describeImport", () => {
       "Imported 1 file: 1 tanda and 0 cortinas.",
     );
     expect(describeImport({ ...counts, missing: 3, skipped: 1 })).toBe(
-      "Imported 48 files: 12 tandas and 11 cortinas. 3 files are missing (Repair milonga can look for them). 1 web address was left out.",
+      "Imported 48 files: 12 tandas and 11 cortinas. 3 files are missing (“Find missing tracks” can look for them). 1 web address was left out.",
     );
     expect(describeImport({ ...counts, missing: 1, skipped: 2 })).toMatch(
-      /1 file is missing \(Repair milonga can look for it\)\. 2 web addresses were left out\.$/,
+      /1 file is missing \(“Find missing tracks” can look for it\)\. 2 web addresses were left out\.$/,
     );
   });
 });

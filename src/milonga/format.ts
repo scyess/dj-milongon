@@ -47,7 +47,7 @@ export function describeImport({
   const notes = [`Imported ${fileCount(tracks)}: ${groups}.`];
   if (missing > 0) {
     notes.push(
-      `${fileCount(missing)} ${missing === 1 ? "is" : "are"} missing (Repair milonga can look for ${missing === 1 ? "it" : "them"}).`,
+      `${fileCount(missing)} ${missing === 1 ? "is" : "are"} missing (“Find missing tracks” can look for ${missing === 1 ? "it" : "them"}).`,
     );
   }
   if (skipped > 0) {
