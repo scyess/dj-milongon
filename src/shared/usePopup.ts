@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent
 import "./popup.css";
 
 /**
- * A popup opened by a button (the library's filter lists, its columns).
+ * A popup opened by a button (the library's filter lists).
  * Opened, the keyboard goes to the popup's first `focusFirst` element.
  * Escape closes it, the keyboard going back to its button; Tabbing out of
  * it, or a press anywhere else, closes it too. `onClose` runs at each

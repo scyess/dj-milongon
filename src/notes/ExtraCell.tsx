@@ -2,10 +2,10 @@ import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import { CommentButton } from "./CommentButton";
 import { RatingStars } from "./RatingStars";
 
-/** The columns added in milestone 11, drawn the same in a tanda and the library. */
+/** The columns added in milestone 11 (and BpM, 21), drawn the same in a tanda and the library. */
 export type ExtraColumn = Extract<
   TrackColumn,
-  "album" | "bitRate" | "path" | "rating" | "comments"
+  "album" | "bitRate" | "bpm" | "path" | "rating" | "comments"
 >;
 
 /** What a track shows in one of the newer columns. */
@@ -14,13 +14,21 @@ export function ExtraCell({
   track,
 }: {
   column: ExtraColumn;
-  track: { path: string; title: string; album: string | null; bitrateKbps: number | null };
+  track: {
+    path: string;
+    title: string;
+    album: string | null;
+    bitrateKbps: number | null;
+    bpm: number | null;
+  };
 }) {
   switch (column) {
     case "album":
       return track.album;
     case "bitRate":
       return track.bitrateKbps ?? null;
+    case "bpm":
+      return track.bpm;
     case "path":
       // Read only; its tooltip shows all of it.
       return (

@@ -88,6 +88,8 @@ pub struct LibraryTrack {
     pub genre: Option<String>,
     pub duration_ms: Option<u32>,
     pub bitrate_kbps: Option<u32>,
+    /// From the file's BPM tag.
+    pub bpm: Option<u32>,
     /// Its file wasn't there when last looked for.
     pub missing: bool,
 }
@@ -286,6 +288,7 @@ impl Library {
                     genre: track.genre.clone(),
                     duration_ms: track.duration_ms,
                     bitrate_kbps: track.bitrate_kbps,
+                    bpm: track.bpm,
                     missing: *missing,
                 })
                 .collect(),
@@ -376,6 +379,7 @@ pub(crate) mod tests {
             genre: Some("Tango".into()),
             duration_ms: Some(180_000),
             bitrate_kbps: None,
+            bpm: None,
             tag_error: None,
             sources: TagSources::default(),
         }

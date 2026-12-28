@@ -8,10 +8,13 @@ export function ResetColumns({
   set,
   title,
   className,
+  onReset,
 }: {
   set: ColumnSet;
   title: string;
   className: string;
+  /** After resetting (the button is then off: where the keyboard goes). */
+  onReset?: () => void;
 }) {
   const usual = useColumnsUsual(set);
   return (
@@ -20,7 +23,10 @@ export function ResetColumns({
       className={className}
       disabled={usual}
       title={title}
-      onClick={() => resetColumns(set)}
+      onClick={() => {
+        resetColumns(set);
+        onReset?.();
+      }}
     >
       Reset columns
     </button>

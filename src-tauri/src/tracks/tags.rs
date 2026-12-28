@@ -251,6 +251,7 @@ pub fn read_track(path: &Path, mapping: &TagMapping) -> Track {
             genre: None,
             duration_ms: None,
             bitrate_kbps: None,
+            bpm: None,
             tag_error: Some(err.to_string()),
             sources: TagSources::default(),
         },
@@ -432,6 +433,25 @@ impl FileTags {
         found
     }
 
+    /// The file's BPM: the decimal one where the format has it (Vorbis'
+    /// `BPM`, iTunes' own), else the whole one (`TBPM`), rounded; for an
+    /// MP4, its `tmpo` atom, a number (which lofty's generic view leaves
+    /// out: only text comes through it). None without one, or one that
+    /// isn't a number from 1 to 999.
+    fn bpm(&self) -> Option<u32> {
+        let text = self.generic.as_ref().and_then(|generic| {
+            [ItemKey::Bpm, ItemKey::IntegerBpm]
+                .into_iter()
+                .flat_map(|key| generic.get_items(key))
+                .filter_map(|item| item.value().text())
+                .find_map(parse_bpm)
+        });
+        text.or_else(|| match &self.native {
+            NativeTag::Mp4(ilst) => mp4_tempo(ilst),
+            _ => None,
+        })
+    }
+
     fn to_track(&self, path: &Path, mapping: &TagMapping) -> Track {
         let millis = self.sound.duration.as_millis();
         // Each field's value, and the tag it came from, apart (`unzip`).
@@ -451,6 +471,7 @@ impl FileTags {
             genre,
             duration_ms: (millis > 0).then(|| u32::try_from(millis).ok()).flatten(),
             bitrate_kbps: (self.sound.kbps > 0).then_some(self.sound.kbps),
+            bpm: self.bpm(),
             tag_error: None,
             sources: TagSources {
                 title: title_source,
@@ -553,6 +574,33 @@ impl NativeTag {
     }
 }
 
+/// An MP4's `tmpo` atom: a whole number, as iTunes and the DJ apps write it
+/// (a signed or unsigned integer, or two bytes of an implicit type), or
+/// text; within 1 to 999.
+fn mp4_tempo(ilst: &Ilst) -> Option<u32> {
+    let atom = ilst.get(&AtomIdent::Fourcc(*b"tmpo"))?;
+    atom.data()
+        .find_map(|data| match data {
+            AtomData::SignedInteger(n) => u32::try_from(*n).ok(),
+            AtomData::UnsignedInteger(n) => Some(*n),
+            AtomData::UTF8(text) => parse_bpm(text),
+            AtomData::Unknown { data, .. } => <[u8; 2]>::try_from(data.as_slice())
+                .ok()
+                .map(|b| u32::from(u16::from_be_bytes(b))),
+            _ => None,
+        })
+        .filter(|bpm| (1..=999).contains(bpm))
+}
+
+/// A BPM tag's value as a whole number: "128", "127.6" (rounded), within
+/// what music has (1 to 999); else none.
+fn parse_bpm(text: &str) -> Option<u32> {
+    let bpm: f64 = text.trim().parse().ok()?;
+    let rounded = bpm.round();
+    // In range: the cast can't truncate (like a checked Java `(int)`).
+    (1.0..=999.0).contains(&rounded).then_some(rounded as u32)
+}
+
 /// Extracts a year from a date tag: `1944`, `1944-05-23`, `23/05/1944`, `c. 1940`.
 ///
 /// Takes the first run of exactly four digits and accepts it only if it's a
@@ -616,6 +664,54 @@ mod tests {
             m4a,
         ];
         (dir, paths)
+    }
+
+    #[test]
+    fn reads_the_bpm_tag_whole_or_decimal_rounded() {
+        use lofty::file::TaggedFileExt;
+        let dir = tempfile::tempdir().unwrap();
+        // MP3: ID3's TBPM, whole. FLAC: Vorbis' BPM, a decimal.
+        for (name, key, value, wanted) in [
+            ("tagged.mp3", ItemKey::IntegerBpm, "128", 128),
+            ("tagged.flac", ItemKey::Bpm, "127.6", 128),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::copy(fixture(name), &path).unwrap();
+            let mut file = lofty::read_from_path(&path).unwrap();
+            let tag = file.primary_tag_mut().unwrap();
+            tag.insert_text(key, value.into());
+            tag.save_to_path(&path, WriteOptions::default()).unwrap();
+            let track = read_track(&path, &TagMapping::default());
+            assert_eq!(track.bpm, Some(wanted), "{name}");
+        }
+        // An M4A's tmpo, a number, as iTunes writes it (written through
+        // the native atoms: lofty's generic view would write text).
+        let m4a = dir.path().join("tagged.m4a");
+        std::fs::copy(fixture("tagged.m4a"), &m4a).unwrap();
+        let mut file =
+            Mp4File::read_from(&mut std::fs::File::open(&m4a).unwrap(), ParseOptions::new())
+                .unwrap();
+        let ilst = file.ilst_mut().unwrap();
+        ilst.insert(Atom::new(
+            AtomIdent::Fourcc(*b"tmpo"),
+            AtomData::SignedInteger(126),
+        ));
+        ilst.save_to_path(&m4a, WriteOptions::default()).unwrap();
+        assert_eq!(read_track(&m4a, &TagMapping::default()).bpm, Some(126));
+        // None in a fixture without one.
+        assert_eq!(
+            read_track(&fixture("tagged.ogg"), &TagMapping::default()).bpm,
+            None
+        );
+    }
+
+    #[test]
+    fn a_bpm_is_a_whole_number_of_beats_or_none() {
+        assert_eq!(parse_bpm("128"), Some(128));
+        assert_eq!(parse_bpm(" 63.5 "), Some(64));
+        assert_eq!(parse_bpm("0"), None);
+        assert_eq!(parse_bpm("fast"), None);
+        assert_eq!(parse_bpm("12000"), None);
     }
 
     #[test]

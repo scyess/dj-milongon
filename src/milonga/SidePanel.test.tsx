@@ -239,9 +239,14 @@ describe("the side panel's tabs", () => {
     // The cells follow the headers: 🎧, then the time, then the title.
     expect(cells()[1].querySelector("button")).toHaveAccessibleName(/Preview/);
     expect(cells()[3]).toHaveTextContent("Recuerdo");
-    // In the tandas' "Columns ▾", above them (not in the side panel).
-    expect(panel().queryByRole("button", { name: "Columns ▾" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Columns ▾" }));
+    // A right-click on a tanda's headers (no "Columns ▾": the owner's, 2026-12-28).
+    expect(screen.queryByRole("button", { name: /Columns/ })).toBeNull();
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: within(screen.getByRole("table", { name: "Tanda 1 tracks" })).getAllByRole(
+        "columnheader",
+      )[0],
+    });
     await user.click(screen.getByRole("button", { name: "Reset columns" }));
     expect(cells()[1]).toHaveTextContent("Recuerdo");
     expect(screen.getByRole("button", { name: "Reset columns" })).toBeDisabled();
@@ -255,7 +260,13 @@ describe("the side panel's tabs", () => {
         .getAllByRole("columnheader")
         .map((th) => th.textContent);
     expect(headers()).not.toContain("Album");
-    await user.click(screen.getByRole("button", { name: "Columns ▾" }));
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: within(screen.getByRole("table", { name: "Tanda 2 tracks" })).getAllByRole(
+        "columnheader",
+      )[2],
+    });
+    expect(screen.getByRole("dialog", { name: "Tanda columns" })).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Album" }));
     // After the singer, where the usual order has it.
     expect(headers().slice(0, 5)).toEqual(["#", "Title", "Orchestra", "Singer", "Album"]);

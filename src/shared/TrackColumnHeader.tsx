@@ -8,6 +8,7 @@ import { ColumnResizer } from "./ColumnResizer";
 import { saveWidths, type ColumnSet } from "./columnSet";
 import { draggableDivider, partnerOf } from "./columnWidths";
 import { SortMark } from "./SortMark";
+import { MAC } from "./platform";
 import { COLUMNS } from "./trackColumns";
 import "./columnHeader.css";
 
@@ -44,6 +45,15 @@ export function TrackColumnHeader({ id, column, columns, set, title, sort }: Pro
   const { label, className } = COLUMNS[column];
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableCellElement>) => {
+    // The menu key or Shift+F10: the columns' menu, as a right-click opens
+    // it (macOS's web view turns neither into one).
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault();
+      event.currentTarget.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }),
+      );
+      return;
+    }
     // Enter sorts (a sorted list's); Space picks the column up to move it.
     if (sort && event.key === "Enter" && !isDragging) {
       event.preventDefault();
@@ -62,8 +72,10 @@ export function TrackColumnHeader({ id, column, columns, set, title, sort }: Pro
       title={title}
       {...attributes}
       {...listeners}
+      aria-haspopup="dialog"
       onKeyDown={onKeyDown}
-      onClick={sort?.onSort}
+      // Ctrl-click on a Mac is a right-click: the columns' menu, not a sort.
+      onClick={sort && ((event) => !(MAC && event.ctrlKey) && sort.onSort())}
     >
       {/* Its name, cut short with "…" in a narrow column, then ▲ or ▼,
           which keeps its room. */}

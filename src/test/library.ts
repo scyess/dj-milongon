@@ -13,6 +13,7 @@ export function makeLibraryTrack(overrides: Partial<LibraryTrack> = {}): Library
     genre: "Tango",
     durationMs: 181_000,
     bitrateKbps: 320,
+    bpm: null,
     missing: false,
     ...overrides,
   };

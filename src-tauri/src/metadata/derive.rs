@@ -380,6 +380,7 @@ mod tests {
             genre: Some("Tango".into()),
             duration_ms: Some(180_000),
             bitrate_kbps: None,
+            bpm: None,
             tag_error: None,
             sources: TagSources::default(),
         }

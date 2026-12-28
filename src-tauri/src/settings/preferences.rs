@@ -153,6 +153,8 @@ pub enum TrackColumn {
     Album,
     /// The audio's kbps, from the file.
     BitRate,
+    /// Beats per minute, from the file's BPM tag (milestone 21).
+    Bpm,
     /// The DJ's stars, 1 to 5 (the app's, by path).
     Rating,
     /// 📄: the DJ's comments (the app's, by path).
@@ -175,7 +177,7 @@ impl TrackColumn {
 
     /// Every column, in the usual order: the list to show them from, and
     /// where one shown goes among the others (the page's `showColumn`).
-    pub const ALL: [TrackColumn; 12] = [
+    pub const ALL: [TrackColumn; 13] = [
         TrackColumn::Title,
         TrackColumn::Orchestra,
         TrackColumn::Singer,
@@ -184,6 +186,7 @@ impl TrackColumn {
         TrackColumn::Genre,
         TrackColumn::Time,
         TrackColumn::BitRate,
+        TrackColumn::Bpm,
         TrackColumn::Rating,
         TrackColumn::Comments,
         TrackColumn::Path,
@@ -525,7 +528,7 @@ mod tests {
         );
         // One a later version added: dropped, the DJ's others kept.
         let later: Preferences = serde_json::from_str(
-            r#"{"libraryColumns": ["year", "bpm", "rating"], "trackColumns": ["time", "bpm"]}"#,
+            r#"{"libraryColumns": ["year", "mood", "rating"], "trackColumns": ["time", "mood"]}"#,
         )
         .unwrap();
         let later = later.tidy();
@@ -652,7 +655,7 @@ mod tests {
         );
         // An unreadable sort in the file is none, keeping the rest.
         let edited: Preferences =
-            serde_json::from_str(r#"{"cortinaSort": {"by": "bpm"}, "defaultFadeMs": 5000}"#)
+            serde_json::from_str(r#"{"cortinaSort": {"by": "mood"}, "defaultFadeMs": 5000}"#)
                 .unwrap();
         assert_eq!((edited.cortina_sort, edited.default_fade_ms), (None, 5000));
     }
@@ -682,7 +685,7 @@ mod tests {
         let older: Preferences = serde_json::from_str(r#"{"defaultFadeMs": 5000}"#).unwrap();
         assert_eq!(older.track_columns, TrackColumn::DEFAULT_ORDER);
         let later: Preferences =
-            serde_json::from_str(r#"{"trackColumns": ["bpm"], "defaultFadeMs": 5000}"#).unwrap();
+            serde_json::from_str(r#"{"trackColumns": ["mood"], "defaultFadeMs": 5000}"#).unwrap();
         let later = later.tidy();
         assert_eq!(
             (later.track_columns, later.default_fade_ms),
@@ -695,13 +698,18 @@ mod tests {
         // not listed here fails to build).
         for column in TrackColumn::ALL {
             match column {
-                Title | Orchestra | Singer | Album | Year | Genre | Time | BitRate | Rating
-                | Comments | Path | Preview => {}
+                Title | Orchestra | Singer | Album | Year | Genre | Time | BitRate | Bpm
+                | Rating | Comments | Path | Preview => {}
             }
         }
-        assert_eq!(TrackColumn::ALL.len(), 12);
+        assert_eq!(TrackColumn::ALL.len(), 13);
         let all: std::collections::BTreeSet<_> = TrackColumn::ALL.into_iter().collect();
-        assert_eq!(all.len(), 12, "each once");
+        assert_eq!(all.len(), 13, "each once");
+        assert!(Bpm.sortable() && Bpm.has_own_width());
+        assert!(
+            !TrackColumn::DEFAULT_ORDER.contains(&Bpm),
+            "offered, not shown"
+        );
     }
 
     /// The page's lists (`src/shared/trackColumns.ts`) are written by hand:
@@ -768,7 +776,7 @@ mod tests {
         // One entry that can't be read: dropped, the others kept (a column
         // from a later version, text, a negative); a fraction rounded.
         let later: Preferences = serde_json::from_str(
-            r#"{"trackColumnWidths": {"bpm": 40, "year": "wide", "genre": -3, "singer": 120.6, "time": 70}, "defaultFadeMs": 5000}"#,
+            r#"{"trackColumnWidths": {"mood": 40, "year": "wide", "genre": -3, "singer": 120.6, "time": 70}, "defaultFadeMs": 5000}"#,
         )
         .unwrap();
         assert_eq!(

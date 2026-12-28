@@ -29,7 +29,7 @@ function repairAction(only?: string): RepairAction {
   };
 }
 
-/** "Find missing tracks", left of "Columns ▾": grey (off) while no track is missing. */
+/** "Find missing tracks", first of the library's buttons: grey (off) while no track is missing. */
 export function LibraryRepairButton() {
   const missing = useLibraryStore((s) => s.tracks?.some((track) => track.missing) === true);
   return <RepairAllButton target="library" missing={missing} action={repairAction()} />;

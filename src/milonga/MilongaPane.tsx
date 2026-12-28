@@ -7,8 +7,6 @@ import { useMilongaStore } from "./milongaStore";
 import { MilongaList } from "./MilongaList";
 import { MilongaTitle } from "./MilongaTitle";
 import { usePreferencesStore } from "../settings/preferencesStore";
-import { ColumnPicker } from "../shared/ColumnPicker";
-import { TANDA_COLUMNS } from "./tandaColumns";
 import { ClearEmptyTandas } from "./ClearEmptyTandas";
 import { FoldAllTandas } from "./FoldAllTandas";
 import { HighlightIncomplete } from "./HighlightIncomplete";
@@ -172,11 +170,6 @@ export function MilongaPane({
             <ClearEmptyTandas />
             <FoldAllTandas />
             <HighlightIncomplete />
-            <ColumnPicker
-              set={TANDA_COLUMNS}
-              label="Tanda columns"
-              title="Which columns the tandas show, in every milonga (drag a header to move its column, its right edge to resize it)"
-            />
           </div>
         </div>
         <span

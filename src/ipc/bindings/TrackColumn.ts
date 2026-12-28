@@ -3,4 +3,4 @@
 /**
  * A tanda's track column the DJ can move (the track number can't).
  */
-export type TrackColumn = "title" | "orchestra" | "singer" | "year" | "genre" | "time" | "preview" | "album" | "bitRate" | "rating" | "comments" | "path";
+export type TrackColumn = "title" | "orchestra" | "singer" | "year" | "genre" | "time" | "preview" | "album" | "bitRate" | "bpm" | "rating" | "comments" | "path";

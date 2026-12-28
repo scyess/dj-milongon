@@ -22,7 +22,7 @@ vi.mock("../ipc/fileDrop", () => ({
 }));
 
 const TRACKS = [
-  makeLibraryTrack({ title: "Nada", year: 1944 }),
+  makeLibraryTrack({ title: "Nada", year: 1944, bpm: 126 }),
   makeLibraryTrack({ title: "Bahía Blanca", year: 1957 }),
   makeLibraryTrack({ title: "Paciencia", year: 1937 }),
 ];
@@ -51,6 +51,12 @@ const titles = () =>
 const saved = (calls: Awaited<ReturnType<typeof setup>>) =>
   calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args.preferences as Preferences);
 
+/** A right-click on a column header (the title's, unless said): the columns' menu. */
+async function openColumns(user: ReturnType<typeof userEvent.setup>, header: RegExp = /^Title/) {
+  const target = within(grid()).getByRole("columnheader", { name: header });
+  await user.pointer({ keys: "[MouseRight]", target });
+}
+
 describe("the library's own columns", () => {
   beforeEach(() => {
     useLibraryStore.setState(initialLibraryState);
@@ -62,7 +68,7 @@ describe("the library's own columns", () => {
   it("shows and hides columns from its list, the title always, each back in its usual place", async () => {
     const user = userEvent.setup();
     const calls = await setup();
-    await user.click(screen.getByRole("button", { name: "Columns ▾" }));
+    await openColumns(user);
     const list = within(screen.getByRole("dialog", { name: "Library columns" }));
     expect(list.getByRole("checkbox", { name: "Title" })).toBeDisabled();
     await user.click(list.getByRole("checkbox", { name: "Singer" }));
@@ -94,7 +100,7 @@ describe("the library's own columns", () => {
     expect(headers()).toEqual(["Year", "Title"]);
     // Its width, as the tandas', a variable library.css reads.
     expect(grid().style.getPropertyValue("--w-year")).toBe("90px");
-    await user.click(screen.getByRole("button", { name: "Columns ▾" }));
+    await openColumns(user, /^Year/);
     await user.click(screen.getByRole("button", { name: "Reset columns" }));
     expect(saved(calls).slice(-1)[0]).toMatchObject({
       libraryColumns: DEFAULT_PREFERENCES.libraryColumns,
@@ -153,14 +159,73 @@ describe("the library's own columns", () => {
     expect(useLibraryStore.getState().selected).toEqual([TRACKS[1].path]);
   });
 
-  it("closes its columns' list with Escape, back to its button", async () => {
+  it("opens its columns' menu from the keyboard on a header, and closes it with Escape, back there", async () => {
     const user = userEvent.setup();
     await setup();
-    await user.click(screen.getByRole("button", { name: "Columns ▾" }));
+    const year = within(grid()).getByRole("columnheader", { name: /^Year/ });
+    year.focus();
+    // Shift+F10 or the menu key: the system's context menu event, at no point.
+    fireEvent.contextMenu(year, { clientX: 0, clientY: 0 });
+    expect(screen.getByRole("checkbox", { name: "Orchestra" })).toHaveFocus();
+    // Space ticks a box, and stays the menu's (not the list's preview).
+    await user.keyboard(" ");
+    expect(screen.getByRole("checkbox", { name: "Orchestra" })).not.toBeChecked();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(year).toHaveFocus();
+    // No "Columns ▾" any more (the owner's, 2026-12-28).
+    expect(screen.queryByRole("button", { name: /Columns/ })).not.toBeInTheDocument();
+  });
+
+  it("opens no track's menu from a header, and closes with a press elsewhere", async () => {
+    const user = userEvent.setup();
+    const calls = await setup();
+    // The keyboard on a track: a right-click on a header is still the columns'.
+    await user.click(screen.getByText("Nada"));
+    await openColumns(user);
+    expect(screen.getByRole("dialog", { name: "Library columns" })).toBeInTheDocument();
+    expect(calls.some((c) => c.cmd.startsWith("plugin:menu"))).toBe(false);
+    await user.click(screen.getByText("Paciencia"));
+    expect(screen.queryByRole("dialog", { name: "Library columns" })).not.toBeInTheDocument();
+  });
+
+  it("opens from Shift+F10 on a header, and Tab closes it, back there", async () => {
+    const user = userEvent.setup();
+    await setup();
+    const year = within(grid()).getByRole("columnheader", { name: /^Year/ });
+    year.focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    expect(screen.getByRole("checkbox", { name: "Orchestra" })).toHaveFocus();
+    await user.tab();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(year).toHaveFocus();
+  });
+
+  it("gives the keyboard to the list when the column it came from is hidden", async () => {
+    const user = userEvent.setup();
+    await setup();
+    within(grid()).getByRole("columnheader", { name: /^Year/ }).focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.click(screen.getByRole("checkbox", { name: "Year" }));
+    await user.keyboard("{Escape}");
+    expect(grid()).toHaveFocus();
+  });
+
+  it("keeps the keyboard in it after Reset columns, so Escape still closes it", async () => {
+    const user = userEvent.setup();
+    await setup({ libraryColumns: ["year", "title"] });
+    await openColumns(user);
+    await user.click(screen.getByRole("button", { name: "Reset columns" }));
     expect(screen.getByRole("checkbox", { name: "Orchestra" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Columns ▾" })).toHaveFocus();
+  });
+
+  it("counts as in the library, for ⌘Z", async () => {
+    const user = userEvent.setup();
+    await setup();
+    await openColumns(user);
+    expect(screen.getByRole("dialog", { name: "Library columns" })).toHaveAttribute("data-library");
   });
 
   it("sorts what the filter shows, keeping the filter and the selection", async () => {
@@ -190,6 +255,21 @@ describe("the library's own columns", () => {
     expect(titles()).toEqual(["Paciencia", "Nada", "Bahía Blanca"]);
   });
 
+  it("offers a BpM column, hidden to start, showing and sorting by the file's BPM", async () => {
+    const user = userEvent.setup();
+    await setup();
+    expect(headers()).not.toContain("BpM");
+    await openColumns(user);
+    await user.click(screen.getByRole("checkbox", { name: "BpM" }));
+    // After the time (the usual order), before 🎧.
+    expect(headers().slice(-3)).toEqual(["Time", "BpM", expect.stringContaining("Preview")]);
+    expect(within(grid()).getByText("Nada").closest("tr")).toHaveTextContent("126");
+    await user.keyboard("{Escape}");
+    // Sorted by it: the tracks without one last.
+    await user.click(within(grid()).getByRole("columnheader", { name: /^BpM/ }));
+    await waitFor(() => expect(titles()[0]).toBe("Nada"));
+  });
+
   it("shows the newer columns when asked: album, bit rate, file, and sorts by rating", async () => {
     const user = userEvent.setup();
     const calls = await setup({
@@ -206,7 +286,7 @@ describe("the library's own columns", () => {
     // Comments don't sort.
     expect(within(grid()).getByRole("columnheader", { name: /^Comments/ })).toHaveAttribute(
       "title",
-      "Drag to move this column",
+      "Drag to move this column. Right-click to choose the columns.",
     );
     // By rating: the stars set it, and the list follows.
     await user.click(within(grid()).getByRole("columnheader", { name: /^Rating/ }));

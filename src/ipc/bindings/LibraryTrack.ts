@@ -5,6 +5,10 @@
  */
 export type LibraryTrack = { path: string, title: string, orchestra: string | null, singer: string | null, album: string | null, year: number | null, genre: string | null, durationMs: number | null, bitrateKbps: number | null, 
 /**
+ * From the file's BPM tag.
+ */
+bpm: number | null, 
+/**
  * Its file wasn't there when last looked for.
  */
 missing: boolean, };

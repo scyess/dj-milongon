@@ -5,8 +5,6 @@ import { classNames } from "../shared/classNames";
 import { OWN_DROP_ATTRIBUTE, OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { listening, listenThenAsk } from "../shared/listening";
-import { ColumnPicker } from "../shared/ColumnPicker";
-import { LIBRARY_COLUMNS } from "./columns";
 import { FilterBar } from "./FilterBar";
 import { FoldButton, FoldStrip } from "../shared/FoldStrip";
 import { useFold } from "../shared/useFold";
@@ -270,11 +268,6 @@ export function LibraryPanel({ id }: { id: string }) {
             <div className="library-actions">
               <LibraryRepairButton />
               <HideMissingButton />
-              <ColumnPicker
-                set={LIBRARY_COLUMNS}
-                label="Library columns"
-                title="Which columns the library shows"
-              />
               <AddButtons busy={busy} />
             </div>
           </div>

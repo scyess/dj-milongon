@@ -10,6 +10,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { TandaView } from "../ipc/bindings/TandaView";
 import type { TrackView } from "../ipc/bindings/TrackView";
 import { TrackColumnHeader } from "../shared/TrackColumnHeader";
+import { useColumnMenu } from "../shared/ColumnMenu";
 import { TANDA_COLUMNS } from "./tandaColumns";
 import { columnId, tandaId, tracksId } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
@@ -81,6 +82,7 @@ export function TandaBlock({
   // By content: each answer from Rust is a new array, even when another
   // preference changed, and every tanda would redraw.
   const columns = usePreferencesStore(useShallow((s) => s.preferences.trackColumns));
+  const columnMenu = useColumnMenu(TANDA_COLUMNS, "Tanda columns");
 
   const { info } = tanda;
   const header = [info.orchestra, info.singer, info.years, info.genre, info.style].filter(Boolean);
@@ -183,7 +185,8 @@ export function TandaBlock({
       {!folded && (
         <table id={tableId(tanda.id)} className="track-list" aria-label={`${label} tracks`}>
           <thead>
-            <tr>
+            {/* A right-click on the headers: which columns show (every tanda's). */}
+            <tr onContextMenu={columnMenu.onContextMenu}>
               <th className="col-index">#</th>
               <SortableContext
                 items={columns.map((column) => columnId(index, column))}
@@ -196,7 +199,7 @@ export function TandaBlock({
                     column={column}
                     columns={columns}
                     set={TANDA_COLUMNS}
-                    title="Drag to move this column, in every tanda"
+                    title="Drag to move this column, in every tanda. Right-click to choose the columns."
                   />
                 ))}
               </SortableContext>
@@ -241,6 +244,7 @@ export function TandaBlock({
           </SortableContext>
         </table>
       )}
+      {columnMenu.menu}
     </section>
   );
 }

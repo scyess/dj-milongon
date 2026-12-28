@@ -25,8 +25,9 @@ use crate::tracks::write::{replace_file, sync_folder};
 
 /// The file format's version: a change bumps it, and older files are
 /// converted when read. 2: tracks have their bit rate (version 1's are
-/// read again for it: their stamps are dropped).
-pub const VERSION: u32 = 2;
+/// read again for it: their stamps are dropped). 3: and their BPM (version
+/// 2's are read again for it, likewise).
+pub const VERSION: u32 = 3;
 /// Larger isn't a library (20,000 tracks take about 10 MB).
 pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -92,8 +93,9 @@ pub fn from_text(text: &str) -> Result<(Library, usize), LibraryFileError> {
         .into_iter()
         .filter_map(|raw| serde_json::from_str(raw.get()).ok())
         .collect();
-    if read.version < 2 {
-        // Read before tracks had their bit rate: read again at the next look.
+    if read.version < 3 {
+        // Read before tracks had their bit rate (2) or BPM (3): read again
+        // at the next look.
         for entry in &mut entries {
             entry.stamp = None;
         }
@@ -268,7 +270,7 @@ mod tests {
         // Whether a file is missing isn't kept: it's looked at at each start.
         assert!(!entries[1].missing);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with(r#"{"version":2,"tagMapping":"#), "{text}");
+        assert!(text.starts_with(r#"{"version":3,"tagMapping":"#), "{text}");
     }
 
     /// A library file as version 1 writes it, every field set: it must
@@ -310,6 +312,7 @@ mod tests {
                 genre: Some("Tango".into()),
                 duration_ms: Some(181_000),
                 bitrate_kbps: None,
+                bpm: None,
                 tag_error: Some("odd tags".into()),
                 sources: TagSources {
                     title: Some(TagField::Title),
@@ -324,6 +327,16 @@ mod tests {
         // Read again at the next look, for its bit rate (version 2's).
         assert_eq!(entry.stamp, None);
         assert_eq!(entry.track.bitrate_kbps, None);
+    }
+
+    #[test]
+    fn a_version_2_files_tracks_are_read_again_for_their_bpm() {
+        let library = library();
+        let text = to_text(&library)
+            .unwrap()
+            .replacen(r#"{"version":3"#, r#"{"version":2"#, 1);
+        let (read, _) = from_text(&text).unwrap();
+        assert!(read.entries().all(|entry| entry.stamp.is_none()));
     }
 
     #[test]
@@ -400,8 +413,8 @@ mod tests {
         let err = from_text(r#"{"version":1,"tracks":["/secret/path.mp3""#).unwrap_err();
         assert_eq!(err.to_string(), "damaged");
         assert!(matches!(
-            from_text(r#"{"version":3}"#),
-            Err(LibraryFileError::Newer(3))
+            from_text(r#"{"version":4}"#),
+            Err(LibraryFileError::Newer(4))
         ));
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.json");

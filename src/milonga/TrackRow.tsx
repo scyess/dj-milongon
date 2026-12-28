@@ -122,6 +122,7 @@ export function TrackRow({
         );
       case "album":
       case "bitRate":
+      case "bpm":
       case "path":
       case "rating":
       case "comments":

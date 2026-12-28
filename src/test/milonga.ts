@@ -27,6 +27,7 @@ export function makeTrack(overrides: Partial<Track> = {}): Track {
     genre: "Tango",
     durationMs: 181_000,
     bitrateKbps: 320,
+    bpm: null,
     tagError: null,
     sources: {
       title: { kind: "title" },

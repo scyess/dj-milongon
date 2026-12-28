@@ -1611,6 +1611,7 @@ mod tests {
         let timed = |title, ms| Track {
             duration_ms: Some(ms),
             bitrate_kbps: None,
+            bpm: None,
             ..track(title, None)
         };
         let mut session = Session::with_fade_ms(DEFAULT_FADE_MS);

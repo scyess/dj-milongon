@@ -136,6 +136,11 @@ table .col-bitrate {
   text-align: right;
 }
 
+table .col-bpm {
+  width: var(--w-bpm, 52px);
+  text-align: right;
+}
+
 table .col-rating {
   width: var(--w-rating, 92px);
 }

@@ -1,5 +1,5 @@
-/* A popup opened by a button (usePopup): the library's filter lists, the
-   columns' lists. Each places its own (left, right, width). */
+/* A popup: the library's filter lists (usePopup, opened by a button), and
+   the columns' menu (ColumnMenu, at the pointer). Each places its own. */
 
 .popup {
   position: absolute;
@@ -55,12 +55,9 @@
   align-self: flex-start;
 }
 
-/* "Columns ▾" (ColumnPicker): its list opens under it, at its right. */
-.column-picker {
-  position: relative;
-}
-
-.column-picker .popup {
-  right: 0;
+/* The columns' menu (ColumnMenu): at the pointer, over everything. */
+.popup.column-menu {
+  position: fixed;
+  z-index: 50;
   width: 200px;
 }

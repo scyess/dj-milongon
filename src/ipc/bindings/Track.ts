@@ -22,6 +22,12 @@ title: string, orchestra: string | null, singer: string | null, album: string | 
  */
 bitrateKbps: number | null, 
 /**
+ * Its beats per minute, from the file's BPM tag (`TBPM`, Vorbis'
+ * `BPM`, MP4's `tmpo`), rounded to a whole number; never stored in a
+ * milonga, nor overridden (milestone 21, the owner's, 2026-12-28).
+ */
+bpm: number | null, 
+/**
  * Set when the file could not be parsed. The track is still listed so the
  * DJ can see it, but it is probably not playable.
  */

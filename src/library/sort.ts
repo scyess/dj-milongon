@@ -38,6 +38,8 @@ function valueFor(
       return track.durationMs;
     case "bitRate":
       return track.bitrateKbps ?? null;
+    case "bpm":
+      return track.bpm;
     case "rating":
       return notes[track.path]?.rating ?? null;
     case "preview":

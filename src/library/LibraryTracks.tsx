@@ -24,6 +24,7 @@ import { nextSort, sortWord } from "../shared/sort";
 import { TrackColumnHeader } from "../shared/TrackColumnHeader";
 import { COLUMNS, isColumn } from "../shared/trackColumns";
 import { LIBRARY_COLUMNS } from "./columns";
+import { useColumnMenu } from "../shared/ColumnMenu";
 import { sortable, type LibrarySort } from "./sort";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import { classNames } from "../shared/classNames";
@@ -112,6 +113,7 @@ function reveal(scroller: HTMLElement, index: number) {
  */
 export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   const trackMenu = useTrackMenu();
+  const columnMenu = useColumnMenu(LIBRARY_COLUMNS, "Library columns");
   const scroller = useRef<HTMLDivElement>(null);
   const height = useSize(scroller).height || UNKNOWN_HEIGHT;
   const [top, setTop] = useState(0);
@@ -220,6 +222,8 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
    * it: the track the keyboard is on, its menu at its row.
    */
   const onContextMenu = (event: React.MouseEvent) => {
+    // On the headers: which columns show.
+    if ((event.target as Element).closest("thead")) return columnMenu.onContextMenu(event);
     const row = (event.target as Element).closest<HTMLElement>("tr[data-path]");
     const track = row
       ? tracks.find((t) => t.path === row.dataset.path)
@@ -283,8 +287,8 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
                     set={LIBRARY_COLUMNS}
                     title={
                       sortable(column)
-                        ? "Click to sort by this column (again: the other way; a third time: by file). Drag to move it."
-                        : "Drag to move this column"
+                        ? "Click to sort by this column (again: the other way; a third time: by file). Drag to move it. Right-click to choose the columns."
+                        : "Drag to move this column. Right-click to choose the columns."
                     }
                     sort={
                       sortable(column)
@@ -354,6 +358,7 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
       </DndContext>
       <RowDragLabel />
       {trackMenu.dialog}
+      {columnMenu.menu}
     </div>
   );
 }
@@ -392,6 +397,7 @@ function Cell({ track, column }: { track: LibraryTrack; column: TrackColumn }) {
       return formatDuration(track.durationMs);
     case "album":
     case "bitRate":
+    case "bpm":
     case "path":
     case "rating":
     case "comments":

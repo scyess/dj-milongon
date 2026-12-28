@@ -38,7 +38,7 @@ describe("ids", () => {
     expect(parseId(gapId(1))).toEqual({ kind: "gap", tanda: 1 });
     expect(parseId("lane:0")).toBeNull();
     expect(parseId("column:2:time")).toEqual({ kind: "column", tanda: 2, column: "time" });
-    expect(parseId("column:2:bpm")).toBeNull();
+    expect(parseId("column:2:mood")).toBeNull();
     expect(parseId("column:2:toString")).toBeNull();
     expect(parseId("track:x:1")).toBeNull();
   });
