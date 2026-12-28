@@ -37,6 +37,7 @@ If `cargo` is not found, run `. "$HOME/.cargo/env"`. The Rust version is pinned 
   - **Years:** a range from the earliest to the latest track (`1939 – 1943`), or a single year if all the same.
   - **Genre:** Tango, Vals or Milonga (most common value).
   - **Style:** Traditional, Nuevo or Alternative. Set on the tanda (default Traditional, or None for no style at all); **not** read from tags, and tracks have no style.
+- **Folding tandas** (milestone 18): a tanda's ▾, first in its header, folds it to the header (saying how many tracks it has and how many are missing, and the playing mark while one plays; its tracks leave the selection, and Shift-click and ⌘A leave them out; tracks dropped into it, from the milonga, the library or Finder, go to its end and open it; an undo or redo showing one of its tracks opens it); "Fold all" in the milonga's toolbar ("Open all" once all are). Only for the run, never saved (the owner's, 2026-12-27; `milonga/foldStore.ts`, by the tandas' ids).
 - **Cortina:** a short non-tango interlude between tandas. It is **not part of a tanda** and lives in the milonga's cortina slots. A track can be dragged into a slot (replacing its cortina; its overrides are left behind, with a notice), and a cortina into a tanda (leaving its slot empty).
   - Slots are **never auto-filled**. Empty slots appear as placeholders.
   - An optional cortina folder is set in app settings; a selected cortina slot's panel lists its audio files (and its subfolders') to preview and pick from.
@@ -142,7 +143,7 @@ src/
                         folding, the Tracks tab; LibraryTracks.tsx: its list, making only the rows in view; libraryStore.ts;
                         LibraryDivider.tsx and libraryWidth.ts: its border and the window's columns)
   about/                the About window (About DJ Milongón in the menu): the version, copyright and the GPL in full
-  milonga/ (PlayingMark.tsx: the playing mark, an animated picture, on a playing track's number and cortina's label, still while paused; SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
+  milonga/ (PlayingMark.tsx: the playing mark, an animated picture, on a playing track's number and cortina's label, still while paused; foldStore.ts and FoldAllTandas.tsx: tandas folded to their headers, for the run; SidePanel.tsx: the side panel's tabs, "Milonga" always, with the milonga's settings and the Display section, then the
                         selection's, listed by `sideTabs` in selection.ts, the open one kept in the store; SideDivider.tsx and sideWidth.ts: the border that resizes it; » folds it away to a strip, as « does the library (`shared/FoldStrip.tsx`, `useFold.ts`); ExportPlaylist.tsx: File → Export Playlist…'s dialog; panel/: one file per tab's view (SaveToLibrary.tsx: 💾→📚 and its dialog, on the Tanda tab and the tanda's card)
                         and their parts, with the fields and editing hook they share; reveal.ts and useReveal.ts: an undone or redone
                         change brought into view; rows.ts and clickMode.ts: selecting several rows) player/

@@ -523,6 +523,38 @@
   outline: 2px solid var(--accent);
 }
 
+/* A tanda's ▾ (open) or ▸ (folded), before its handle. */
+.tanda-fold {
+  all: unset;
+  cursor: pointer;
+  width: 1em;
+  color: var(--muted);
+  text-align: center;
+  border-radius: 3px;
+}
+
+.tanda-fold:hover {
+  color: var(--text);
+}
+
+.tanda-fold:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* Folded: the header alone, no line under it; how many tracks it has. */
+.tanda.folded .tanda-header {
+  border-bottom: none;
+}
+
+.tanda-count {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tanda-missing {
+  color: var(--error);
+}
+
 .drag-preview {
   padding: 4px 10px;
   border-radius: 4px;

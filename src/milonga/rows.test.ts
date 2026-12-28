@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeTanda, makeTrackView, makeView } from "../test/milonga";
-import { allRows, clickRow, rowOrder, selectedIds } from "./rows";
+import { allRows, clickRow, rowOrder, selectedIds, withoutFolded } from "./rows";
 import { rowId, type Row, type Selection } from "./selection";
 
 // Tanda 1: A, B | slot 0: K (a cortina) | Tanda 2: C | slot 1: empty | Tanda 3: D
@@ -50,6 +50,30 @@ describe("rows", () => {
     });
     // Without a row to count from: just this one.
     expect(clickRow(view, null, null, track(0, 1), "range").selection).toEqual(track(0, 1));
+  });
+
+  it("leave a folded tanda's tracks out of Shift-click and ⌘A, but not its cortina", () => {
+    const secondFolded = (tanda: number) => tanda === 1;
+    const anchor = id(track(2, 0));
+    const { selection } = clickRow(view, track(2, 0), anchor, track(0, 1), "range", secondFolded);
+    expect(selection).toEqual({ kind: "rows", rows: [track(0, 1), slot(0), track(2, 0)] });
+    expect(allRows(view, (tanda) => tanda === 0)).toEqual({
+      kind: "rows",
+      rows: [slot(0), track(1, 0), track(2, 0)],
+    });
+  });
+
+  it("leave a selection when their tanda folds", () => {
+    const rows: Selection = { kind: "rows", rows: [track(0, 0), slot(0), track(1, 0)] };
+    expect(withoutFolded(rows, (tanda) => tanda === 0)).toEqual({
+      kind: "rows",
+      rows: [slot(0), track(1, 0)],
+    });
+    expect(withoutFolded(track(0, 1), (tanda) => tanda === 0)).toBeNull();
+    // Nothing of it folded, or a tanda selected (its header still shows): unchanged.
+    expect(withoutFolded(rows, (tanda) => tanda === 2)).toBe(rows);
+    const tanda: Selection = { kind: "tanda", index: 0 };
+    expect(withoutFolded(tanda, () => true)).toBe(tanda);
   });
 
   it("gives Rust the selected rows' ids", () => {

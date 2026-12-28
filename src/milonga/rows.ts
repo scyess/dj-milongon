@@ -44,8 +44,9 @@ export function clickRow(
   anchor: ItemId | null,
   row: Row,
   mode: ClickMode,
+  folded: (tanda: number) => boolean = () => false,
 ): { selection: Selection; anchor: ItemId | null } {
-  const order = rowOrder(view);
+  const order = shownRows(view, folded);
   const at = (r: Row) => order.findIndex((other) => sameRow(other, r));
   const inOrder = (rows: Row[]) => [...rows].sort((a, b) => at(a) - at(b));
   const from = anchor === null ? null : rowById(view, anchor);
@@ -65,9 +66,31 @@ export function clickRow(
   return { selection: row, anchor: id };
 }
 
-/** ⌘A: every track and filled cortina slot. */
-export function allRows(view: MilongaView): Selection {
-  return rowsSelection(rowOrder(view));
+/** ⌘A: every track and filled cortina slot (but a folded tanda's tracks). */
+export function allRows(
+  view: MilongaView,
+  folded: (tanda: number) => boolean = () => false,
+): Selection {
+  return rowsSelection(shownRows(view, folded));
+}
+
+/**
+ * The rows in play order, but the tracks of the tandas `folded` says are
+ * (milestone 18): a row that can't be seen is never selected, so never
+ * removed or dragged unseen.
+ */
+function shownRows(view: MilongaView, folded: (tanda: number) => boolean): Row[] {
+  return rowOrder(view).filter((row) => row.kind !== "track" || !folded(row.at.tanda));
+}
+
+/**
+ * `selection` without the tracks of the tandas `folded` says are (a tanda
+ * just folded); the same object if it has none of them.
+ */
+export function withoutFolded(selection: Selection, folded: (tanda: number) => boolean): Selection {
+  const rows = rowsOf(selection);
+  const kept = rows.filter((row) => row.kind !== "track" || !folded(row.at.tanda));
+  return kept.length === rows.length ? selection : rowsSelection(kept);
 }
 
 /** The ids of the selected rows, for Rust (Delete). */

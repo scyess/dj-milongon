@@ -50,6 +50,9 @@ describe("an equalizer window", () => {
     await waitFor(() => expect(band).toHaveValue("6"));
     expect(screen.getByRole("textbox", { name: "1 kHz (dB)" })).toHaveValue("+6");
     expect(screen.getByRole("switch", { name: "Equalizer" })).toBeChecked();
+    // Its scale says the unit.
+    expect(screen.getByText("+15 dB")).toBeInTheDocument();
+    expect(screen.getByText("−15 dB")).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole("slider", { name: "32 Hz" }), { target: { value: "-4.5" } });
     await waitFor(() => expect(sent()).toHaveLength(1));

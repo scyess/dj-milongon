@@ -41,6 +41,7 @@ import {
 } from "./dnd";
 import { DROP_TARGET_ATTRIBUTE, encodeTarget } from "./dropTarget";
 import { useMilongaStore } from "./milongaStore";
+import { isFoldedTanda, tandaReceiving, useFoldStore } from "./foldStore";
 import { isRowSelected, selectedIds } from "./rows";
 import { describeRows, type Row } from "./selection";
 import { usePreferencesStore } from "../settings/preferencesStore";
@@ -152,6 +153,10 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
 
   const onDragOver = ({ active, over }: DragOverEvent) => {
     if (over && parseId(active.id)?.kind === "track" && !several) {
+      // Not into a folded tanda while dragging: it draws no rows, so its
+      // source tanda would shrink and move what's under the pointer (a
+      // cortina slot). The move is made at the drop.
+      if (isFoldedTanda(view, String(over.id))) return;
       setLayout((current) => current && moveAcross(current, String(active.id), String(over.id)));
     }
   };
@@ -174,7 +179,11 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
     if (several) {
       change = rowsDrop(several.ids, overId, landing({ active, over }));
     } else if (kind === "track") {
-      const drop = trackDrop(layout ?? layoutOf(view), id, overId);
+      const current = layout ?? layoutOf(view);
+      // Onto a folded tanda: moved there only now (see onDragOver).
+      const shown =
+        overId && isFoldedTanda(view, overId) ? moveAcross(current, id, overId) : current;
+      const drop = trackDrop(shown, id, overId);
       change = drop.edit;
       // Show the track where it landed until Rust's new view arrives.
       if (change) setLayout(drop.layout);
@@ -184,6 +193,9 @@ export const MilongaList = memo(function MilongaList({ view, hover }: Props) {
       change = tandaMoveEdit(id, overId);
     }
     if (!change) return reset();
+    // Into a folded tanda: it opens, to show where the track went.
+    const receiving = tandaReceiving(view, change);
+    if (receiving !== null) useFoldStore.getState().open(receiving);
     setMoved(true);
     setActiveId(null);
     setInsertion(null);

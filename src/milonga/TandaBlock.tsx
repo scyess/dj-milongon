@@ -22,6 +22,10 @@ import { SaveToLibrary } from "./panel/SaveToLibrary";
 import { TrackRow } from "./TrackRow";
 import { useShallow } from "zustand/react/shallow";
 import { usePreferencesStore } from "../settings/preferencesStore";
+import { usePlayerStore } from "../player/playerStore";
+import { useFoldStore } from "./foldStore";
+import { foldTandas } from "./folding";
+import { PlayingMark } from "./PlayingMark";
 
 /** No row makes room while several rows are dragged: they'd land at the line. */
 const STAY_PUT: SortingStrategy = () => null;
@@ -41,7 +45,12 @@ type Props = {
   still?: boolean;
 };
 
-/** One tanda: its derived header, then its tracks in play order. Both can be dragged. */
+/**
+ * One tanda: its derived header, then its tracks in play order. Both can be
+ * dragged. Folded (its ▾), only the header shows, with how many tracks it
+ * has and the playing mark while one of them plays; a track dragged onto
+ * it goes to its end.
+ */
 export function TandaBlock({
   tanda,
   index,
@@ -59,7 +68,13 @@ export function TandaBlock({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: tandaId(index),
   });
-  const { setNodeRef: setTracksRef } = useDroppable({ id: tracksId(index) });
+  const { setNodeRef: setTracksRef, isOver: overFolded } = useDroppable({ id: tracksId(index) });
+  const folded = useFoldStore((s) => s.folded.has(tanda.id));
+  // Only asked while folded: open, the playing row shows its own mark.
+  const playingHere = usePlayerStore((s) => {
+    const at = s.playback?.current?.at;
+    return folded && at?.kind === "track" && at.tanda === index;
+  });
   // By content: each answer from Rust is a new array, even when another
   // preference changed, and every tanda would redraw.
   const columns = usePreferencesStore(useShallow((s) => s.preferences.trackColumns));
@@ -71,7 +86,8 @@ export function TandaBlock({
   const tandaSelected = selection?.kind === "tanda" && selection.index === index;
   const classes = [
     "tanda",
-    hovered && "drop-hover",
+    (hovered || (folded && overFolded)) && "drop-hover",
+    folded && "folded",
     tandaSelected && "selected",
     isDragging && "dragging-item",
   ];
@@ -89,10 +105,27 @@ export function TandaBlock({
       {...{ [DROP_TARGET_ATTRIBUTE]: encodeTarget({ kind: "tanda", index }) }}
     >
       <header
+        // Folded, the header is where its tracks are dropped.
+        ref={folded ? setTracksRef : undefined}
         className="tanda-header"
         // Tandas are selected alone (the owner's rule): with Shift or ⌘, nothing.
         onClick={(event) => !withSelectionKey(event) && select({ kind: "tanda", index })}
       >
+        <button
+          type="button"
+          className="tanda-fold"
+          aria-expanded={!folded}
+          aria-controls={folded ? undefined : tableId(tanda.id)}
+          aria-label={`${label} tracks`}
+          title={folded ? "Show this tanda's tracks" : "Fold this tanda to its header"}
+          onClick={(e) => {
+            // Not a click on the header: that would select the tanda.
+            e.stopPropagation();
+            foldTandas([tanda.id], !folded);
+          }}
+        >
+          {folded ? "▸" : "▾"}
+        </button>
         <button
           type="button"
           className="drag-handle"
@@ -106,7 +139,9 @@ export function TandaBlock({
         <h3>
           <TandaName tanda={tanda} />
         </h3>
+        {playingHere && <PlayingMark />}
         <span className="tanda-info">{header.join(" · ")}</span>
+        {folded && <FoldedCount tracks={tanda.tracks} />}
         {/* Its clicks, and its dialog's (a portal, still inside in React's
             tree), aren't the header's: they'd select the tanda. */}
         <span className="tanda-save" onClick={(e) => e.stopPropagation()}>
@@ -140,62 +175,86 @@ export function TandaBlock({
           ×
         </button>
       </header>
-      <table className="track-list" aria-label={`${label} tracks`}>
-        <thead>
-          <tr>
-            <th className="col-index">#</th>
-            <SortableContext
-              items={columns.map((column) => columnId(index, column))}
-              strategy={horizontalListSortingStrategy}
-            >
-              {columns.map((column) => (
-                <TrackColumnHeader
-                  key={column}
-                  id={columnId(index, column)}
-                  column={column}
-                  columns={columns}
-                  set={TANDA_COLUMNS}
-                  title="Drag to move this column, in every tanda"
-                />
-              ))}
-            </SortableContext>
-          </tr>
-        </thead>
-        <SortableContext items={trackIds} strategy={still ? STAY_PUT : verticalListSortingStrategy}>
-          <tbody
-            ref={setTracksRef}
-            className={
-              [
-                trackIds.length === 0 && "empty",
-                insertAt !== null && insertAt >= trackIds.length && "insert-end",
-              ]
-                .filter(Boolean)
-                .join(" ") || undefined
-            }
-          >
-            {trackIds.map((id, position) => {
-              const item = lookup(id);
-              return (
-                item && (
-                  <TrackRow
-                    key={id}
-                    id={id}
-                    item={item}
+      {!folded && (
+        <table id={tableId(tanda.id)} className="track-list" aria-label={`${label} tracks`}>
+          <thead>
+            <tr>
+              <th className="col-index">#</th>
+              <SortableContext
+                items={columns.map((column) => columnId(index, column))}
+                strategy={horizontalListSortingStrategy}
+              >
+                {columns.map((column) => (
+                  <TrackColumnHeader
+                    key={column}
+                    id={columnId(index, column)}
+                    column={column}
                     columns={columns}
-                    position={position + 1}
-                    insertBefore={insertAt === position}
+                    set={TANDA_COLUMNS}
+                    title="Drag to move this column, in every tanda"
                   />
-                )
-              );
-            })}
-            {trackIds.length === 0 && (
-              <tr className="empty-tanda">
-                <td colSpan={columns.length + 1}>Empty tanda: drag tracks here, or remove it.</td>
-              </tr>
-            )}
-          </tbody>
-        </SortableContext>
-      </table>
+                ))}
+              </SortableContext>
+            </tr>
+          </thead>
+          <SortableContext
+            items={trackIds}
+            strategy={still ? STAY_PUT : verticalListSortingStrategy}
+          >
+            <tbody
+              ref={setTracksRef}
+              className={
+                [
+                  trackIds.length === 0 && "empty",
+                  insertAt !== null && insertAt >= trackIds.length && "insert-end",
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+            >
+              {trackIds.map((id, position) => {
+                const item = lookup(id);
+                return (
+                  item && (
+                    <TrackRow
+                      key={id}
+                      id={id}
+                      item={item}
+                      columns={columns}
+                      position={position + 1}
+                      insertBefore={insertAt === position}
+                    />
+                  )
+                );
+              })}
+              {trackIds.length === 0 && (
+                <tr className="empty-tanda">
+                  <td colSpan={columns.length + 1}>Empty tanda: drag tracks here, or remove it.</td>
+                </tr>
+              )}
+            </tbody>
+          </SortableContext>
+        </table>
+      )}
     </section>
+  );
+}
+
+/** A tanda's track list's id, for its fold button to name. */
+function tableId(id: number): string {
+  return `tanda-tracks-${id}`;
+}
+
+/**
+ * A folded tanda's header: how many tracks it has, and how many are
+ * missing (their MISSING tags are folded away too).
+ */
+function FoldedCount({ tracks }: { tracks: TrackView[] }) {
+  const missing = tracks.filter((track) => track.missing).length;
+  return (
+    <span className="tanda-count">
+      {tracks.length === 1 ? "1 track" : `${tracks.length} tracks`}
+      {missing > 0 && <span className="tanda-missing"> · {missing} missing</span>}
+    </span>
   );
 }

@@ -17,6 +17,7 @@ import { describeDrop, describeExport, describeImport } from "./format";
 import { describeRepair } from "../shared/repairNotice";
 import { countOverrides, overriddenFields } from "./overrides";
 import { allRows, clickRow, rowsOf, selectedIds, type ClickMode } from "./rows";
+import { isFolded, useFoldStore } from "./foldStore";
 import { writePlan } from "./panel/bulk";
 import {
   rowId,
@@ -218,6 +219,8 @@ export const MISSED_DROP =
   "Nothing was added: drop onto a tanda, a cortina slot, the line above a tanda, or the space below the last tanda.";
 
 const isMilongaFile = (path: string) => path.toLowerCase().endsWith(".milonga");
+/** A saved tanda dragged from the library's own window (Rust makes it a new tanda). */
+const isSavedTandaFile = (path: string) => path.toLowerCase().endsWith(".savedtanda");
 
 export const useMilongaStore = create<MilongaState>()((set, get) => {
   // Actions run one at a time, in the order they were requested. Without this,
@@ -454,8 +457,14 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
         set({ notice: MISSED_DROP });
         return Promise.resolve();
       }
+      // Into a folded tanda: it opens once tracks went in, to show them.
+      const into =
+        target.kind === "tanda" && !(paths.length === 1 && isSavedTandaFile(paths[0]))
+          ? get().view?.tandas[target.index]?.id
+          : undefined;
       return enqueue(async () => {
         const result = await ipc.dropOnMilonga(paths, target);
+        if (into !== undefined && result.added > 0) useFoldStore.getState().open(into);
         show(result.view, { notice: describeDrop(result) });
       });
     },
@@ -520,12 +529,14 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     clickRow: (row, mode) => {
       const { view, selection, anchor } = get();
-      if (view) set({ ...clickRow(view, selection, anchor, row, mode), tab: null });
+      if (!view) return;
+      const folded = (tanda: number) => isFolded(view, tanda);
+      set({ ...clickRow(view, selection, anchor, row, mode, folded), tab: null });
     },
 
     selectAll: () => {
       const { view } = get();
-      if (view) set({ selection: allRows(view), tab: null });
+      if (view) set({ selection: allRows(view, (tanda) => isFolded(view, tanda)), tab: null });
     },
 
     openTab: (tab) => set({ tab }),

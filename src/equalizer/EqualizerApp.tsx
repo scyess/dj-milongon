@@ -89,10 +89,11 @@ export function EqualizerApp({ role }: { role: OutputRole }) {
         />
       </header>
       <div className={`eq-levels${eq?.on ? "" : " eq-off"}`}>
+        {/* In dB, said so (the owner's, 2026-12-27); a slider says it when read out. */}
         <div className="eq-scale" aria-hidden="true">
-          <span>+{LIMIT_DB}</span>
-          <span>0</span>
-          <span>−{LIMIT_DB}</span>
+          <span>+{LIMIT_DB} dB</span>
+          <span>0 dB</span>
+          <span>−{LIMIT_DB} dB</span>
         </div>
         <Level
           label="Pre-amp"

@@ -10,6 +10,7 @@ import { usePreferencesStore } from "../settings/preferencesStore";
 import { ColumnPicker } from "../shared/ColumnPicker";
 import { TANDA_COLUMNS } from "./tandaColumns";
 import { ClearEmptyTandas } from "./ClearEmptyTandas";
+import { FoldAllTandas } from "./FoldAllTandas";
 import { RepairButton } from "./RepairButton";
 import { SideDivider } from "./SideDivider";
 import { SidePanel } from "./SidePanel";
@@ -166,6 +167,7 @@ export function MilongaPane({
           <div className="milonga-toolbar-end">
             <RepairButton />
             <ClearEmptyTandas />
+            <FoldAllTandas />
             <ColumnPicker
               set={TANDA_COLUMNS}
               label="Tanda columns"

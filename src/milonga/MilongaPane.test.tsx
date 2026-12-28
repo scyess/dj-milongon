@@ -17,6 +17,7 @@ import { OWN_DROP_ATTRIBUTE } from "../shared/ownArea";
 import { pageDrag } from "../shared/pageDrag";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, MISSED_DROP, useMilongaStore } from "./milongaStore";
+import { initialFoldState, useFoldStore } from "./foldStore";
 
 // vi.mock is hoisted above the imports, so the fake must be created with vi.hoisted.
 const fakeDrop = vi.hoisted(() => ({ current: null as ReturnType<typeof createFakeDrop> | null }));
@@ -57,6 +58,7 @@ describe("MilongaPane", () => {
     fakeDrop.current = createFakeDrop();
     // The store is a module-level singleton; reset it so tests don't leak state.
     useMilongaStore.setState(initialMilongaState);
+    useFoldStore.setState(initialFoldState);
   });
 
   describe("showing the milonga", () => {
@@ -197,6 +199,35 @@ describe("MilongaPane", () => {
 
       await waitFor(() => expect(called(calls, "milonga_drop")).toHaveLength(1));
       expect(called(calls, "milonga_drop")[0].args.target).toEqual({ kind: "tanda", index: 1 });
+    });
+
+    it("opens a folded tanda it's dropped on", async () => {
+      const calls = await renderPane(twoTandas, { milonga_drop: () => makeDropResult(twoTandas) });
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Tanda 2 tracks" }));
+      expect(screen.queryByRole("table", { name: "Tanda 2 tracks" })).not.toBeInTheDocument();
+      aimAt(within(screen.getByRole("region", { name: "Tanda 2" })).getByText("1 track"));
+
+      act(() => fakeDrop.current!.drop(["/music/a.mp3"]));
+
+      await waitFor(() => expect(called(calls, "milonga_drop")).toHaveLength(1));
+      expect(await screen.findByRole("table", { name: "Tanda 2 tracks" })).toBeInTheDocument();
+    });
+
+    it("leaves a folded tanda folded when what's dropped on it isn't its tracks", async () => {
+      // A saved tanda from the library's window: Rust makes it a new tanda.
+      const calls = await renderPane(twoTandas, {
+        milonga_drop: () => makeDropResult(twoTandas, { added: 2 }),
+      });
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Tanda 2 tracks" }));
+      aimAt(within(screen.getByRole("region", { name: "Tanda 2" })).getByText("1 track"));
+
+      act(() => fakeDrop.current!.drop(["/data/dragged tandas/Di Sarli.savedtanda"]));
+
+      await waitFor(() => expect(called(calls, "milonga_drop")).toHaveLength(1));
+      await waitFor(() => expect(useMilongaStore.getState().busy).toBe(false));
+      expect(screen.queryByRole("table", { name: "Tanda 2 tracks" })).not.toBeInTheDocument();
     });
 
     it("fills the cortina slot it's dropped on", async () => {
