@@ -213,6 +213,7 @@ pub fn adopt_earlier_settings(config_dir: &Path) -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::milonga::sizes::TandaSize;
 
     mod earlier_settings {
         use super::*;
@@ -273,6 +274,11 @@ mod tests {
             preferences: Preferences {
                 double_click_to_play: false,
                 default_fade_ms: 5000,
+                default_cortina_fade_at_ms: 50_000,
+                default_tanda_sizes: vec![TandaSize {
+                    genre: "Tango".into(),
+                    tracks: 4,
+                }],
                 cortina_folder: Some("/Music/Cortinas".into()),
                 preset_folder: Some("/Music/Presets".into()),
                 appearance: Appearance::Light,
@@ -409,6 +415,37 @@ mod tests {
         let path = settings_path(dir.path());
         fs::write(&path, r#"{"preferences": {"defaultFadeMs": 99}}"#).unwrap();
         assert_eq!(Settings::load(&path).preferences.default_fade_ms, 500);
+    }
+
+    #[test]
+    fn when_a_cortina_fades_by_itself_defaults_to_40_seconds_kept_within_limits() {
+        assert_eq!(Preferences::default().default_cortina_fade_at_ms, 40_000);
+        let tidy = |ms| {
+            Preferences {
+                default_cortina_fade_at_ms: ms,
+                ..Preferences::default()
+            }
+            .tidy()
+            .default_cortina_fade_at_ms
+        };
+        assert_eq!(
+            (tidy(0), tidy(45_000), tidy(u32::MAX)),
+            (5_000, 45_000, 600_000)
+        );
+    }
+
+    #[test]
+    fn default_tanda_sizes_that_cant_be_read_are_none_keeping_the_other_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = settings_path(dir.path());
+        fs::write(
+            &path,
+            r#"{"preferences": {"defaultFadeMs": 4500, "defaultTandaSizes": "Tango: 4"}}"#,
+        )
+        .unwrap();
+        let preferences = Settings::load(&path).preferences;
+        assert_eq!(preferences.default_fade_ms, 4500);
+        assert!(preferences.default_tanda_sizes.is_empty());
     }
 
     #[test]

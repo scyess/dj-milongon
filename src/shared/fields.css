@@ -82,3 +82,66 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* "Tanda size by genre": its heading, a field's label, a line's space
+   above it to stand apart from the note before (the owner's); then a
+   genre, its number and its ×, a row each; "+" under them. */
+.tanda-sizes-title {
+  margin: 16px 0 0;
+}
+
+.tanda-sizes ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tanda-sizes li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tanda-sizes li input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--pane-bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.tanda-sizes li select {
+  flex: none;
+  width: 4em;
+}
+
+.tanda-size-remove {
+  all: unset;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--muted);
+}
+
+.tanda-size-remove:hover,
+.tanda-size-remove:focus-visible {
+  color: var(--error);
+  outline: 1px solid currentColor;
+}
+
+.tanda-sizes-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.tanda-sizes-foot .panel-note {
+  margin: 0;
+}

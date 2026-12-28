@@ -2,7 +2,6 @@ import type { ItemId } from "../ipc/bindings/ItemId";
 import type { MilongaView } from "../ipc/bindings/MilongaView";
 import type { PlayPos } from "../ipc/bindings/PlayPos";
 import type { TrackPos } from "../ipc/bindings/TrackPos";
-import type { TrackView } from "../ipc/bindings/TrackView";
 
 /** A row of the list: a track, or a cortina slot. */
 export type Row = { kind: "track"; at: TrackPos } | { kind: "cortina"; slot: number };
@@ -159,22 +158,4 @@ export function playStart(selection: Selection): PlayPos {
   if (first) return { kind: "track", ...first.at };
   if (selection?.kind === "tanda") return { kind: "track", tanda: selection.index, index: 0 };
   return { kind: "track", tanda: 0, index: 0 };
-}
-
-/**
- * The file the selection stands for: the selected track or cortina, or a
- * selected tanda's first track. Null if there's none.
- */
-export function selectedFile(view: MilongaView | null, selection: Selection): TrackView | null {
-  if (!view || !selection) return null;
-  switch (selection.kind) {
-    case "track":
-      return view.tandas[selection.at.tanda]?.tracks[selection.at.index] ?? null;
-    case "tanda":
-      return view.tandas[selection.index]?.tracks[0] ?? null;
-    case "cortina":
-      return view.cortinas[selection.slot] ?? null;
-    case "rows":
-      return null;
-  }
 }

@@ -10,7 +10,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
 use super::or_default;
-use crate::milonga::model::{DEFAULT_FADE_MS, clamp_fade_ms};
+use crate::milonga::model::{
+    DEFAULT_CORTINA_FADE_AT_MS, DEFAULT_FADE_MS, clamp_fade_at_ms, clamp_fade_ms,
+};
+use crate::milonga::sizes::{MilongaDefaults, TandaSize, tidy_sizes};
 
 /// How the DJ likes the app to behave, set in the Settings window (and the
 /// side panel's width and the cortina list's height, set by dragging).
@@ -28,6 +31,16 @@ pub struct Preferences {
     /// without one) starts with, in ms: 500 to 30000. Changing it changes no
     /// milonga.
     pub default_fade_ms: u32,
+    /// When a cortina fades by itself, in ms from its start, once the DJ
+    /// turns that on in a milonga (5 s to 10 minutes; each milonga keeps
+    /// its own). Changing it changes no milonga.
+    pub default_cortina_fade_at_ms: u32,
+    /// How many tracks each genre's tandas should have, for a new milonga
+    /// (or one opened without any): copied into it, so changing it changes
+    /// no milonga. None listed to start: every tanda 3 or 4. One that can't
+    /// be read is none, keeping the other preferences.
+    #[serde(deserialize_with = "or_default")]
+    pub default_tanda_sizes: Vec<TandaSize>,
     /// Where the DJ keeps cortinas: a cortina slot's panel lists the audio
     /// files in it (and its subfolders) to pick from. `None`: not set.
     #[ts(optional = nullable)]
@@ -262,6 +275,8 @@ impl Default for Preferences {
         Self {
             double_click_to_play: true,
             default_fade_ms: DEFAULT_FADE_MS,
+            default_cortina_fade_at_ms: DEFAULT_CORTINA_FADE_AT_MS,
+            default_tanda_sizes: Vec::new(),
             cortina_folder: None,
             preset_folder: None,
             appearance: Appearance::System,
@@ -282,6 +297,14 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    /// What a new milonga starts with (and one opened without them gets).
+    pub fn milonga_defaults(&self) -> MilongaDefaults {
+        MilongaDefaults {
+            fade_ms: self.default_fade_ms,
+            tanda_sizes: self.default_tanda_sizes.clone(),
+        }
+    }
+
     /// These preferences with another cortina folder (the DJ chose one),
     /// clearing the list's sort if it's a new folder.
     pub fn with_cortina_folder(&self, folder: String) -> Self {
@@ -319,6 +342,8 @@ impl Preferences {
         let library_columns = shown_once(self.library_columns);
         Self {
             default_fade_ms: clamp_fade_ms(self.default_fade_ms),
+            default_cortina_fade_at_ms: clamp_fade_at_ms(self.default_cortina_fade_at_ms),
+            default_tanda_sizes: tidy_sizes(self.default_tanda_sizes),
             cortina_folder: self.cortina_folder.filter(|f| !f.trim().is_empty()),
             preset_folder: self.preset_folder.filter(|f| !f.trim().is_empty()),
             side_panel_width: self

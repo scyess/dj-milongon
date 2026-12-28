@@ -470,7 +470,7 @@ describe("App", () => {
     expect(within(details).getByRole("heading", { name: "A" })).toBeInTheDocument();
   });
 
-  it("shows the selected track's tags in Settings, and the milonga as read again", async () => {
+  it("shows the milonga read again after the tag mapping changes in Settings", async () => {
     const user = userEvent.setup();
     useTagMappingStore.setState(initialTagMappingState);
     useCortinaFolderStore.setState({
@@ -482,9 +482,7 @@ describe("App", () => {
     const calls = fakeBackend({
       ...playerHandlers(),
       ...displayHandlers(),
-      ...settingsHandlers(undefined, undefined, [
-        { field: { kind: "grouping" }, value: "Traditional" },
-      ]),
+      ...settingsHandlers(),
       app_version: () => "0.0.0",
       recovery_offer: () => null,
       milonga_view: () =>
@@ -495,8 +493,7 @@ describe("App", () => {
     render(<App />);
     await user.click(within(await screen.findByRole("region", { name: "Tanda 1" })).getByText("A"));
     await act(() => emit("open-settings"));
-    const tags = await screen.findByRole("table", { name: "Tags in “A”" });
-    expect(within(tags).getByText("Traditional")).toBeInTheDocument();
+    await screen.findByRole("group", { name: "Singer" });
 
     reread = true;
     await user.click(

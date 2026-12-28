@@ -1,5 +1,4 @@
 import { DEFAULT_PREFERENCES } from "../settings/preferencesStore";
-import type { FoundTag } from "../ipc/bindings/FoundTag";
 import type { Preferences } from "../ipc/bindings/Preferences";
 import type { TagMapping } from "../ipc/bindings/TagMapping";
 
@@ -20,13 +19,12 @@ export const DEFAULT_TAG_MAPPING: TagMapping = {
 /**
  * Answers the settings commands, starting from `preferences` (Rust's
  * defaults). `choose` stands in for the DJ in Rust's folder dialog: the
- * folder picked, or null for Cancel. Every file has the tags in `tags`.
+ * folder picked, or null for Cancel.
  */
 export function settingsHandlers(
   // Rust's defaults (as the page has them until Rust answers).
   preferences: Preferences = DEFAULT_PREFERENCES,
   choose: () => string | null = () => null,
-  tags: FoundTag[] = [],
 ) {
   let current = preferences;
   let mapping = DEFAULT_TAG_MAPPING;
@@ -36,7 +34,6 @@ export function settingsHandlers(
       mapping = (args.mapping as TagMapping | null) ?? DEFAULT_TAG_MAPPING;
       return mapping;
     },
-    track_tags: () => tags,
     problem_log: () => "/logs/dj-milongon/problems.log",
     preferences: () => current,
     cortina_folder: (args: Record<string, unknown>) => ({

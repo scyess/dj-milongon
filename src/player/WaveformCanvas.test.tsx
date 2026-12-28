@@ -138,6 +138,36 @@ describe("a waveform, drawn", () => {
     expect(level(105)?.alpha).toBe(1);
   });
 
+  it("shows a cortina's fade where it begins by itself, until the playhead passes it", () => {
+    const band = () => drawn.filter((d) => d.color === "#f59e0b");
+    const { rerender } = render(
+      <WaveformCanvas
+        waveform={waveform}
+        positionMs={6_000}
+        durationMs={120_000}
+        playing={false}
+        fade={{ ms: 12_000, span: null, at: 40_000 }}
+      />,
+    );
+    // From 40 s to 52 s of 120: x = 100 to 130.
+    expect(band()).toEqual([
+      expect.objectContaining({ x: 100, w: 30, alpha: 0.25 }),
+      expect.objectContaining({ x: 130, w: 1 }),
+    ]);
+    // Past it (not begun yet: a quarter second late): from the playhead.
+    rerender(
+      <WaveformCanvas
+        waveform={waveform}
+        positionMs={44_000}
+        durationMs={120_000}
+        playing={false}
+        fade={{ ms: 12_000, span: null, at: 40_000 }}
+      />,
+    );
+    expect(band()[0]?.x).toBeCloseTo(110);
+    expect(band()[0]?.w).toBeCloseTo(30);
+  });
+
   it("a fade past the track's end has no end mark", () => {
     render(
       <WaveformCanvas

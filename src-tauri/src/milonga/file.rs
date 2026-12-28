@@ -56,6 +56,11 @@
 //!   tanda was removed stays, and is ignored.
 //! - 12: optional `mainTextSize` and `cornerTextSize` in a `display` (the
 //!   display's text sizes, in percent). Older files have none: 100%.
+//! - 13: optional `cortinaFadeAtMs` (when a cortina fades by itself, from
+//!   its start), `tandaSizes` (how many tracks each genre's tandas should
+//!   have), and `showNextTanda` in a `display`. Older files have none:
+//!   cortinas don't fade by themselves, the tracks per tanda are Settings'
+//!   on opening (as a missing fade time), and the next tanda shows.
 //!
 //! A tanda's fields are those of the library's saved tandas too
 //! (`saved.tandas`, `library::saved`): the same contract, the same version.
@@ -76,7 +81,7 @@ use super::look::DisplayLook;
 use super::model::{Milonga, Tanda};
 use crate::files::{replace_file, temp_path};
 
-pub const SCHEMA_VERSION: u32 = 12;
+pub const SCHEMA_VERSION: u32 = 13;
 
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "milonga";
@@ -212,15 +217,17 @@ pub fn from_text(text: &str) -> Result<Milonga, FileError> {
     let header: Header = parse(text)?;
     let mut milonga = match header.schema_version {
         1 => parse::<File<MilongaV1>>(text)?.milonga.upgrade()?,
-        // Versions 2 to 11 are subsets of 12 (a missing `trackGap` means none,
+        // Versions 2 to 12 are subsets of 13 (a missing `trackGap` means none,
         // a missing `display` the default look, or for a tanda or slot the
         // milonga's, a missing `imageFade` no fade, a missing `title` the
         // file's name, a missing tanda `name` "Tanda N", a missing
         // `libraryId` no link, a missing `mainTextSize` or `cornerTextSize`
-        // 100%; `fadeMs` is read as
+        // 100%, a missing `cortinaFadeAtMs` no fading by itself, a missing
+        // `showNextTanda` the next tanda shown, a missing `tandaSizes`
+        // filled from Settings on opening; `fadeMs` is read as
         // `cortinaFadeMs`), apart from version 2's track `style` overrides,
         // which serde skips as unknown fields.
-        2..=12 => parse::<File<Milonga>>(text)?.milonga,
+        2..=13 => parse::<File<Milonga>>(text)?.milonga,
         found if found > SCHEMA_VERSION => return Err(FileError::NewerSchema { found }),
         found => return Err(FileError::Invalid(format!("unknown file format {found}"))),
     };
@@ -399,7 +406,7 @@ mod tests {
     fn writes_items_in_play_order() {
         let text = to_text(&sample()).unwrap();
         assert!(
-            text.starts_with("# DJ Milongón milonga\nschemaVersion: 12\n"),
+            text.starts_with("# DJ Milongón milonga\nschemaVersion: 13\n"),
             "{text}"
         );
 
@@ -584,6 +591,31 @@ items:
         milonga.set_title(Some("no"));
         let reloaded = from_text(&to_text(&milonga).unwrap()).unwrap();
         assert_eq!(reloaded.title(), Some("no"));
+    }
+
+    #[test]
+    fn when_a_cortina_fades_by_itself_is_saved_and_off_in_older_files() {
+        let mut milonga = Milonga::default();
+        assert_eq!(
+            from_text(&to_text(&milonga).unwrap())
+                .unwrap()
+                .cortina_fade_at_ms(),
+            None
+        );
+        milonga.set_cortina_fade_at_ms(Some(45_000));
+        let text = to_text(&milonga).unwrap();
+        assert!(text.contains("cortinaFadeAtMs: 45000"), "{text}");
+        assert_eq!(from_text(&text).unwrap().cortina_fade_at_ms(), Some(45_000));
+        // Version 12 had none: off.
+        let v12 = "schemaVersion: 12\ncortinaFadeMs: 3000\nitems: []\n";
+        assert_eq!(from_text(v12).unwrap().cortina_fade_at_ms(), None);
+        // A hand-edited one is kept within limits.
+        let at = |ms: u32| {
+            let text = format!("schemaVersion: 13\ncortinaFadeAtMs: {ms}\nitems: []\n");
+            from_text(&text).unwrap().cortina_fade_at_ms()
+        };
+        assert_eq!(at(0), Some(5_000));
+        assert_eq!(at(9_999_999), Some(600_000));
     }
 
     #[test]

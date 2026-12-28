@@ -39,4 +39,11 @@ mainTextSize: number,
 /**
  * The size of the tandas before and after, in the corners, likewise.
  */
-cornerTextSize: number, };
+cornerTextSize: number, 
+/**
+ * Whether the next tanda's header shows (bottom right), during a
+ * tanda and during a cortina; on unless the DJ turns it off (the
+ * owner's, 2026-12-27: for any screen of the milonga's, a tanda's or
+ * a cortina slot's own look).
+ */
+showNextTanda: boolean, };

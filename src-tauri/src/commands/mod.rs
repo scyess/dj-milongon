@@ -58,7 +58,7 @@ use crate::session::{
     read_files,
 };
 use crate::settings::{Appearance, Preferences, Settings, SettingsStore, Volumes};
-use crate::tracks::tags::{FoundTag, TagError, TagMapping, list_tags};
+use crate::tracks::tags::{TagError, TagMapping};
 use crate::tracks::{CortinaFolder, read_cortina_folder, read_dropped};
 
 use error::{CommandError, command_name};

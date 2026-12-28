@@ -14,14 +14,15 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use crate::metadata::derive::{
-    RunningTime, TandaInfo, TrackTime, apply_tanda_overrides, apply_track_overrides, derive_tanda,
-    effective_overrides, milonga_time, tanda_time,
+    RunningTime, TandaInfo, TrackTime, apply_tanda_overrides, apply_track_overrides, cortina_time,
+    derive_tanda, effective_overrides, milonga_time, tanda_incomplete, tanda_time,
 };
 use crate::milonga::file::{self, FileError};
 use crate::milonga::look::{DisplayLook, LookError};
 use crate::milonga::model::{
     EditError, ItemId, Milonga, OwnLook, Tanda, TandaOverrides, TrackGap, TrackOverrides, TrackRef,
 };
+use crate::milonga::sizes::{MilongaDefaults, TandaSize};
 use crate::recovery::Snapshot;
 use crate::tracks::tags::{TagMapping, read_track};
 use crate::tracks::write::{Field, FieldWrite, WriteError, write_fields};
@@ -86,6 +87,11 @@ pub struct MilongaView {
     /// How long "Fade cortina" takes in this milonga, in ms (saved in its
     /// file; a new milonga starts with the app's default).
     pub fade_ms: u32,
+    /// When a cortina fades by itself, in ms from its start, if it does.
+    #[ts(optional = nullable)]
+    pub cortina_fade_at_ms: Option<u32>,
+    /// How many tracks each genre's tandas should have.
+    pub tanda_sizes: Vec<TandaSize>,
     pub track_gap: TrackGap,
     /// How the display window looks.
     pub display: DisplayLook,
@@ -98,8 +104,12 @@ pub struct MilongaView {
     pub cortinas: Vec<Option<TrackView>>,
     /// Whether "Clear empty tandas" would remove any.
     pub can_clear_empty_tandas: bool,
-    /// How long the tandas take, without the cortinas.
+    /// How long the tandas take, and the cortinas too when they fade by
+    /// themselves (`time_counts_cortinas`; otherwise when the DJ fades
+    /// each is unknown).
     pub time: RunningTime,
+    /// `time` counts the cortinas (they fade by themselves).
+    pub time_counts_cortinas: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -134,6 +144,9 @@ pub struct TandaView {
     pub tracks: Vec<TrackView>,
     /// How long the tanda takes, with the gap after each of its tracks.
     pub time: RunningTime,
+    /// It hasn't the number of tracks its genre should have (the
+    /// milonga's `tanda_sizes`; else 3 or 4): "Highlight Incomplete".
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -280,11 +293,17 @@ pub struct Session {
 }
 
 impl Session {
-    /// An empty, unsaved milonga whose fade time is `fade_ms` (the app's
-    /// default when it's made).
+    /// An empty, unsaved milonga whose fade time is `fade_ms`, with no
+    /// genres' tracks per tanda (the tests' new milonga).
     pub fn with_fade_ms(fade_ms: u32) -> Self {
+        Self::new(&MilongaDefaults::with_fade_ms(fade_ms))
+    }
+
+    /// An empty, unsaved milonga with the app's `defaults` (Settings' fade
+    /// time and tracks per tanda, when it's made).
+    pub fn new(defaults: &MilongaDefaults) -> Self {
         let mut milonga = Milonga::default();
-        milonga.set_fade_ms(fade_ms);
+        milonga.fill_defaults(defaults);
         Self {
             saved: Some(milonga.clone()),
             milonga,
@@ -301,16 +320,16 @@ impl Session {
 
     /// Opens a milonga file and reads the tags of every file it refers to.
     /// Files that don't exist are kept and flagged as missing. A file
-    /// without a fade time (from before every milonga had one) gets
-    /// `default_fade_ms`, the app's default now; it's written with the
-    /// next save, but doesn't count as an unsaved change.
+    /// without a fade time (from before every milonga had one), or tracks
+    /// per tanda, gets the app's `defaults` now; they're written with the
+    /// next save, but don't count as an unsaved change.
     pub fn open(
         path: &Path,
         mapping: &TagMapping,
-        default_fade_ms: u32,
+        defaults: &MilongaDefaults,
     ) -> Result<Self, SessionError> {
         let mut milonga = file::load(path)?;
-        milonga.fill_fade_ms(default_fade_ms);
+        milonga.fill_defaults(defaults);
         let files = read_files(milonga.paths(), mapping).0;
         Ok(Self {
             saved: Some(milonga.clone()),
@@ -614,12 +633,19 @@ impl Session {
                     .collect();
                 let effective: Vec<Track> = tracks.iter().map(|t| t.track.clone()).collect();
                 let derived = derive_tanda(&effective);
+                let info = apply_tanda_overrides(derived.clone(), &tanda.overrides);
+                let incomplete = tanda_incomplete(
+                    info.genre.as_deref(),
+                    tracks.len(),
+                    self.milonga.tanda_sizes(),
+                );
                 TandaView {
+                    incomplete,
                     id: tanda.id,
                     name: tanda.name().map(str::to_owned),
                     label: tanda.label(index),
                     place_label: Tanda::place_label(index),
-                    info: apply_tanda_overrides(derived.clone(), &tanda.overrides),
+                    info,
                     derived,
                     overrides: tanda.overrides.clone(),
                     display: tanda.display.clone(),
@@ -637,7 +663,7 @@ impl Session {
             })
             .collect();
 
-        let cortinas = self
+        let cortinas: Vec<Option<TrackView>> = self
             .milonga
             .cortinas()
             .map(|slot| {
@@ -646,15 +672,34 @@ impl Session {
                     .map(|path| self.track_view(slot.id, path, &TrackOverrides::default()))
             })
             .collect();
+        // Cortinas fading by themselves: their time is known, so counted.
+        let fade_at = self.milonga.cortina_fade_at_ms();
+        let cortina_times: RunningTime = fade_at
+            .map(|at| {
+                let filled = cortinas.iter().flatten();
+                filled
+                    .map(|c| {
+                        let time = TrackTime {
+                            ms: c.track.duration_ms,
+                            missing: c.missing,
+                        };
+                        cortina_time(time, at, self.milonga.fade_ms())
+                    })
+                    .sum()
+            })
+            .unwrap_or_default();
 
         MilongaView {
             name: self.name(),
             path: self.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
             dirty: self.dirty,
             fade_ms: self.milonga.fade_ms(),
+            cortina_fade_at_ms: self.milonga.cortina_fade_at_ms(),
+            tanda_sizes: self.milonga.tanda_sizes().to_vec(),
             track_gap: self.milonga.track_gap(),
             display: self.milonga.display().clone(),
-            time: milonga_time(tandas.iter().map(|t| t.time)),
+            time: milonga_time(tandas.iter().map(|t| t.time)) + cortina_times,
+            time_counts_cortinas: fade_at.is_some(),
             tandas,
             cortina_ids: self.milonga.cortinas().map(|slot| slot.id).collect(),
             can_clear_empty_tandas: self.milonga.has_clearable_tanda(),
@@ -1525,6 +1570,24 @@ mod tests {
     }
 
     #[test]
+    fn a_cortina_fading_by_itself_is_a_milonga_setting_off_to_start_and_undone() {
+        let mut session = two_tandas();
+        assert_eq!(session.view().cortina_fade_at_ms, None);
+        session
+            .apply(Edit::SetCortinaFadeAt { ms: Some(45_000) })
+            .unwrap();
+        assert_eq!(session.view().cortina_fade_at_ms, Some(45_000));
+        assert!(session.view().dirty);
+        assert_eq!(session.undo().map(|(name, _)| name), Some("Cortina Fade"));
+        assert_eq!(session.view().cortina_fade_at_ms, None);
+        // Kept within limits.
+        session
+            .apply(Edit::SetCortinaFadeAt { ms: Some(1) })
+            .unwrap();
+        assert_eq!(session.view().cortina_fade_at_ms, Some(5_000));
+    }
+
+    #[test]
     fn the_fade_time_and_track_gap_are_milonga_settings() {
         let mut session = two_tandas();
         let view = session.view();
@@ -1587,6 +1650,87 @@ mod tests {
     }
 
     #[test]
+    fn a_tanda_is_incomplete_by_its_genres_tracks_per_tanda_set_in_the_milonga() {
+        let mut session = two_tandas();
+        // No genre, none listed: 3 or 4 (two tracks, then one).
+        let incomplete =
+            |s: &Session| -> Vec<bool> { s.view().tandas.iter().map(|t| t.incomplete).collect() };
+        assert_eq!(incomplete(&session), [true, true]);
+        // The first tanda a Chacarera (its genre overridden), of two tracks.
+        session
+            .apply(Edit::SetTandaOverrides {
+                index: 0,
+                overrides: TandaOverrides {
+                    genre: Some("Chacarera".into()),
+                    ..TandaOverrides::default()
+                },
+            })
+            .unwrap();
+        let sizes = vec![TandaSize {
+            genre: "chacarera".into(),
+            tracks: 2,
+        }];
+        session
+            .apply(Edit::SetTandaSizes {
+                sizes: sizes.clone(),
+            })
+            .unwrap();
+        assert_eq!(incomplete(&session), [false, true]);
+        assert_eq!(session.view().tanda_sizes, sizes);
+        assert_eq!(session.undo().map(|(name, _)| name), Some("Tanda Size"));
+        assert_eq!(incomplete(&session), [true, true]);
+    }
+
+    #[test]
+    fn the_milongas_time_counts_cortinas_once_they_fade_by_themselves() {
+        let mut session = two_tandas();
+        let before = session.view();
+        let mut cortina = track("Fly me", None);
+        cortina.duration_ms = Some(180_000);
+        session
+            .add_tracks(vec![cortina], DropTarget::Cortina { slot: 0 })
+            .unwrap();
+        let without = session.view();
+        assert_eq!(without.time, before.time, "the DJ fades it: unknown");
+        assert!(!without.time_counts_cortinas);
+
+        session
+            .apply(Edit::SetCortinaFadeAt { ms: Some(40_000) })
+            .unwrap();
+        let with = session.view();
+        assert!(with.time_counts_cortinas);
+        // 40 s, the fade (the default, 3 s), and the second after it.
+        assert_eq!(with.time.ms, before.time.ms + 44_000);
+        assert_eq!(with.time.unknown, before.time.unknown);
+    }
+
+    #[test]
+    fn a_milonga_gets_settings_tracks_per_tanda_when_made_or_opened_without_them() {
+        let defaults = MilongaDefaults {
+            fade_ms: 3000,
+            tanda_sizes: vec![TandaSize {
+                genre: "Tango".into(),
+                tracks: 4,
+            }],
+        };
+        assert_eq!(
+            Session::new(&defaults).view().tanda_sizes,
+            defaults.tanda_sizes
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let old_file = dir.path().join("Old.milonga");
+        fs::write(&old_file, "schemaVersion: 12\nitems: []\n").unwrap();
+        let opened = Session::open(&old_file, &TagMapping::default(), &defaults).unwrap();
+        assert_eq!(opened.view().tanda_sizes, defaults.tanda_sizes);
+        assert!(!opened.view().dirty);
+        // A milonga's own list, even an empty one, is kept.
+        fs::write(&old_file, "schemaVersion: 13\ntandaSizes: []\nitems: []\n").unwrap();
+        let own = Session::open(&old_file, &TagMapping::default(), &defaults).unwrap();
+        assert!(own.view().tanda_sizes.is_empty());
+    }
+
+    #[test]
     fn every_milonga_has_its_own_fade_time_from_the_default_when_it_began() {
         let new = Session::with_fade_ms(4500);
         assert_eq!(new.view().fade_ms, 4500);
@@ -1595,7 +1739,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let old_file = dir.path().join("Old.milonga");
         fs::write(&old_file, "schemaVersion: 7\nitems: []\n").unwrap();
-        let mut opened = Session::open(&old_file, &TagMapping::default(), 6000).unwrap();
+        let mut opened = Session::open(
+            &old_file,
+            &TagMapping::default(),
+            &MilongaDefaults::with_fade_ms(6000),
+        )
+        .unwrap();
         assert_eq!(
             opened.view().fade_ms,
             6000,
@@ -1610,7 +1759,12 @@ mod tests {
         );
 
         // Its own fade time stays, whatever the default is now.
-        let reopened = Session::open(&old_file, &TagMapping::default(), 2000).unwrap();
+        let reopened = Session::open(
+            &old_file,
+            &TagMapping::default(),
+            &MilongaDefaults::with_fade_ms(2000),
+        )
+        .unwrap();
         assert_eq!(reopened.view().fade_ms, 6000);
     }
 

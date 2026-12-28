@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CortinaFolder } from "./bindings/CortinaFolder";
-import type { FoundTag } from "./bindings/FoundTag";
 import type { Preferences } from "./bindings/Preferences";
 import type { TagMapping } from "./bindings/TagMapping";
 
@@ -64,11 +63,6 @@ export function getTagMapping(): Promise<TagMapping> {
  */
 export function setTagMapping(mapping: TagMapping | null): Promise<TagMapping> {
   return invoke<TagMapping>("tag_mapping_set", { mapping });
-}
-
-/** Every tag a mapping can read in `path`, a file of the open milonga. */
-export function getTrackTags(path: string): Promise<FoundTag[]> {
-  return invoke<FoundTag[]>("track_tags", { path });
 }
 
 /** Where the app records what went wrong (`problems.log`); null if it can't. */

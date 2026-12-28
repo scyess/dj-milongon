@@ -383,6 +383,34 @@
   background: transparent;
 }
 
+/* "Highlight Incomplete" (milestone 18, item 5): a tanda without the right
+   number of tracks, and an empty cortina slot, tinted pale yellow; a
+   selected or playing row keeps its own color, and so does one with
+   files or a track dragged over it. */
+.tanda.incomplete,
+.cortina-slot.incomplete {
+  background: var(--incomplete-bg);
+}
+
+.tanda.incomplete .track-list tbody tr:nth-child(even):not(.selected, .playing) td {
+  background: var(--incomplete-alt);
+}
+
+.tanda.incomplete.drop-hover,
+.cortina-slot.incomplete.drop-hover {
+  background: var(--row-hover);
+}
+
+.tanda.incomplete.drop-hover .track-list tbody tr td {
+  background: transparent;
+}
+
+/* Pressed while on, in the accent, as "Show missing" is. */
+.highlight-incomplete[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .track-unreadable td,
 .track-missing td {
   color: var(--muted);

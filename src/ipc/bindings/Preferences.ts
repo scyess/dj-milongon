@@ -2,6 +2,7 @@
 import type { Appearance } from "./Appearance";
 import type { CortinaColumn } from "./CortinaColumn";
 import type { Sort } from "./Sort";
+import type { TandaSize } from "./TandaSize";
 import type { TrackColumn } from "./TrackColumn";
 
 /**
@@ -23,6 +24,19 @@ doubleClickToPlay: boolean,
  * milonga.
  */
 defaultFadeMs: number, 
+/**
+ * When a cortina fades by itself, in ms from its start, once the DJ
+ * turns that on in a milonga (5 s to 10 minutes; each milonga keeps
+ * its own). Changing it changes no milonga.
+ */
+defaultCortinaFadeAtMs: number, 
+/**
+ * How many tracks each genre's tandas should have, for a new milonga
+ * (or one opened without any): copied into it, so changing it changes
+ * no milonga. None listed to start: every tanda 3 or 4. One that can't
+ * be read is none, keeping the other preferences.
+ */
+defaultTandaSizes: Array<TandaSize>, 
 /**
  * Where the DJ keeps cortinas: a cortina slot's panel lists the audio
  * files in it (and its subfolders) to pick from. `None`: not set.

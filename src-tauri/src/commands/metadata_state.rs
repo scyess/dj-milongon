@@ -102,6 +102,7 @@ impl AppState {
 mod tests {
     use super::*;
     use crate::milonga::model::{Tanda, TrackOverrides, TrackRef};
+    use crate::milonga::sizes::MilongaDefaults;
     use crate::tracks::metadata::{MetadataKey, key_name};
     use lofty::tag::ItemKey;
 
@@ -128,7 +129,12 @@ mod tests {
         let file = dir.path().join("Saved.milonga");
         crate::milonga::file::save(&file, &milonga).unwrap();
         let state = AppState::for_tests();
-        *state.session().unwrap() = Session::open(&file, &TagMapping::default(), 3000).unwrap();
+        *state.session().unwrap() = Session::open(
+            &file,
+            &TagMapping::default(),
+            &MilongaDefaults::with_fade_ms(3000),
+        )
+        .unwrap();
         state
     }
 
@@ -235,7 +241,12 @@ mod tests {
         let file = dir.path().join("Saved.milonga");
         crate::milonga::file::save(&file, &milonga).unwrap();
         let state = AppState::for_tests();
-        *state.session().unwrap() = Session::open(&file, &TagMapping::default(), 3000).unwrap();
+        *state.session().unwrap() = Session::open(
+            &file,
+            &TagMapping::default(),
+            &MilongaDefaults::with_fade_ms(3000),
+        )
+        .unwrap();
         assert!(state.session().unwrap().unsaved().is_none());
         let singer = TagChange {
             key: MetadataKey::Custom("SINGER".into()),

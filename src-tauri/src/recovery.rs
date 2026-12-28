@@ -188,7 +188,9 @@ impl RecoveryError {
 enum Message {
     UseDir(PathBuf),
     /// The milonga now, if it has unsaved changes; `None` if it hasn't.
-    Changed(Option<Snapshot>),
+    /// Boxed: a milonga is large beside the other messages (like holding
+    /// it by reference in Java), and every message is the largest's size.
+    Changed(Option<Box<Snapshot>>),
     /// Removes this run's copy, then answers.
     Clear(Sender<()>),
     /// Writes a change still waiting, then answers.
@@ -309,7 +311,7 @@ impl RecoveryCopy {
     /// The open milonga changed: `Some` while it has unsaved changes,
     /// `None` once it hasn't (this run's copy then goes).
     pub fn changed(&self, snapshot: Option<Snapshot>) {
-        let _ = self.sender.send(Message::Changed(snapshot));
+        let _ = self.sender.send(Message::Changed(snapshot.map(Box::new)));
     }
 
     /// Removes this run's copy, and waits (briefly) until it's gone: the
@@ -383,7 +385,7 @@ fn write_until_closed(
             Message::UseDir(new) => dir = Some(new),
             Message::Changed(Some(snapshot)) => {
                 let since = waiting.take().map_or_else(Instant::now, |(_, since)| since);
-                waiting = Some((snapshot, since));
+                waiting = Some((*snapshot, since));
             }
             Message::Changed(None) => {
                 waiting = None;

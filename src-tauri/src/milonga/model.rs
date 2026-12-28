@@ -13,6 +13,7 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use super::look::DisplayLook;
+use super::sizes::{MilongaDefaults, TandaSize, deserialize_sizes, tidy_sizes};
 
 // The tandas' layout: adding, moving and removing tandas with the cortina
 // slots between them (more of `Milonga`'s methods, in their own file).
@@ -69,6 +70,25 @@ pub struct Milonga {
         deserialize_with = "deserialize_fade_ms"
     )]
     cortina_fade_ms: Option<u32>,
+    /// When a cortina fades by itself, in ms from its start (the fade then
+    /// takes the fade time, as "Fade cortina"); `None`: never (milestone 20,
+    /// the owner's, 2026-12-27: off unless turned on in each milonga). Kept
+    /// within [`CORTINA_FADE_AT_RANGE_MS`], even from a hand-edited file.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_fade_at_ms"
+    )]
+    cortina_fade_at_ms: Option<u32>,
+    /// How many tracks each genre's tandas should have; `None`: not set
+    /// yet (a new milonga, a file from before: filled from Settings, as
+    /// the fade time, see [`Milonga::fill_defaults`]).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_sizes"
+    )]
+    tanda_sizes: Option<Vec<TandaSize>>,
     /// The silence after each track of a tanda.
     #[serde(default, skip_serializing_if = "TrackGap::is_none")]
     track_gap: TrackGap,
@@ -554,6 +574,27 @@ pub fn clamp_fade_ms(ms: u32) -> u32 {
     ms.clamp(*FADE_RANGE_MS.start(), *FADE_RANGE_MS.end())
 }
 
+/// The app's default for when a cortina fades by itself, once turned on in
+/// a milonga, until the DJ sets another in Settings.
+pub const DEFAULT_CORTINA_FADE_AT_MS: u32 = 40_000;
+
+/// The earliest and latest a cortina may fade by itself, in ms (5 s to 10
+/// minutes). The UI's fields allow the same (`src/shared/fadeTimes.ts`).
+pub const CORTINA_FADE_AT_RANGE_MS: std::ops::RangeInclusive<u32> = 5_000..=600_000;
+
+/// When a cortina fades by itself, brought within [`CORTINA_FADE_AT_RANGE_MS`].
+pub fn clamp_fade_at_ms(ms: u32) -> u32 {
+    ms.clamp(
+        *CORTINA_FADE_AT_RANGE_MS.start(),
+        *CORTINA_FADE_AT_RANGE_MS.end(),
+    )
+}
+
+/// Reads when a cortina fades by itself through [`clamp_fade_at_ms`].
+fn deserialize_fade_at_ms<'de, D: Deserializer<'de>>(reader: D) -> Result<Option<u32>, D::Error> {
+    Ok(Option::<u32>::deserialize(reader)?.map(clamp_fade_at_ms))
+}
+
 /// Reads a fade time from a file through [`clamp_fade_ms`]: serde fills the
 /// field directly, without the setter (like Jackson's field access).
 fn deserialize_fade_ms<'de, D: Deserializer<'de>>(reader: D) -> Result<Option<u32>, D::Error> {
@@ -620,6 +661,38 @@ impl Milonga {
         if self.cortina_fade_ms.is_none() {
             self.set_fade_ms(ms);
         }
+    }
+
+    /// Gives the milonga Settings' fade time and tracks per tanda where it
+    /// has none yet (a new milonga, or a file from before it had them).
+    pub fn fill_defaults(&mut self, defaults: &MilongaDefaults) {
+        self.fill_fade_ms(defaults.fade_ms);
+        if self.tanda_sizes.is_none() {
+            self.set_tanda_sizes(defaults.tanda_sizes.clone());
+        }
+    }
+
+    /// How many tracks each genre's tandas should have (none listed: every
+    /// tanda 3 or 4).
+    pub fn tanda_sizes(&self) -> &[TandaSize] {
+        self.tanda_sizes.as_deref().unwrap_or_default()
+    }
+
+    /// Sets how many tracks each genre's tandas should have, tidied
+    /// ([`tidy_sizes`]).
+    pub fn set_tanda_sizes(&mut self, sizes: Vec<TandaSize>) {
+        self.tanda_sizes = Some(tidy_sizes(sizes));
+    }
+
+    /// When a cortina fades by itself, in ms from its start, if it does.
+    pub fn cortina_fade_at_ms(&self) -> Option<u32> {
+        self.cortina_fade_at_ms
+    }
+
+    /// Sets when a cortina fades by itself (`None`: never), brought within
+    /// [`CORTINA_FADE_AT_RANGE_MS`].
+    pub fn set_cortina_fade_at_ms(&mut self, ms: Option<u32>) {
+        self.cortina_fade_at_ms = ms.map(clamp_fade_at_ms);
     }
 
     pub fn track_gap(&self) -> TrackGap {

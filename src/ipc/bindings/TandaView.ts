@@ -51,4 +51,9 @@ libraryLink?: LibraryLink | null, tracks: Array<TrackView>,
 /**
  * How long the tanda takes, with the gap after each of its tracks.
  */
-time: RunningTime, };
+time: RunningTime, 
+/**
+ * It hasn't the number of tracks its genre should have (the
+ * milonga's `tanda_sizes`; else 3 or 4): "Highlight Incomplete".
+ */
+incomplete: boolean, };

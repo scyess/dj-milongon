@@ -336,7 +336,7 @@ tandas:
         saved.put(&id, tanda("Pugliese 44"));
         let text = saved.to_text().unwrap();
         assert!(
-            text.starts_with("# DJ Milongón saved tandas\nschemaVersion: 12\n"),
+            text.starts_with("# DJ Milongón saved tandas\nschemaVersion: 13\n"),
             "{text}"
         );
         assert!(text.contains(&format!("id: {id}")), "{text}");

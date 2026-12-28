@@ -20,6 +20,11 @@ fade?: FadeSpan | null,
  */
 fadeMs: number, 
 /**
+ * When a cortina fades by itself in this milonga, in ms from its
+ * start, if it does: the waveform shows the fade there.
+ */
+fadeAtMs?: number | null, 
+/**
  * `None` between two items: during a track's gap, and the second of
  * silence after a fade.
  */

@@ -172,7 +172,9 @@ function MainRow({
         disabled={!current}
         onSeek={seek}
         fade={
-          playback && current?.cortina ? { ms: playback.fadeMs, span: playback.fade ?? null } : null
+          playback && current?.cortina
+            ? { ms: playback.fadeMs, span: playback.fade ?? null, at: playback.fadeAtMs ?? null }
+            : null
         }
       />
     </div>

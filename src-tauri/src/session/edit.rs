@@ -15,6 +15,7 @@ use crate::milonga::model::{
     EditError, ItemId, MoveTo, PathMove, Tanda, TandaOverrides, TrackField, TrackGap,
     TrackOverrides,
 };
+use crate::milonga::sizes::TandaSize;
 
 /// A change the DJ makes in the editor. One command applies any of them, so
 /// adding a kind of edit means one new variant (the command pattern; in Java,
@@ -112,6 +113,17 @@ pub enum Edit {
     /// that, the nearest).
     SetFadeMs {
         ms: u32,
+    },
+    /// When a cortina fades by itself, in ms from its start (5 s to 10
+    /// minutes; outside that, the nearest), or `None`: never.
+    SetCortinaFadeAt {
+        #[ts(optional = nullable)]
+        ms: Option<u32>,
+    },
+    /// How many tracks each genre's tandas should have (the whole list;
+    /// tidied: see `milonga::sizes::tidy_sizes`).
+    SetTandaSizes {
+        sizes: Vec<TandaSize>,
     },
     /// The silence after each track of a tanda.
     SetTrackGap {
@@ -231,6 +243,8 @@ impl Edit {
             Edit::RepairPaths { .. } => "Repair Missing Files",
             Edit::SetTandaOverrides { .. } => "Edit Tanda",
             Edit::SetFadeMs { .. } => "Fade Time",
+            Edit::SetCortinaFadeAt { .. } => "Cortina Fade",
+            Edit::SetTandaSizes { .. } => "Tanda Size",
             Edit::SetTrackGap { .. } => "Gap",
             Edit::SetTitle { .. } => "Rename Milonga",
             Edit::SetTandaName { .. } => "Rename Tanda",
@@ -311,6 +325,8 @@ impl Session {
                 milonga.set_tanda_overrides(index as usize, overrides)?;
             }
             Edit::SetFadeMs { ms } => milonga.set_fade_ms(ms),
+            Edit::SetCortinaFadeAt { ms } => milonga.set_cortina_fade_at_ms(ms),
+            Edit::SetTandaSizes { sizes } => milonga.set_tanda_sizes(sizes),
             Edit::SetTrackGap { gap } => milonga.set_track_gap(gap),
             Edit::SetTitle { title } => milonga.set_title(title.as_deref()),
             Edit::SetTandaName { index, name } => {

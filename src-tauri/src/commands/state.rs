@@ -147,8 +147,9 @@ impl AppState {
         outputs.choose(saved.main_device.clone(), saved.preview_device.clone());
         player.set_volume(saved.volumes.main);
         // The milonga the app starts with is new: it gets the default fade
-        // time. (Setup runs before the window can ask for anything.)
-        *session = Session::with_fade_ms(saved.preferences.default_fade_ms);
+        // time and tracks per tanda. (Setup runs before the window can ask
+        // for anything.)
+        *session = Session::new(&saved.preferences.milonga_defaults());
         preview.set_volume(saved.volumes.preview);
         // Each equalizer starts off, its levels kept (the owner's, 2026-12-23).
         let off = |levels| EqState { on: false, levels };

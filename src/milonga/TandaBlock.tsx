@@ -24,6 +24,7 @@ import { useShallow } from "zustand/react/shallow";
 import { usePreferencesStore } from "../settings/preferencesStore";
 import { usePlayerStore } from "../player/playerStore";
 import { useFoldStore } from "./foldStore";
+import { useHighlightStore } from "./highlightStore";
 import { foldTandas } from "./folding";
 import { PlayingMark } from "./PlayingMark";
 
@@ -70,6 +71,8 @@ export function TandaBlock({
   });
   const { setNodeRef: setTracksRef, isOver: overFolded } = useDroppable({ id: tracksId(index) });
   const folded = useFoldStore((s) => s.folded.has(tanda.id));
+  // "Highlight Incomplete": tinted while it's on (Rust says whether).
+  const incomplete = useHighlightStore((s) => s.on) && tanda.incomplete;
   // Only asked while folded: open, the playing row shows its own mark.
   const playingHere = usePlayerStore((s) => {
     const at = s.playback?.current?.at;
@@ -88,6 +91,7 @@ export function TandaBlock({
     "tanda",
     (hovered || (folded && overFolded)) && "drop-hover",
     folded && "folded",
+    incomplete && "incomplete",
     tandaSelected && "selected",
     isDragging && "dragging-item",
   ];
@@ -102,6 +106,7 @@ export function TandaBlock({
       }}
       className={classes.filter(Boolean).join(" ")}
       aria-label={label}
+      aria-description={incomplete ? "Incomplete" : undefined}
       {...{ [DROP_TARGET_ATTRIBUTE]: encodeTarget({ kind: "tanda", index }) }}
     >
       <header

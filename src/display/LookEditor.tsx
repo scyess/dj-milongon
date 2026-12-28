@@ -176,6 +176,15 @@ export function LookEditor({ look, milonga, onChange, preview }: Props) {
           onChange={(cornerTextSize) => change({ cornerTextSize })}
         />
       </div>
+      {/* On every look (the owner's, 2026-12-27): any screen shows the next tanda. */}
+      <label className="setting-check">
+        <input
+          type="checkbox"
+          checked={shown.showNextTanda}
+          onChange={(e) => change({ showNextTanda: e.target.checked })}
+        />
+        Show Next Tanda
+      </label>
       {error && (
         <p className="panel-error" role="status">
           {error}

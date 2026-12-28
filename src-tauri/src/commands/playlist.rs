@@ -43,11 +43,11 @@ pub async fn milonga_import<R: Runtime>(
             return Err(CommandError::EmptyPlaylist);
         }
         let name = read.name_or_file(file);
-        let fade_ms = state.settings()?.get().preferences.default_fade_ms;
+        let defaults = state.settings()?.get().preferences.milonga_defaults();
         loop {
             let mapping = state.tag_mapping()?;
             let tags = read_files(read.entries.iter().map(|e| e.path.as_str()), &mapping);
-            let (session, counts) = Session::imported(&read, &name, fade_ms, tags);
+            let (session, counts) = Session::imported(&read, &name, &defaults, tags);
             // None: the tag mapping changed while the files were read.
             if let Some(replaced) = replace_milonga(&handle, state, session, stop, Some(&mapping))?
             {

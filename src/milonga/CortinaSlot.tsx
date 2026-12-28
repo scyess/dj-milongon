@@ -16,6 +16,7 @@ import { clickMode } from "../shared/clickMode";
 import { isRowSelected } from "./rows";
 import "../shared/trackCells.css";
 import { PlayingMark } from "./PlayingMark";
+import { useHighlightStore } from "./highlightStore";
 
 type Props = {
   cortina: TrackView | null;
@@ -37,6 +38,7 @@ export function CortinaSlot({ cortina, slot, id, hovered }: Props) {
   const select = useMilongaStore((s) => s.select);
   const clickRow = useMilongaStore((s) => s.clickRow);
   const selected = useMilongaStore((s) => isRowSelected(s.selection, { kind: "cortina", slot }));
+  const highlight = useHighlightStore((s) => s.on);
   // A true or false, so playback's updates redraw only the slot whose answer changes (as TrackRow).
   const playing = usePlayerStore((s) =>
     samePos(s.playback?.current?.at, { kind: "cortina", slot }),
@@ -64,6 +66,8 @@ export function CortinaSlot({ cortina, slot, id, hovered }: Props) {
     cortina?.missing && "track-missing",
     playing && "playing",
     selected && "selected",
+    // "Highlight Incomplete": an empty slot.
+    highlight && !cortina && "incomplete",
   ];
 
   return (

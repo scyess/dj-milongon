@@ -180,6 +180,14 @@ describe("the display window", () => {
     expect(screen.getByRole("region", { name: "Cortina" })).toBeInTheDocument();
   });
 
+  it("leaves out the next tanda when the look in use says to", async () => {
+    setup(diSarli);
+    expect(await screen.findByRole("region", { name: "Next Tanda" })).toBeInTheDocument();
+    await act(() => emit("display-look", { ...LOOK, showNextTanda: false }));
+    expect(screen.queryByRole("region", { name: "Next Tanda" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Previous Tanda" })).toBeInTheDocument();
+  });
+
   it("uses the DJ's look, and follows changes to it", async () => {
     mockConvertFileSrc("macos");
     setup(diSarli);

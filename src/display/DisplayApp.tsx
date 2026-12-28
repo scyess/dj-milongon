@@ -142,7 +142,7 @@ export function DisplayApp() {
   const windowed = fullscreen === false;
   return (
     <main className={`display display-${view.kind}${windowed ? " windowed" : ""}`} style={style}>
-      <DisplayContent view={view} />
+      <DisplayContent view={view} showNext={look?.showNextTanda ?? true} />
       {windowed && (
         <button
           type="button"

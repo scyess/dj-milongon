@@ -44,6 +44,7 @@ export function WaveformCanvas({
   const fadeMs = fade?.ms ?? null;
   const fadeFrom = fade?.span?.fromMs ?? null;
   const fadeTo = fade?.span?.toMs ?? null;
+  const fadeAt = fade?.at ?? null;
   const bars = useMemo(
     () => (waveform ? toBars(waveform, Math.floor(width / (BAR + GAP))) : null),
     [waveform, width],
@@ -84,6 +85,7 @@ export function WaveformCanvas({
               ms: fadeMs,
               span:
                 fadeFrom === null || fadeTo === null ? null : { fromMs: fadeFrom, toMs: fadeTo },
+              at: fadeAt,
             },
       );
     };
@@ -107,6 +109,7 @@ export function WaveformCanvas({
     fadeMs,
     fadeFrom,
     fadeTo,
+    fadeAt,
     theme,
   ]);
 
@@ -117,8 +120,12 @@ export function WaveformCanvas({
   );
 }
 
-/** A cortina's fade: how long, and once pressed, where it is (else null). */
-export type Fade = { ms: number; span: FadeSpan | null };
+/**
+ * A cortina's fade: how long; once pressed (or begun by itself), where it
+ * is (else null); and when it begins by itself, if it does (`at`, ms from
+ * the start; the milonga's setting).
+ */
+export type Fade = { ms: number; span: FadeSpan | null; at?: number | null };
 
 type Colors = { played: string; rest: string; playhead: string; fade: string };
 
@@ -157,7 +164,9 @@ function paint(
   let silentFrom = width;
   // (Not for a track of unknown length: nowhere to put it.)
   if (fade && ms !== null && durationMs) {
-    const { fromMs, toMs } = fade.span ?? { fromMs: ms, toMs: ms + fade.ms };
+    // Not begun: from the playhead (a press now), or where it begins by itself.
+    const start = Math.max(ms, fade.at ?? ms);
+    const { fromMs, toMs } = fade.span ?? { fromMs: start, toMs: start + fade.ms };
     const from = xOf(fromMs, durationMs, width);
     silentFrom = xOf(toMs, durationMs, width);
     context.fillStyle = colors.fade;

@@ -145,23 +145,6 @@ pub async fn tag_mapping_set<R: Runtime>(
     .await
 }
 
-/// Every tag in a file of the open milonga that the mapping can read, so
-/// the Settings window can show where the DJ's files keep things. Only for
-/// the milonga's files: the page can't read just any file's tags.
-#[tauri::command]
-pub async fn track_tags<R: Runtime>(
-    app: AppHandle<R>,
-    path: String,
-) -> Result<Vec<FoundTag>, CommandError> {
-    blocking(app, move |state| {
-        if !state.session()?.has_file(&path) {
-            return Err(CommandError::NotInMilonga);
-        }
-        Ok(list_tags(Path::new(&path))?)
-    })
-    .await
-}
-
 /// The audio files in `folder` (the cortina folder the UI shows), with their
 /// tags (see `tracks::read_cortina_folder`). The UI names the folder rather
 /// than Rust reading its own setting: right after the DJ chooses another

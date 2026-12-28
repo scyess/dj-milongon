@@ -18,6 +18,7 @@ import { pageDrag } from "../shared/pageDrag";
 import { MilongaPane } from "./MilongaPane";
 import { initialMilongaState, MISSED_DROP, useMilongaStore } from "./milongaStore";
 import { initialFoldState, useFoldStore } from "./foldStore";
+import { useHighlightStore } from "./highlightStore";
 
 // vi.mock is hoisted above the imports, so the fake must be created with vi.hoisted.
 const fakeDrop = vi.hoisted(() => ({ current: null as ReturnType<typeof createFakeDrop> | null }));
@@ -59,6 +60,7 @@ describe("MilongaPane", () => {
     // The store is a module-level singleton; reset it so tests don't leak state.
     useMilongaStore.setState(initialMilongaState);
     useFoldStore.setState(initialFoldState);
+    useHighlightStore.setState({ on: false });
   });
 
   describe("showing the milonga", () => {
@@ -91,6 +93,40 @@ describe("MilongaPane", () => {
       expect(header("Tanda 1")).toHaveTextContent(/^6:02$/);
       expect(header("Tanda 2")).toHaveTextContent(/^3:01$/);
       expect(milongaStatus()).toHaveTextContent("2 tandas, 3 tracks, 9:03 (without cortinas)");
+    });
+
+    it("says when the time counts the cortinas, as they fade by themselves", async () => {
+      await renderPane({
+        ...twoTandas,
+        timeCountsCortinas: true,
+        time: { ms: 587_000, unknown: 0 },
+      });
+      expect(milongaStatus()).toHaveTextContent(
+        "2 tandas, 3 tracks, 9:47 (with auto cortina fades)",
+      );
+    });
+
+    it("tints what needs work while Highlight Incomplete is on", async () => {
+      const user = userEvent.setup();
+      const four = makeTanda(["A", "B", "C", "D"]);
+      const two = makeTanda(["E", "F"]);
+      await renderPane(makeView({ tandas: [four, two, makeTanda(["G", "H", "I"])] }));
+      const tanda = (name: string) => screen.getByRole("region", { name });
+      const slots = () => [...document.querySelectorAll(".cortina-slot")];
+      const toggle = screen.getByRole("button", { name: "Highlight Incomplete" });
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+      expect(document.querySelector(".incomplete")).toBeNull();
+
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+      expect(tanda("Tanda 1")).not.toHaveClass("incomplete");
+      expect(tanda("Tanda 2")).toHaveClass("incomplete");
+      expect(tanda("Tanda 2")).toHaveAttribute("aria-description", "Incomplete");
+      // Both slots are empty.
+      expect(slots().every((slot) => slot.classList.contains("incomplete"))).toBe(true);
+
+      await user.click(toggle);
+      expect(document.querySelector(".incomplete")).toBeNull();
     });
 
     it("marks times that leave out tracks of unknown length", async () => {

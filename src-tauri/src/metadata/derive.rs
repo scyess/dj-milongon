@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::milonga::model::{TandaOverrides, TrackGap, TrackOverrides};
+use crate::milonga::sizes::{TandaSize, same_genre};
 use crate::tracks::Track;
 
 /// A tanda's header, as shown in the editor and on the display window.
@@ -193,13 +194,46 @@ pub fn tanda_time(tracks: impl IntoIterator<Item = TrackTime>, gap: TrackGap) ->
     time + RunningTime::known(gap_ms.saturating_mul(playing))
 }
 
-/// The milonga's running time: its tandas', back to back. Cortinas never
-/// count (the owner's call): their length depends on when the DJ fades them.
+/// The silence after a cortina's fade, before the next tanda (playback's
+/// `SILENCE_AFTER_FADE`; a test there keeps the two equal).
+pub const SILENCE_AFTER_FADE_MS: u32 = 1000;
+
+/// A cortina's running time in a milonga whose cortinas fade by themselves
+/// at `fade_at_ms` (the owner's, 2026-12-27): up to the fade's end
+/// (`fade_ms` later) and the second of silence after it; or its length, if
+/// its music ends first (no silence then: the next tanda follows, as after
+/// any cortina). A missing file's, or one of unknown length, is unknown
+/// (as a tanda's missing track is: its time counts once it's found).
+pub fn cortina_time(cortina: TrackTime, fade_at_ms: u32, fade_ms: u32) -> RunningTime {
+    let faded = fade_at_ms.saturating_add(fade_ms);
+    match cortina {
+        TrackTime { missing: true, .. } | TrackTime { ms: None, .. } => RunningTime::UNKNOWN,
+        TrackTime { ms: Some(ms), .. } if ms <= faded => RunningTime::known(ms),
+        TrackTime { .. } => RunningTime::known(faded.saturating_add(SILENCE_AFTER_FADE_MS)),
+    }
+}
+
+/// The milonga's running time: its tandas', back to back. Cortinas count
+/// only when they fade by themselves (`cortina_time`, added by the caller):
+/// otherwise their length depends on when the DJ fades them (the owner's
+/// call).
 /// It's the sum of the tandas' times, so it includes the gap after the last
 /// tanda's last track, which never plays (nothing follows it): a few
 /// seconds, kept so the total matches the headers.
 pub fn milonga_time(tandas: impl IntoIterator<Item = RunningTime>) -> RunningTime {
     tandas.into_iter().sum()
+}
+
+/// Whether a tanda of `genre` (as the DJ sees it, overrides included) with
+/// `tracks` tracks is incomplete, by the milonga's `sizes` ("Highlight
+/// Incomplete", the owner's rule, 2026-12-27): its genre's number, the
+/// genre compared as the derivation compares values; a genre not listed,
+/// or none, fewer than 3 or more than 4. An empty tanda always is.
+pub fn tanda_incomplete(genre: Option<&str>, tracks: usize, sizes: &[TandaSize]) -> bool {
+    match genre.and_then(|genre| sizes.iter().find(|size| same_genre(&size.genre, genre))) {
+        Some(size) => tracks != usize::from(size.tracks),
+        None => !(3..=4).contains(&tracks),
+    }
 }
 
 /// Tags differ in letter case ("tango" vs "Tango") more often than in content,
@@ -257,6 +291,52 @@ fn year_range(years: impl Iterator<Item = i32>) -> Option<String> {
 mod tests {
     use super::*;
     use crate::milonga::model::YearOverride;
+
+    #[test]
+    fn a_cortina_fading_by_itself_lasts_to_its_fades_end_and_a_second_or_its_own_length() {
+        let time = |ms, missing| cortina_time(TrackTime { ms, missing }, 40_000, 3000);
+        assert_eq!(time(Some(180_000), false), RunningTime::known(44_000));
+        // Its music ends first: as long as it is.
+        assert_eq!(time(Some(30_000), false), RunningTime::known(30_000));
+        assert_eq!(time(Some(42_000), false), RunningTime::known(42_000));
+        assert_eq!(time(None, false), RunningTime::UNKNOWN);
+        assert_eq!(
+            time(Some(180_000), true),
+            RunningTime::UNKNOWN,
+            "as a missing track"
+        );
+    }
+
+    #[test]
+    fn a_tanda_is_incomplete_without_its_genres_number_or_else_3_or_4() {
+        let sizes = [
+            TandaSize {
+                genre: "Tango".into(),
+                tracks: 4,
+            },
+            TandaSize {
+                genre: "Chacarera".into(),
+                tracks: 1,
+            },
+        ];
+        let incomplete = |genre, tracks| tanda_incomplete(genre, tracks, &sizes);
+        assert!(!incomplete(Some("Tango"), 4));
+        assert!(
+            incomplete(Some(" tango "), 3),
+            "the genre compared case aside"
+        );
+        assert!(!incomplete(Some("Chacarera"), 1));
+        // A genre not listed, or none: 3 or 4.
+        for (genre, tracks, wanted) in [
+            (Some("Vals"), 2, true),
+            (Some("Vals"), 3, false),
+            (None, 4, false),
+            (None, 5, true),
+            (None, 0, true),
+        ] {
+            assert_eq!(incomplete(genre, tracks), wanted, "{genre:?} {tracks}");
+        }
+    }
     use crate::tracks::tags::TagSources;
 
     #[test]

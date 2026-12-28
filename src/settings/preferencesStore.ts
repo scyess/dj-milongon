@@ -8,6 +8,8 @@ import { DEFAULT_COLUMNS } from "../shared/trackColumns";
 export const DEFAULT_PREFERENCES: Preferences = {
   doubleClickToPlay: true,
   defaultFadeMs: 3000,
+  defaultCortinaFadeAtMs: 40000,
+  defaultTandaSizes: [],
   cortinaFolder: null,
   presetFolder: null,
   appearance: "system",

@@ -148,7 +148,6 @@ pub fn app<R: Runtime>(
             commands::waveform::waveform,
             commands::settings::tag_mapping,
             commands::settings::tag_mapping_set,
-            commands::settings::track_tags,
             commands::milonga::milonga_new,
             commands::milonga::milonga_open,
             commands::milonga::milonga_save,

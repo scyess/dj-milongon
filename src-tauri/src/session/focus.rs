@@ -123,7 +123,10 @@ pub fn of_edit(edit: &Edit, before: &Milonga, after: &Milonga) -> (Focus, Focus)
                 place(near(after, index)),
             )
         }
-        Edit::SetFadeMs { .. } | Edit::SetTrackGap { .. } => both(settings),
+        Edit::SetFadeMs { .. }
+        | Edit::SetCortinaFadeAt { .. }
+        | Edit::SetTandaSizes { .. }
+        | Edit::SetTrackGap { .. } => both(settings),
         Edit::SetTitle { .. } => both(Focus::Title),
         Edit::SetDisplayLook { .. } => both(display(None)),
         Edit::SetTandaLook { index, .. } | Edit::SetTandaUsesMilongaLook { index, .. } => {
@@ -436,6 +439,8 @@ mod tests {
         };
         let focus = |edit: Edit| of_edit(&edit, &before, &before).0;
         assert_eq!(focus(Edit::SetFadeMs { ms: 4000 }), settings);
+        assert_eq!(focus(Edit::SetCortinaFadeAt { ms: None }), settings);
+        assert_eq!(focus(Edit::SetTandaSizes { sizes: Vec::new() }), settings);
         assert_eq!(focus(Edit::SetTitle { title: None }), Focus::Title);
         let look = before.display().clone();
         assert_eq!(

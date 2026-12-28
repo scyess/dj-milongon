@@ -429,6 +429,7 @@ mod tests {
             library_link: None,
             tracks,
             time: RunningTime::default(),
+            incomplete: false,
         }
     }
 
@@ -439,9 +440,12 @@ mod tests {
             path: None,
             dirty: false,
             fade_ms: 3000,
+            cortina_fade_at_ms: None,
+            tanda_sizes: Vec::new(),
             track_gap: TrackGap::None,
             display: DisplayLook::default(),
             time: RunningTime::default(),
+            time_counts_cortinas: false,
             can_clear_empty_tandas: false,
             tandas: vec![
                 tanda(
@@ -548,6 +552,7 @@ mod tests {
             fading: false,
             fade: None,
             fade_ms: 3000,
+            fade_at_ms: None,
             current: playing.then(|| NowPlaying {
                 at,
                 cortina: false,

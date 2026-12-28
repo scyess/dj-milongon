@@ -151,6 +151,40 @@ describe("the Settings window", () => {
     expect(calls.filter((c) => c.cmd === "preferences_set")).toHaveLength(2);
   });
 
+  it("sets when cortinas fade by themselves, once turned on in a milonga", async () => {
+    const { user, calls } = await setup();
+    await openFromMenu();
+    const at = () => screen.getByLabelText("Cortinas fade by themselves after (seconds)");
+    expect(at()).toHaveValue(40);
+    await user.clear(at());
+    await user.type(at(), "55{Enter}");
+    expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
+      { preferences: { ...DEFAULT_PREFERENCES, defaultCortinaFadeAtMs: 55_000 } },
+    ]);
+    // Out of range: refused.
+    await user.clear(at());
+    await user.type(at(), "700");
+    expect(screen.getByText("Enter 5 to 600 seconds.")).toBeInTheDocument();
+  });
+
+  it("sets the tracks per tanda a new milonga starts with", async () => {
+    const { user, calls } = await setup();
+    await openFromMenu();
+    expect(
+      screen.getByRole("heading", { name: "Default tanda size by genre" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add a genre" }));
+    await user.type(screen.getByRole("textbox", { name: "New genre" }), "Tango{Enter}");
+    expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
+      {
+        preferences: {
+          ...DEFAULT_PREFERENCES,
+          defaultTandaSizes: [{ genre: "Tango", tracks: 4 }],
+        },
+      },
+    ]);
+  });
+
   it("chooses the cortina folder in Rust's dialog, and removes it", async () => {
     let answer: () => string | null = () => "/Users/dj/Music/Cortinas";
     const { user, calls } = await setup({

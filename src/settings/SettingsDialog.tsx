@@ -1,15 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Appearance } from "../ipc/bindings/Appearance";
 import type { TagMapping } from "../ipc/bindings/TagMapping";
-import type { TrackView } from "../ipc/bindings/TrackView";
 import { getProblemLog, getUsualPresetFolder, onOpenSettings } from "../ipc/settings";
 import { useModalOpener } from "../shared/modal";
 import { ModalDialog } from "../shared/ModalDialog";
 import { SecondsField } from "../shared/SecondsField";
+import { FADE_AT_MAX_SECONDS, FADE_AT_MIN_SECONDS } from "../shared/fadeTimes";
+import { TandaSizes } from "../shared/TandaSizes";
 import { usePreferencesStore } from "./preferencesStore";
 import { useTagMappingStore } from "./tagMappingStore";
 import { TagMappingEditor } from "./TagMappingEditor";
-import { TrackTags } from "./TrackTags";
 import { fileName } from "../shared/path";
 
 /** The appearances, in the order offered (a type error if Rust's change). */
@@ -32,17 +32,12 @@ function isAppearance(value: string): value is Appearance {
  * no keyboard focus), and the window-wide keys leave the milonga alone (see
  * `modalOpen`).
  *
- * `file` is the file selected in the milonga, whose tags it shows next to
- * the tag mapping; `onTagsReread` runs once Rust has read the milonga's
- * files again with a changed mapping.
+ * `onTagsReread` runs once Rust has read the milonga's files again with a
+ * changed mapping. (A file's tags are the Track Metadata dialog's to show:
+ * the list of the selected track's that was here went, the owner's,
+ * 2026-12-28.)
  */
-export function SettingsDialog({
-  file = null,
-  onTagsReread,
-}: {
-  file?: TrackView | null;
-  onTagsReread?: () => void;
-}) {
+export function SettingsDialog({ onTagsReread }: { onTagsReread?: () => void }) {
   const { open, close, detail } = useModalOpener(onOpenSettings);
   const preferences = usePreferencesStore((s) => s.preferences);
   const error = usePreferencesStore((s) => s.error);
@@ -105,6 +100,27 @@ export function SettingsDialog({
       <p className="setting-hint under-field">
         The cortina fade time (in seconds) a new milonga starts with
       </p>
+      <SecondsField
+        key={`fade-at:${preferences.defaultCortinaFadeAtMs}`}
+        id="field-default-fade-at"
+        label="Cortinas fade by themselves after (seconds)"
+        ms={preferences.defaultCortinaFadeAtMs}
+        min={FADE_AT_MIN_SECONDS}
+        max={FADE_AT_MAX_SECONDS}
+        step={1}
+        onCommit={(ms) => void change({ defaultCortinaFadeAtMs: ms })}
+      />
+      <p className="setting-hint under-field">
+        Used when “Cortina auto-fade” is turned on in a milonga (it’s off until then)
+      </p>
+      <TandaSizes
+        title="Default tanda size by genre"
+        sizes={preferences.defaultTandaSizes}
+        onChange={(defaultTandaSizes) => void change({ defaultTandaSizes })}
+      />
+      <p className="setting-hint under-field">
+        A new milonga starts with these, for “Highlight Incomplete”; each milonga keeps its own
+      </p>
       <FolderField
         label="Cortina folder"
         folder={preferences.cortinaFolder ?? null}
@@ -150,7 +166,6 @@ export function SettingsDialog({
             Reset tag mapping
           </button>
         </div>
-        {mapping && <TrackTags file={file} mapping={mapping} onChange={changeMapping} />}
       </section>
       <div className="modal-actions">
         {/* The dialog opens with the focus here, so Escape and Enter work at once. */}

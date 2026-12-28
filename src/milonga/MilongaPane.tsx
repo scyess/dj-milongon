@@ -11,6 +11,7 @@ import { ColumnPicker } from "../shared/ColumnPicker";
 import { TANDA_COLUMNS } from "./tandaColumns";
 import { ClearEmptyTandas } from "./ClearEmptyTandas";
 import { FoldAllTandas } from "./FoldAllTandas";
+import { HighlightIncomplete } from "./HighlightIncomplete";
 import { RepairButton } from "./RepairButton";
 import { SideDivider } from "./SideDivider";
 import { SidePanel } from "./SidePanel";
@@ -140,15 +141,17 @@ export function MilongaPane({
   const tandas = view?.tandas ?? [];
   const trackCount = tandas.reduce((sum, t) => sum + t.tracks.length, 0);
   const counts = `${tandas.length} ${tandas.length === 1 ? "tanda" : "tandas"}, ${trackCount} ${trackCount === 1 ? "track" : "tracks"}`;
-  // Cortinas never count: their length depends on when the DJ fades them.
+  // Cortinas count only when they fade by themselves: otherwise their
+  // length depends on when the DJ fades them (Rust says which).
   const time = view && trackCount > 0 ? describeTime(view.time) : null;
+  const which = view?.timeCountsCortinas ? "(with auto cortina fades)" : "(without cortinas)";
   const statusText = time
-    ? `${counts}, ${time.text}${time.note ? "+" : ""} (without cortinas)${time.note ? `. ${time.note}` : ""}`
+    ? `${counts}, ${time.text}${time.note ? "+" : ""} ${which}${time.note ? `. ${time.note}` : ""}`
     : counts;
   const summary = time ? (
     <>
       {counts}, {time.text}
-      {time.note && "+"} (without cortinas)
+      {time.note && "+"} {which}
       {time.note && <span className="visually-hidden"> ({time.note})</span>}
     </>
   ) : (
@@ -168,6 +171,7 @@ export function MilongaPane({
             <RepairButton />
             <ClearEmptyTandas />
             <FoldAllTandas />
+            <HighlightIncomplete />
             <ColumnPicker
               set={TANDA_COLUMNS}
               label="Tanda columns"

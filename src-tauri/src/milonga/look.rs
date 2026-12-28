@@ -13,6 +13,7 @@
 //!   highlightColor: '#e8b65c'
 //!   mainTextSize: 120
 //!   cornerTextSize: 80
+//!   showNextTanda: false
 //! ```
 
 use std::path::Path;
@@ -58,6 +59,11 @@ pub struct DisplayLook {
     /// The size of the tandas before and after, in the corners, likewise.
     #[serde(deserialize_with = "any_percent")]
     pub corner_text_size: u8,
+    /// Whether the next tanda's header shows (bottom right), during a
+    /// tanda and during a cortina; on unless the DJ turns it off (the
+    /// owner's, 2026-12-27: for any screen of the milonga's, a tanda's or
+    /// a cortina slot's own look).
+    pub show_next_tanda: bool,
 }
 
 impl Default for DisplayLook {
@@ -71,6 +77,7 @@ impl Default for DisplayLook {
             highlight_color: "#e8b65c".to_owned(),
             main_text_size: 100,
             corner_text_size: 100,
+            show_next_tanda: true,
         }
     }
 }
@@ -161,6 +168,22 @@ impl DisplayLook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_tanda_shows_unless_a_look_says_not_and_an_older_look_shows_it() {
+        assert!(DisplayLook::default().show_next_tanda);
+        let older: DisplayLook = serde_saphyr::from_str("font: Cinzel\n").unwrap();
+        assert!(older.show_next_tanda);
+        let hidden = DisplayLook {
+            show_next_tanda: false,
+            ..DisplayLook::default()
+        };
+        assert!(!hidden.is_default(), "so it's saved");
+        let text = serde_saphyr::to_string(&hidden).unwrap();
+        assert!(text.contains("showNextTanda: false"), "{text}");
+        let read: DisplayLook = serde_saphyr::from_str(&text).unwrap();
+        assert_eq!(read, hidden);
+    }
 
     #[test]
     fn a_look_needs_real_colors_a_font_and_an_image_file() {

@@ -2,11 +2,9 @@ import { emit } from "@tauri-apps/api/event";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FoundTag } from "../ipc/bindings/FoundTag";
 import type { TagField } from "../ipc/bindings/TagField";
 import type { TagMapping } from "../ipc/bindings/TagMapping";
-import type { TrackView } from "../ipc/bindings/TrackView";
-import { fakeBackend, makeTrackView } from "../test/milonga";
+import { fakeBackend } from "../test/milonga";
 import { DEFAULT_TAG_MAPPING, settingsHandlers } from "../test/settings";
 import { initialPreferencesState, usePreferencesStore } from "./preferencesStore";
 import { SettingsDialog } from "./SettingsDialog";
@@ -15,22 +13,11 @@ import { reorder } from "./TagMappingEditor";
 
 type Handlers = Parameters<typeof fakeBackend>[0];
 
-const TAGS: FoundTag[] = [
-  { field: { kind: "title" }, value: "Recuerdo" },
-  { field: { kind: "artist" }, value: "Osvaldo Pugliese" },
-  { field: { kind: "grouping" }, value: "Traditional" },
-  { field: { kind: "custom", name: "Cantor" }, value: "Alberto Morán" },
-];
-
-async function setup({
-  handlers = {},
-  file = null,
-  tags = TAGS,
-}: { handlers?: Handlers; file?: TrackView | null; tags?: FoundTag[] } = {}) {
+async function setup({ handlers = {} }: { handlers?: Handlers } = {}) {
   const user = userEvent.setup();
   const reread = vi.fn();
-  const calls = fakeBackend({ ...settingsHandlers(undefined, undefined, tags), ...handlers });
-  render(<SettingsDialog file={file} onTagsReread={reread} />);
+  const calls = fakeBackend({ ...settingsHandlers(), ...handlers });
+  render(<SettingsDialog onTagsReread={reread} />);
   await act(() => emit("open-settings"));
   await screen.findByRole("group", { name: "Singer" });
   return { user, calls, reread };
@@ -243,75 +230,6 @@ describe("the tag mapping in Settings", () => {
     expect(await screen.findByText("no settings")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Singer" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
-  });
-});
-
-describe("the selected track's tags in Settings", () => {
-  beforeEach(() => {
-    usePreferencesStore.setState(initialPreferencesState);
-    useTagMappingStore.setState(initialTagMappingState);
-  });
-
-  const table = () => screen.findByRole("table", { name: "Tags in “Recuerdo”" });
-
-  it("asks for a track when none is selected", async () => {
-    await setup();
-    expect(screen.getByText(/Select a track in the milonga/)).toBeInTheDocument();
-  });
-
-  it("lists the file's tags and which fields read them", async () => {
-    const { calls } = await setup({ file: makeTrackView() });
-    const rows = within(await table())
-      .getAllByRole("row")
-      .slice(1);
-    const text = rows.map((r) =>
-      [...r.querySelectorAll("th, td")].map((c) => c.firstChild?.textContent),
-    );
-    expect(text).toEqual([
-      ["Title", "Recuerdo", "Title"],
-      ["Artist", "Osvaldo Pugliese", "Orchestra"],
-      ["Grouping", "Traditional", "Singer"],
-      ["Cantor", "Alberto Morán", ""],
-    ]);
-    expect(calls.find((c) => c.cmd === "track_tags")?.args).toEqual({
-      path: "/music/Recuerdo.mp3",
-    });
-  });
-
-  it("adds a tag it lists to a field", async () => {
-    const { user, calls, reread } = await setup({ file: makeTrackView() });
-    await table();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Read Cantor for…" }), "Singer");
-    expect(chips("Singer")).toEqual(["SINGER", "VOCALIST", "Grouping", "Cantor"]);
-    await waitFor(() => expect(reread).toHaveBeenCalled());
-    expect(lastSent(calls)?.singer.slice(-1)[0]).toEqual({ kind: "custom", name: "Cantor" });
-  });
-
-  it("says when the file has no tags", async () => {
-    await setup({ file: makeTrackView(), tags: [] });
-    expect(await screen.findByText("The file has no tags.")).toBeInTheDocument();
-  });
-
-  it("says when the file is missing", async () => {
-    const { calls } = await setup({ file: makeTrackView({}, true) });
-    expect(
-      screen.getByText("“Recuerdo” is missing, so it has no tags to show."),
-    ).toBeInTheDocument();
-    expect(calls.some((c) => c.cmd === "track_tags")).toBe(false);
-  });
-
-  it("says why the tags couldn't be read", async () => {
-    await setup({
-      file: makeTrackView(),
-      handlers: {
-        track_tags: () => {
-          throw new Error("not a recognized audio file");
-        },
-      },
-    });
-    expect(
-      await screen.findByText("Can't read its tags: not a recognized audio file"),
-    ).toBeInTheDocument();
   });
 });
 

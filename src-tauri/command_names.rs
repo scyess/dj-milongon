@@ -71,7 +71,6 @@ pub const COMMANDS: &[&str] = &[
     "waveform",
     "tag_mapping",
     "tag_mapping_set",
-    "track_tags",
     "playback_view",
     "playback_play_from",
     "playback_transport",

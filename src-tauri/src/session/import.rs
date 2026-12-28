@@ -5,6 +5,7 @@
 
 use super::{ReadFiles, Session};
 use crate::milonga::model::{Milonga, Tanda, TrackRef};
+use crate::milonga::sizes::MilongaDefaults;
 use crate::playlist::group::group;
 use crate::playlist::read::Playlist;
 
@@ -29,13 +30,13 @@ fn count(n: usize) -> u32 {
 }
 
 impl Session {
-    /// The milonga `playlist` makes, named `name`, with `fade_ms` (the
-    /// app's default): its files' tags `read` beforehand (without a lock).
+    /// The milonga `playlist` makes, named `name`, with the app's
+    /// `defaults`: its files' tags `read` beforehand (without a lock).
     /// Unsaved, and not saved anywhere yet.
     pub fn imported(
         playlist: &Playlist,
         name: &str,
-        fade_ms: u32,
+        defaults: &MilongaDefaults,
         read: ReadFiles,
     ) -> (Self, ImportCounts) {
         let entries = &playlist.entries;
@@ -51,7 +52,7 @@ impl Session {
         let groups = group(&orchestras);
 
         let mut milonga = Milonga::default();
-        milonga.set_fade_ms(fade_ms);
+        milonga.fill_defaults(defaults);
         milonga.set_title(Some(name));
         let path = |index: usize| entries[index].path.clone();
         for each in &groups {
@@ -114,7 +115,12 @@ mod tests {
         };
         let paths: Vec<&str> = playlist.entries.iter().map(|e| e.path.as_str()).collect();
         let read = read_files(paths, &TagMapping::default());
-        let (session, counts) = Session::imported(&playlist, "Saturday", 4000, read);
+        let (session, counts) = Session::imported(
+            &playlist,
+            "Saturday",
+            &MilongaDefaults::with_fade_ms(4000),
+            read,
+        );
 
         assert_eq!(
             counts,
@@ -168,7 +174,12 @@ mod tests {
             skipped: 0,
         };
         let read = read_files([a.as_str(), b.as_str()], &TagMapping::default());
-        let (session, counts) = Session::imported(&playlist, "Imported", 3000, read);
+        let (session, counts) = Session::imported(
+            &playlist,
+            "Imported",
+            &MilongaDefaults::with_fade_ms(3000),
+            read,
+        );
         assert_eq!((counts.tandas, counts.missing), (1, 0));
         assert_eq!(session.view().tandas[0].tracks.len(), 2);
     }

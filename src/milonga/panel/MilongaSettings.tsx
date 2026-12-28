@@ -4,6 +4,9 @@ import type { TrackGap } from "../../ipc/bindings/TrackGap";
 import { SecondsField } from "../../shared/SecondsField";
 import { useMilongaStore } from "../milongaStore";
 import { REVEAL_SECTION } from "../reveal";
+import { usePreferencesStore } from "../../settings/preferencesStore";
+import { FADE_AT_MAX_SECONDS, FADE_AT_MIN_SECONDS } from "../../shared/fadeTimes";
+import { TandaSizes } from "../../shared/TandaSizes";
 
 /** The gap a newly chosen gap mode starts with. */
 const DEFAULT_GAP_MS = 2000;
@@ -26,7 +29,11 @@ const GAP_NOTES: Record<TrackGap["mode"], ReactNode> = {
   ),
 };
 
-/** Settings saved in this milonga: the gap after each track, and the cortina fade time. */
+/**
+ * Settings saved in this milonga: the gap after each track, the cortina
+ * fade time and whether cortinas fade by themselves, and the tracks per
+ * tanda.
+ */
 export function MilongaSettings({ view }: { view: MilongaView }) {
   const { edit } = useMilongaStore.getState();
   const gap = view.trackGap;
@@ -81,6 +88,55 @@ export function MilongaSettings({ view }: { view: MilongaView }) {
         “Fade cortina” fades over this time, then plays 1 second of silence before the next tanda.
         Saved with this milonga; a new one starts with the default fade time from Settings.
       </p>
+      <CortinaFadeAt atMs={view.cortinaFadeAtMs ?? null} />
+      {/* What "Highlight Incomplete" goes by (milestone 18, item 5). */}
+      <TandaSizes
+        title="Tanda size by genre"
+        sizes={view.tandaSizes}
+        onChange={(sizes) => edit({ kind: "setTandaSizes", sizes })}
+      />
     </section>
+  );
+}
+
+/**
+ * "Cortina auto-fade" (milestone 20, the owner's, 2026-12-27):
+ * off unless turned on in each milonga; turned on, at the time Settings
+ * gives, which the DJ can change here. A playing cortina then fades at
+ * that time, as "Fade cortina" makes it (pressed earlier, it fades then).
+ */
+function CortinaFadeAt({ atMs }: { atMs: number | null }) {
+  const { edit } = useMilongaStore.getState();
+  const fallback = usePreferencesStore((s) => s.preferences.defaultCortinaFadeAtMs);
+  const set = (ms: number | null) => edit({ kind: "setCortinaFadeAt", ms });
+  return (
+    <>
+      <label className="setting-check">
+        <input
+          type="checkbox"
+          checked={atMs !== null}
+          aria-describedby="fade-at-note"
+          onChange={(e) => set(e.target.checked ? fallback : null)}
+        />
+        Cortina auto-fade
+      </label>
+      {atMs !== null && (
+        <SecondsField
+          key={`fade-at:${atMs}`}
+          id="field-fade-at"
+          label="Fade after (seconds)"
+          ms={atMs}
+          min={FADE_AT_MIN_SECONDS}
+          max={FADE_AT_MAX_SECONDS}
+          step={1}
+          onCommit={(ms) => set(ms)}
+        />
+      )}
+      <p className="panel-note" id="fade-at-note">
+        {atMs === null
+          ? "Off: a cortina plays to its end unless you press “Fade cortina”."
+          : "Each cortina starts fading this long after it starts (a shorter one plays to its end)."}
+      </p>
+    </>
   );
 }

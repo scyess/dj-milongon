@@ -14,7 +14,7 @@ import { useNotesStore } from "./notes/notesStore";
 import { MilongaPane } from "./milonga/MilongaPane";
 import { useMilongaStore } from "./milonga/milongaStore";
 import { useCortinaFolderStore } from "./milonga/cortinaFolderStore";
-import { playStart, selectedFile } from "./milonga/selection";
+import { playStart } from "./milonga/selection";
 import { PlayerBar } from "./player/PlayerBar";
 import { modalOpen } from "./shared/modal";
 import { listening } from "./shared/listening";
@@ -202,7 +202,7 @@ function App() {
         />
       </WithLibrary>
       <PlayerBar view={view} startAt={playStart(selection)} />
-      <SettingsDialog file={selectedFile(view, selection)} onTagsReread={tagsReread} />
+      <SettingsDialog onTagsReread={tagsReread} />
       <AboutDialog />
       <ExportPlaylist />
     </div>

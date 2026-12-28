@@ -9,24 +9,29 @@ const MAX_SECONDS = 30;
 /**
  * A number of seconds (a gap, a fade time), edited as text and committed on
  * Enter or leaving the field. Used by the milonga's settings and the app's.
+ * Up to `max` (a gap's or fade's longest unless said), in steps of `step`.
  */
 export function SecondsField({
   id,
   label,
   ms,
   min,
+  max = MAX_SECONDS,
+  step = 0.5,
   onCommit,
 }: {
   id: string;
   label: string;
   ms: number;
   min: number;
+  max?: number;
+  step?: number;
   onCommit: (ms: number) => void;
 }) {
   const shown = String(ms / 1000);
   const [draft, setDraft] = useState(shown);
   const seconds = Number(draft);
-  const valid = draft.trim() !== "" && seconds >= min && seconds <= MAX_SECONDS;
+  const valid = draft.trim() !== "" && seconds >= min && seconds <= max;
   const commit = () => {
     if (valid && draft !== shown) onCommit(Math.round(seconds * 1000));
     else if (!valid) setDraft(shown);
@@ -39,8 +44,8 @@ export function SecondsField({
           id={id}
           type="number"
           min={min}
-          max={MAX_SECONDS}
-          step={0.5}
+          max={max}
+          step={step}
           value={draft}
           aria-invalid={valid ? undefined : true}
           onChange={(e) => setDraft(e.target.value)}
@@ -52,7 +57,7 @@ export function SecondsField({
       </div>
       {!valid && (
         <p className="panel-error">
-          Enter {min} to {MAX_SECONDS} seconds.
+          Enter {min} to {max} seconds.
         </p>
       )}
     </div>

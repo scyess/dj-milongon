@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use dj_milongon_lib::milonga::model::ItemId;
+use dj_milongon_lib::milonga::sizes::MilongaDefaults;
 use dj_milongon_lib::session::{DropTarget, MilongaView, Session, SessionError};
 use dj_milongon_lib::tracks::read_dropped;
 use dj_milongon_lib::tracks::tags::{TagField, TagMapping};
@@ -78,9 +79,13 @@ fn a_milonga_survives_save_and_reopen() {
     session.save(Some(&file)).unwrap();
     let reopened = with_ids(
         id,
-        Session::open(&file, &TagMapping::default(), 3000)
-            .unwrap()
-            .view(),
+        Session::open(
+            &file,
+            &TagMapping::default(),
+            &MilongaDefaults::with_fade_ms(3000),
+        )
+        .unwrap()
+        .view(),
     );
 
     assert_eq!(reopened.name, "Saturday");
@@ -109,7 +114,12 @@ fn save_without_a_path_reuses_the_last_one() {
     session.save(None).unwrap();
 
     assert!(!session.view().dirty);
-    let reopened = Session::open(&file, &TagMapping::default(), 3000).unwrap();
+    let reopened = Session::open(
+        &file,
+        &TagMapping::default(),
+        &MilongaDefaults::with_fade_ms(3000),
+    )
+    .unwrap();
     assert_eq!(reopened.view().tandas.len(), 1);
 }
 
@@ -135,9 +145,13 @@ fn files_deleted_since_saving_are_flagged_missing() {
     session.save(Some(&file)).unwrap();
 
     fs::remove_file(music.path().join("Pugliese/2 Recuerdo.flac")).unwrap();
-    let view = Session::open(&file, &TagMapping::default(), 3000)
-        .unwrap()
-        .view();
+    let view = Session::open(
+        &file,
+        &TagMapping::default(),
+        &MilongaDefaults::with_fade_ms(3000),
+    )
+    .unwrap()
+    .view();
 
     let tracks = &view.tandas[0].tracks;
     let missing: Vec<bool> = tracks.iter().map(|t| t.missing).collect();
@@ -160,7 +174,11 @@ fn opening_a_damaged_file_fails_without_panicking() {
     let file = music.path().join("Broken.milonga");
     fs::write(&file, "{ not json").unwrap();
     assert!(matches!(
-        Session::open(&file, &TagMapping::default(), 3000),
+        Session::open(
+            &file,
+            &TagMapping::default(),
+            &MilongaDefaults::with_fade_ms(3000)
+        ),
         Err(SessionError::File(_))
     ));
 }

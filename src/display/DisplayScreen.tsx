@@ -6,11 +6,13 @@ import { details, oneLine } from "./format";
 
 /**
  * What the display shows for `view`: the playing tanda (its header and
- * tracks) or cortina, with the tandas before and after. The display
- * window's, and the side panel's preview of it (in the same stylesheet,
- * `screen.css`, scaled to the preview's box).
+ * tracks) or cortina, with the tandas before and after (the next one only
+ * if the look in use says to: `showNext`). The display window's, and the
+ * side panel's preview of it (in the same stylesheet, `screen.css`, scaled
+ * to the preview's box).
  */
-export function DisplayContent({ view }: { view: DisplayView }) {
+export function DisplayContent({ view, showNext }: { view: DisplayView; showNext: boolean }) {
+  const next = showNext && view.kind !== "idle" ? view.next : null;
   switch (view.kind) {
     case "idle":
       return null;
@@ -22,7 +24,7 @@ export function DisplayContent({ view }: { view: DisplayView }) {
             <Header info={view.info} />
             <Tracks tracks={view.tracks} current={view.current} />
           </section>
-          <Around label="Next Tanda" info={view.next} className="display-next" />
+          <Around label="Next Tanda" info={next} className="display-next" />
         </>
       );
     case "cortina":
@@ -34,7 +36,7 @@ export function DisplayContent({ view }: { view: DisplayView }) {
             <p className="display-cortina-title">{view.title}</p>
             {view.artist && <p className="display-cortina-artist">{view.artist}</p>}
           </section>
-          <Around label="Next Tanda" info={view.next} className="display-next" />
+          <Around label="Next Tanda" info={next} className="display-next" />
         </>
       );
   }

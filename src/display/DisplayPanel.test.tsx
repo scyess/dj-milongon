@@ -376,6 +376,17 @@ describe("the display's look", () => {
     ]);
   });
 
+  it("shows or leaves out the next tanda, in the preview too", async () => {
+    const { user, saved } = await setup();
+    const next = () => previewScreen().querySelector(".display-next");
+    const shown = screen.getByRole("checkbox", { name: "Show Next Tanda" });
+    expect(shown).toBeChecked();
+    expect(next()).toHaveTextContent("Next Tanda");
+    await user.click(shown);
+    expect(saved().map((look) => look.showNextTanda)).toEqual([false]);
+    expect(next()).toBeEmptyDOMElement();
+  });
+
   it("sizes the text, what's playing and the corners, in the preview too", async () => {
     const { saved } = await setup();
     const layer = () => previewScreen("Display preview, no background image");

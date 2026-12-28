@@ -11,7 +11,11 @@ import {
   makeView,
   sameItems,
 } from "../test/milonga";
-import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
+import {
+  DEFAULT_PREFERENCES,
+  initialPreferencesState,
+  usePreferencesStore,
+} from "../settings/preferencesStore";
 import { settingsHandlers } from "../test/settings";
 import { initialCortinaFolderState, useCortinaFolderStore } from "./cortinaFolderStore";
 import { MilongaPane } from "./MilongaPane";
@@ -856,6 +860,56 @@ describe("milonga settings", () => {
     await user.type(fade(), "5{Enter}");
     await waitFor(() => expect(fade()).toHaveValue(5));
     expect(edits(calls)).toEqual([{ kind: "setFadeMs", ms: 5000 }]);
+  });
+
+  it("turns on a cortina's fading by itself, at Settings' time, changes it and turns it off", async () => {
+    let current = milonga();
+    const { user, calls } = await setup(current, {
+      milonga_edit: (args) => {
+        current = { ...current, cortinaFadeAtMs: (args.edit as { ms: number | null }).ms };
+        return current;
+      },
+    });
+    act(() =>
+      usePreferencesStore.setState({
+        preferences: { ...DEFAULT_PREFERENCES, defaultCortinaFadeAtMs: 45_000 },
+      }),
+    );
+    const on = () => settings().getByRole("checkbox", { name: "Cortina auto-fade" });
+    const at = () => settings().getByLabelText("Fade after (seconds)");
+    expect(on()).not.toBeChecked();
+    expect(settings().queryByLabelText("Fade after (seconds)")).not.toBeInTheDocument();
+
+    await user.click(on());
+    await waitFor(() => expect(at()).toHaveValue(45));
+    await user.clear(at());
+    await user.type(at(), "50{Enter}");
+    await waitFor(() => expect(at()).toHaveValue(50));
+    await user.click(on());
+    await waitFor(() => expect(on()).not.toBeChecked());
+    expect(edits(calls)).toEqual([
+      { kind: "setCortinaFadeAt", ms: 45_000 },
+      { kind: "setCortinaFadeAt", ms: 50_000 },
+      { kind: "setCortinaFadeAt", ms: null },
+    ]);
+  });
+
+  it("sets this milonga's tracks per tanda", async () => {
+    let current = milonga();
+    const { user, calls } = await setup(current, {
+      milonga_edit: (args) => {
+        current = { ...current, tandaSizes: (args.edit as { sizes: [] }).sizes };
+        return current;
+      },
+    });
+    await user.click(settings().getByRole("button", { name: "Add a genre" }));
+    await user.type(settings().getByRole("textbox", { name: "New genre" }), "Milonga{Enter}");
+    await waitFor(() =>
+      expect(settings().getByRole("textbox", { name: "Genre Milonga" })).toBeInTheDocument(),
+    );
+    expect(edits(calls)).toEqual([
+      { kind: "setTandaSizes", sizes: [{ genre: "Milonga", tracks: 4 }] },
+    ]);
   });
 
   it("refuses times out of range", async () => {

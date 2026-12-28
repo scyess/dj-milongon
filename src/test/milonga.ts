@@ -82,6 +82,8 @@ export function makeTanda(titles: string[], info: Partial<TandaView["info"]> = {
     tracks,
     // As Rust would time them with no gap.
     time: { ms: tracks.reduce((sum, t) => sum + (t.track.durationMs ?? 0), 0), unknown: 0 },
+    // As Rust says with no tracks per tanda set: 3 or 4.
+    incomplete: tracks.length < 3 || tracks.length > 4,
   };
 }
 
@@ -105,6 +107,8 @@ export function makeView(overrides: Partial<MilongaView> = {}): MilongaView {
     cortinaIds: cortinas.map((cortina) => cortina?.id ?? nextId()),
     cortinaLooks: cortinas.map(() => ({})),
     canClearEmptyTandas: false,
+    tandaSizes: [],
+    timeCountsCortinas: false,
     time: {
       ms: tandas.reduce((sum, t) => sum + t.time.ms, 0),
       unknown: tandas.reduce((sum, t) => sum + t.time.unknown, 0),

@@ -109,7 +109,7 @@ export function DisplayPreview({
           style={lookStyle(look, loadable ? imageUrl(image) : null)}
           aria-hidden="true"
         >
-          <DisplayContent view={shown} />
+          <DisplayContent view={shown} showNext={look.showNextTanda} />
         </div>
       </div>
       {screen === "example" && (

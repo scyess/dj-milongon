@@ -3,6 +3,7 @@ import type { DisplayLook } from "./DisplayLook";
 import type { ItemId } from "./ItemId";
 import type { OwnLook } from "./OwnLook";
 import type { RunningTime } from "./RunningTime";
+import type { TandaSize } from "./TandaSize";
 import type { TandaView } from "./TandaView";
 import type { TrackGap } from "./TrackGap";
 import type { TrackView } from "./TrackView";
@@ -28,7 +29,15 @@ dirty: boolean,
  * How long "Fade cortina" takes in this milonga, in ms (saved in its
  * file; a new milonga starts with the app's default).
  */
-fadeMs: number, trackGap: TrackGap, 
+fadeMs: number, 
+/**
+ * When a cortina fades by itself, in ms from its start, if it does.
+ */
+cortinaFadeAtMs?: number | null, 
+/**
+ * How many tracks each genre's tandas should have.
+ */
+tandaSizes: Array<TandaSize>, trackGap: TrackGap, 
 /**
  * How the display window looks.
  */
@@ -50,6 +59,12 @@ cortinas: Array<TrackView | null>,
  */
 canClearEmptyTandas: boolean, 
 /**
- * How long the tandas take, without the cortinas.
+ * How long the tandas take, and the cortinas too when they fade by
+ * themselves (`time_counts_cortinas`; otherwise when the DJ fades
+ * each is unknown).
  */
-time: RunningTime, };
+time: RunningTime, 
+/**
+ * `time` counts the cortinas (they fade by themselves).
+ */
+timeCountsCortinas: boolean, };

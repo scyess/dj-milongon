@@ -21,6 +21,7 @@ export const LOOK: DisplayLook = {
   highlightColor: "#e8b65c",
   mainTextSize: 100,
   cornerTextSize: 100,
+  showNextTanda: true,
 };
 
 /** The fonts on a Mac (a few), as Rust lists them. */

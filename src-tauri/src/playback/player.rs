@@ -71,6 +71,10 @@ pub struct PlaybackView {
     pub fade: Option<FadeSpan>,
     /// The fade time this milonga uses.
     pub fade_ms: u32,
+    /// When a cortina fades by itself in this milonga, in ms from its
+    /// start, if it does: the waveform shows the fade there.
+    #[ts(optional = nullable)]
+    pub fade_at_ms: Option<u32>,
     /// `None` between two items: during a track's gap, and the second of
     /// silence after a fade.
     pub current: Option<NowPlaying>,
@@ -344,6 +348,22 @@ impl Player {
         Ok(())
     }
 
+    /// A playing cortina, from `before` to `ms`, has just played past the
+    /// milonga's time to fade by itself (milestone 20): it fades as "Fade
+    /// cortina" makes it (at most a quarter second late, as the deck reports
+    /// where it is). Whether it started fading now. Only on playing past it
+    /// (Claude's call, 2026-12-28): a cortina sought past it (an intro
+    /// skipped; a seek sets where it is), one past it when auto-fade is
+    /// turned on or the time lowered, or a track past it moved into a
+    /// cortina slot, plays on, as the DJ left it.
+    fn fade_by_itself(&mut self, milonga: &Milonga, before: u32, ms: u32) -> bool {
+        let due = milonga
+            .cortina_fade_at_ms()
+            .is_some_and(|at| before < at && ms >= at);
+        // Not a cortina (a track past that time): `fade` says no.
+        due && self.fade.is_none() && self.fade(milonga).is_ok()
+    }
+
     /// The milonga changed: re-queue if what's next is different now.
     pub fn refresh(&mut self, milonga: &Milonga) {
         let playing = self.current.as_ref().map(|item| item.entry.id);
@@ -393,15 +413,18 @@ impl Player {
             // told only when the second it shows changes (its time reads
             // m:ss, and its slider moves less than a pixel in a quarter of a
             // second): one message a second.
-            DeckEvent::Position { token, ms } => match &mut self.current {
-                Some(current) if current.token == token => {
-                    let ms = u32::try_from(ms).unwrap_or(u32::MAX);
-                    let shown = ms / 1000 != current.position_ms / 1000;
-                    current.position_ms = ms;
-                    shown
-                }
-                _ => false,
-            },
+            DeckEvent::Position { token, ms } => {
+                let Some(current) = self.current.as_mut().filter(|c| c.token == token) else {
+                    return false;
+                };
+                let ms = u32::try_from(ms).unwrap_or(u32::MAX);
+                let before = current.position_ms;
+                let shown = ms / 1000 != before / 1000;
+                current.position_ms = ms;
+                // `|`, not `||`: the fade's time is checked whatever the
+                // second shown (like Java's non-short-circuit `|`).
+                shown | self.fade_by_itself(milonga, before, ms)
+            }
             DeckEvent::Started { token } => {
                 let next = match self.queued.take_if(|q| q.token == token) {
                     Some(next) => next,
@@ -584,6 +607,7 @@ impl Player {
             fading: self.fade.is_some(),
             fade: self.fade,
             fade_ms: milonga.fade_ms(),
+            fade_at_ms: milonga.cortina_fade_at_ms(),
             current: self.current.as_ref().map(now_playing),
             next: self.queued.as_ref().map(now_playing),
             notice: self.notice.clone(),
@@ -1054,6 +1078,116 @@ mod tests {
         assert_eq!(sent(&deck), ["play 1"], "nothing to queue");
         player.on_event(&m, DeckEvent::Finished { token: 1 });
         assert_eq!(player.state(), PlayState::Stopped);
+    }
+
+    #[test]
+    fn a_cortina_fades_by_itself_at_the_milongas_time_and_a_track_never_does() {
+        let (mut player, deck) = player();
+        let mut m = milonga(&[&["a1"], &["b1"]], &["cortina"]);
+        m.set_fade_ms(3000);
+        m.set_cortina_fade_at_ms(Some(40_000));
+        let at =
+            |player: &mut Player, token, ms| player.on_event(&m, DeckEvent::Position { token, ms });
+
+        // A track past that time: no fade.
+        player.play_from(&m, track(0, 0)).unwrap();
+        at(&mut player, 1, 60_000);
+        assert!(!player.view(&m, false).fading);
+
+        player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
+        sent(&deck);
+        assert_eq!(player.view(&m, false).fade_at_ms, Some(40_000));
+        at(&mut player, 3, 39_750);
+        assert!(sent(&deck).is_empty(), "not yet");
+        assert!(at(&mut player, 3, 40_000), "the view changed: it's fading");
+        assert_eq!(sent(&deck), ["fade 3000 then 1000"]);
+        assert_eq!(
+            player.view(&m, false).fade,
+            Some(FadeSpan {
+                from_ms: 40_000,
+                to_ms: 43_000
+            })
+        );
+        // Once.
+        at(&mut player, 3, 40_250);
+        assert!(sent(&deck).is_empty());
+    }
+
+    #[test]
+    fn the_milongas_running_time_counts_the_second_after_a_fade_as_played() {
+        use crate::metadata::derive::SILENCE_AFTER_FADE_MS;
+        assert_eq!(
+            SILENCE_AFTER_FADE,
+            Duration::from_millis(SILENCE_AFTER_FADE_MS.into())
+        );
+    }
+
+    #[test]
+    fn a_cortina_fades_by_itself_only_playing_past_the_time_not_sought_or_set_past_it() {
+        let (mut player, deck) = player();
+        let mut m = milonga(&[&["a1"], &["b1"]], &["cortina"]);
+        m.set_cortina_fade_at_ms(Some(40_000));
+        player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
+        let at = |player: &mut Player, ms| {
+            player.on_event(&m, DeckEvent::Position { token: 1, ms });
+        };
+        // Its intro skipped: sought to a minute, it plays on.
+        player.seek(60_000);
+        sent(&deck);
+        at(&mut player, 60_250);
+        assert!(sent(&deck).is_empty());
+        // Back before the time, then playing past it: it fades.
+        player.seek(39_000);
+        sent(&deck);
+        at(&mut player, 39_750);
+        at(&mut player, 40_000);
+        assert_eq!(sent(&deck), ["fade 3000 then 1000"]);
+
+        // Turned on while a cortina is past the time: it plays on.
+        let (mut player, deck) = self::player();
+        let mut m = milonga(&[&["a1"], &["b1"]], &["cortina"]);
+        player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
+        player.on_event(
+            &m,
+            DeckEvent::Position {
+                token: 1,
+                ms: 50_000,
+            },
+        );
+        m.set_cortina_fade_at_ms(Some(40_000));
+        player.on_event(
+            &m,
+            DeckEvent::Position {
+                token: 1,
+                ms: 50_250,
+            },
+        );
+        sent(&deck);
+        player.on_event(
+            &m,
+            DeckEvent::Position {
+                token: 1,
+                ms: 50_500,
+            },
+        );
+        assert!(sent(&deck).is_empty());
+    }
+
+    #[test]
+    fn a_cortina_doesnt_fade_by_itself_unless_the_milonga_says_so() {
+        let (mut player, deck) = player();
+        let m = milonga(&[&["a1"], &["b1"]], &["cortina"]);
+        player.play_from(&m, PlayPos::Cortina { slot: 0 }).unwrap();
+        sent(&deck);
+        player.on_event(
+            &m,
+            DeckEvent::Position {
+                token: 1,
+                ms: 300_000,
+            },
+        );
+        assert!(sent(&deck).is_empty());
+        assert_eq!(player.view(&m, false).fade_at_ms, None);
     }
 
     #[test]

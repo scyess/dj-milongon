@@ -29,7 +29,7 @@ use lofty::ogg::VorbisFile;
 use lofty::ogg::tag::VorbisComments;
 use lofty::probe::Probe;
 use lofty::properties::FileProperties;
-use lofty::tag::{ItemKey, Tag, TagType};
+use lofty::tag::{ItemKey, Tag};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
@@ -212,11 +212,12 @@ pub struct TagSources {
     pub genre: Option<TagField>,
 }
 
-/// One value found in a file's tags (the Settings window shows a track's,
-/// so the DJ can see where their files keep things).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct FoundTag {
+/// One value found in a file's tags: the tests' way to see what a file
+/// holds after a write. (The Settings window listed a track's until
+/// 2026-12-28; the Track Metadata dialog shows them now, read its own way.)
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FoundTag {
     pub field: TagField,
     pub value: String,
 }
@@ -264,8 +265,9 @@ pub(crate) fn read_sources(path: &Path, mapping: &TagMapping) -> Result<TagSourc
 
 /// Every tag value in the file at `path` that a [`TagMapping`] can read:
 /// the standard fields first, then the custom ones in the file's order.
-/// A field with several values is listed once per value.
-pub fn list_tags(path: &Path) -> Result<Vec<FoundTag>, TagError> {
+/// A field with several values is listed once per value. (For the tests.)
+#[cfg(test)]
+pub(crate) fn list_tags(path: &Path) -> Result<Vec<FoundTag>, TagError> {
     Ok(FileTags::read(path)?.list())
 }
 
@@ -402,6 +404,7 @@ impl FileTags {
         field.values(self.generic.as_ref()?).next()
     }
 
+    #[cfg(test)]
     fn list(&self) -> Vec<FoundTag> {
         let mut found: Vec<FoundTag> = Vec::new();
         let mut add = |field: TagField, value: &str| {
@@ -464,7 +467,8 @@ impl FileTags {
 impl NativeTag {
     /// Every value a [`TagField::Custom`] can read, with its name. For
     /// Vorbis comments, whose keys are all free text, the keys the standard
-    /// fields read (`ARTIST`, `DATE`...) are left out.
+    /// fields read (`ARTIST`, `DATE`...) are left out. (For [`list_tags`].)
+    #[cfg(test)]
     fn customs(&self) -> Vec<(&str, &str)> {
         match self {
             NativeTag::Id3v2(tag) => tag
@@ -486,11 +490,13 @@ impl NativeTag {
                 .collect(),
             NativeTag::Vorbis(vc) => {
                 let read_as_standard = |key: &str| {
-                    ItemKey::from_key(TagType::VorbisComments, key).is_some_and(|item| {
-                        TagField::STANDARD
-                            .iter()
-                            .any(|field| field.item_keys().contains(&item))
-                    })
+                    ItemKey::from_key(lofty::tag::TagType::VorbisComments, key).is_some_and(
+                        |item| {
+                            TagField::STANDARD
+                                .iter()
+                                .any(|field| field.item_keys().contains(&item))
+                        },
+                    )
                 };
                 vc.items()
                     .filter(|(key, _)| !read_as_standard(key))

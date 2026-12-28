@@ -39,9 +39,10 @@ pub async fn milonga_new<R: Runtime>(
 ) -> Result<Replaced, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
-        // The new milonga's fade time is the app's default now.
-        let fade_ms = state.settings()?.get().preferences.default_fade_ms;
-        let new = Session::with_fade_ms(fade_ms);
+        // The new milonga's fade time and tracks per tanda are the app's
+        // defaults now.
+        let defaults = state.settings()?.get().preferences.milonga_defaults();
+        let new = Session::new(&defaults);
         // No files, so no tags read: it can't come back `None` (were it
         // to, an internal error, not a false "playing").
         replace_milonga(&handle, state, new, stop, None)?
@@ -63,10 +64,10 @@ pub async fn milonga_open<R: Runtime>(
         // Read the file and its tracks' tags before locking, so the UI stays
         // responsive and a failed open leaves the current milonga (and the
         // music) untouched.
-        let fade_ms = state.settings()?.get().preferences.default_fade_ms;
+        let defaults = state.settings()?.get().preferences.milonga_defaults();
         loop {
             let mapping = state.tag_mapping()?;
-            let opened = Session::open(Path::new(&path), &mapping, fade_ms)?;
+            let opened = Session::open(Path::new(&path), &mapping, &defaults)?;
             // None: the tag mapping changed while the files were read.
             if let Some(replaced) = replace_milonga(&handle, state, opened, stop, Some(&mapping))? {
                 if let Replaced::Done { view } = &replaced
@@ -406,10 +407,15 @@ pub async fn recovery_restore<R: Runtime>(
 ) -> Result<Replaced, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
+        let defaults = state.settings()?.get().preferences.milonga_defaults();
         loop {
             let mapping = state.tag_mapping()?;
             let snapshot = state.recovery().offer().ok_or(CommandError::NoRecovery)?;
-            let session = Session::recovered(snapshot.milonga, snapshot.path, &mapping);
+            // A copy from before it had them (a fade time, tracks per
+            // tanda) gets Settings', as an opened file does.
+            let mut milonga = snapshot.milonga;
+            milonga.fill_defaults(&defaults);
+            let session = Session::recovered(milonga, snapshot.path, &mapping);
             // None: the tag mapping changed while the files were read.
             match replace_milonga(&handle, state, session, stop, Some(&mapping))? {
                 Some(Replaced::Playing) => return Ok(Replaced::Playing),
