@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { usePreferencesStore } from "../settings/preferencesStore";
-import { widthVariables, withWidths, type Widths } from "./columnWidths";
+import { widthVariables, withWidths, type TableWidths, type Widths } from "./columnWidths";
 import type { WidthChanges } from "./ColumnResizer";
 import { DEFAULT_COLUMNS } from "./trackColumns";
 
@@ -18,6 +18,8 @@ export type ColumnSet = {
   live: UseBoundStore<StoreApi<Widths | null>>;
   /** Where a width applies, for the divider's tooltip ("in every tanda"). */
   where: string;
+  /** Its columns' usual widths, and the rest of its least width. */
+  table: TableWidths;
 };
 
 /** A table's store of the widths shown while a divider is dragged. */
@@ -47,8 +49,9 @@ export function resetColumns(set: ColumnSet) {
 
 /**
  * Gives `element` the CSS variables of `set`'s widths (`--w-<column>`: the
- * dragged ones while a divider is dragged, else the saved ones), set
- * directly, not through React, so a divider's drag redraws no row.
+ * dragged ones while a divider is dragged, else the saved ones) and its
+ * table's least width (`--table-min`), set directly, not through React, so
+ * a divider's drag redraws no row.
  */
 export function useWidthVariables(element: RefObject<HTMLElement | null>, set: ColumnSet) {
   useEffect(() => {
@@ -56,8 +59,13 @@ export function useWidthVariables(element: RefObject<HTMLElement | null>, set: C
     const apply = () => {
       const node = element.current;
       if (!node) return;
-      const saved = usePreferencesStore.getState().preferences[set.widthsKey];
-      const variables = widthVariables(saved, set.live.getState());
+      const { preferences } = usePreferencesStore.getState();
+      const variables = widthVariables(
+        preferences[set.widthsKey],
+        set.live.getState(),
+        preferences[set.orderKey],
+        set.table,
+      );
       for (const name of applied) node.style.removeProperty(name);
       for (const [name, value] of Object.entries(variables)) node.style.setProperty(name, value);
       applied = Object.keys(variables);

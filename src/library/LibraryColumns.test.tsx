@@ -98,8 +98,10 @@ describe("the library's own columns", () => {
       libraryColumnWidths: { year: 90 },
     });
     expect(headers()).toEqual(["Year", "Title"]);
-    // Its width, as the tandas', a variable library.css reads.
+    // Its width, as the tandas', a variable library.css reads; and the
+    // table's least width, so the title keeps its room in a narrow pane.
     expect(grid().style.getPropertyValue("--w-year")).toBe("90px");
+    expect(grid().style.getPropertyValue("--table-min")).toBe("520px");
     await openColumns(user, /^Year/);
     await user.click(screen.getByRole("button", { name: "Reset columns" }));
     expect(saved(calls).slice(-1)[0]).toMatchObject({
@@ -276,6 +278,11 @@ describe("the library's own columns", () => {
       libraryColumns: ["title", "album", "bitRate", "path", "rating", "comments"],
     });
     expect(headers()).toEqual(["Title", "Album", "Bit rate", "File", "Rating", "◅📄▻Comments"]);
+    // Wide enough for all of them and the title's 100 px (the album's 18%
+    // of the whole): a narrower pane scrolls sideways, the title kept.
+    expect(grid().style.getPropertyValue("--table-min")).toBe(
+      `${Math.ceil((100 + 64 + 250 + 92 + 44) / 0.82)}px`,
+    );
     // A narrow header: an icon, its name on hover (and for screen readers).
     const comments = within(grid()).getByRole("columnheader", { name: /^Comments/ });
     expect(within(comments).getByText("◅📄▻")).toHaveAttribute("title", "Comments");

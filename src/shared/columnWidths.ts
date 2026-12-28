@@ -11,7 +11,11 @@ import { clampRound } from "./resize";
 
 export type Widths = Partial<Record<TrackColumn, number>>;
 
-/** A resized column's limits (the title, which isn't, keeps at least COLUMN_MIN). */
+/**
+ * A resized column's limits. The title isn't resized: a divider's drag
+ * lets it give way down to COLUMN_MIN, and the table's least width keeps
+ * it at TITLE_MIN however narrow the pane (the table widening instead).
+ */
 export const COLUMN_MIN = 30;
 export const COLUMN_MAX = 800;
 
@@ -92,7 +96,8 @@ export function splitterMove(
  * The widths to save when the divider after `column` moves `by` px from
  * `measured` (`partner`: `partnerOf`). Whole pixels: they're saved as such
  * (a fraction would be refused). The title's own width is never saved: it
- * takes the room left, and keeps at least COLUMN_MIN.
+ * takes the room left, giving way down to COLUMN_MIN here (the table's
+ * least width then keeps it at TITLE_MIN, widening).
  */
 export function splitWidths(
   column: TrackColumn,
@@ -129,14 +134,72 @@ export function withWidths(
   return next;
 }
 
+/** A column's usual width (its table's CSS's, until the DJ resizes it): pixels, or a share of the table. */
+export type UsualWidth = number | `${number}%`;
+
+/**
+ * What a table's least width is made of: its columns' usual widths (as
+ * its CSS gives them: a test keeps them alike), the room its other columns
+ * take (a tanda's #), and the least it ever is.
+ */
+export type TableWidths = {
+  /** Every column's but the title's (which takes the room left): a new column must have one. */
+  usual: Record<Exclude<TrackColumn, "title">, UsualWidth>;
+  fixed: number;
+  floor: number;
+};
+
+/**
+ * The least room the title keeps, however narrow its pane: the table
+ * scrolls sideways instead (the owner's report, 2026-12-28: in a narrow
+ * library, the columns' own widths left the title none, and the accent bar
+ * on its edge with it).
+ */
+export const TITLE_MIN = 100;
+
+/**
+ * The least width of a table showing `order` at `widths` (the DJ's; else
+ * each column's usual one), so its title keeps TITLE_MIN: the columns'
+ * pixels, the title's, and the room `table` says the rest take, made
+ * larger for the columns that are shares of the whole table. At least
+ * `table.floor`. Whole pixels.
+ */
+export function tableMinWidth(
+  order: readonly TrackColumn[],
+  widths: Widths,
+  table: TableWidths,
+): number {
+  let pixels = table.fixed + TITLE_MIN;
+  let share = 0;
+  for (const column of order) {
+    if (column === "title") continue;
+    const own = widths[column];
+    const usual = table.usual[column];
+    if (own !== undefined) pixels += own;
+    else if (typeof usual === "number") pixels += usual;
+    else share += parseFloat(usual) / 100;
+  }
+  // The shares are of the whole: the rest of it is what's left.
+  return Math.max(table.floor, Math.ceil(pixels / Math.max(1 - share, 0.1)));
+}
+
 /**
  * The CSS variables that give the columns their widths (`--w-<column>`, read
  * by a table's CSS): the dragged ones while a divider is dragged, else the
- * saved ones; none for a column at its usual width.
+ * saved ones; none for a column at its usual width. And the table's least
+ * width (`--table-min`), for `order` (`tableMinWidth`).
  */
-export function widthVariables(saved: Widths, live: Widths | null): Record<string, string> {
+export function widthVariables(
+  saved: Widths,
+  live: Widths | null,
+  order: readonly TrackColumn[],
+  table: TableWidths,
+): Record<string, string> {
   const widths = { ...saved, ...live };
-  return Object.fromEntries(
-    Object.entries(widths).map(([column, width]) => [`--w-${column}`, `${width}px`]),
-  );
+  return {
+    ...Object.fromEntries(
+      Object.entries(widths).map(([column, width]) => [`--w-${column}`, `${width}px`]),
+    ),
+    "--table-min": `${tableMinWidth(order, widths, table)}px`,
+  };
 }

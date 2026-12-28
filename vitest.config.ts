@@ -8,6 +8,10 @@ export default mergeConfig(
       environment: "jsdom",
       globals: true,
       setupFiles: ["./src/test/setup.ts"],
+      // A stylesheet's text, imported with `?raw` (a test keeps a table's
+      // usual column widths and its CSS alike); other stylesheets stay
+      // empty in the tests, as Vitest leaves them.
+      css: { include: [/\.css\?raw$/] },
       include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"],
       // `npm run coverage`. The build fails below these numbers.
       coverage: {

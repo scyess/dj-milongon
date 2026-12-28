@@ -11,4 +11,23 @@ export const LIBRARY_COLUMNS: ColumnSet = {
   widthsKey: "libraryColumnWidths",
   live: createLiveWidths(),
   where: "in the library",
+  // As library.css and columnHeader.css give them.
+  table: {
+    usual: {
+      orchestra: "26%",
+      singer: "20%",
+      year: 52,
+      genre: 64,
+      time: 52,
+      preview: 44,
+      album: "18%",
+      bitRate: 64,
+      bpm: 52,
+      rating: 92,
+      comments: 44,
+      path: 250,
+    },
+    fixed: 0,
+    floor: 520,
+  },
 };

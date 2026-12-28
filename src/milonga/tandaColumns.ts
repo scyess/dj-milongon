@@ -10,4 +10,23 @@ export const TANDA_COLUMNS: ColumnSet = {
   widthsKey: "trackColumnWidths",
   live: createLiveWidths(),
   where: "in every tanda",
+  // As milonga.css and columnHeader.css give them; the # column's 32 px.
+  table: {
+    usual: {
+      orchestra: "20%",
+      singer: "16%",
+      year: 52,
+      genre: 64,
+      time: 52,
+      preview: 44,
+      album: "18%",
+      bitRate: 64,
+      bpm: 52,
+      rating: 92,
+      comments: 44,
+      path: 250,
+    },
+    fixed: 32,
+    floor: 720,
+  },
 };

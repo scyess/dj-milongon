@@ -95,7 +95,8 @@
    view are made, and spacers stand for the rest. */
 .library-tracks {
   width: 100%;
-  min-width: 520px;
+  /* Room for the title, whatever columns show (`--table-min`, columnSet.ts). */
+  min-width: var(--table-min, 520px);
   border-collapse: collapse;
   table-layout: fixed;
   font-variant-numeric: tabular-nums;

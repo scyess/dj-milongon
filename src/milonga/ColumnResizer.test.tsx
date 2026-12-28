@@ -54,6 +54,10 @@ describe("resizing a track column", () => {
     // column after it (Singer) gives way as much.
     expect(width("orchestra")).toBe("160px");
     expect(width("singer")).toBe("40px");
+    // And the tables' least width, where every tanda (and its box) reads it.
+    expect(
+      document.querySelector<HTMLElement>(".milonga-scroll")!.style.getPropertyValue("--table-min"),
+    ).toMatch(/^\d+px$/);
     expect(saved()).toEqual([]);
     await act(async () => {
       fireEvent.pointerUp(edge);

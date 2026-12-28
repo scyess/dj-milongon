@@ -299,12 +299,11 @@
   border-radius: 6px;
   flex-shrink: 0;
   /*
-   * As wide as the track list's own least width (720px, plus the border),
-   * so in a narrow pane the header scrolls with the table: the tanda's
-   * time stays over the Time column. (With many columns shown, the list
-   * may need more: its title column then narrows.)
+   * As wide as the track list's own least width (plus the border), so in a
+   * narrow pane the header scrolls with the table: the tanda's time stays
+   * over the Time column.
    */
-  min-width: 722px;
+  min-width: calc(var(--table-min, 720px) + 2px);
 }
 
 .tanda-header {
@@ -349,7 +348,8 @@
 
 .track-list {
   width: 100%;
-  min-width: 720px;
+  /* Room for the title, whatever columns show (`--table-min`, columnSet.ts). */
+  min-width: var(--table-min, 720px);
   border-collapse: collapse;
   table-layout: fixed;
   font-variant-numeric: tabular-nums;

@@ -5,8 +5,11 @@ import {
   partnerOf,
   splitterMove,
   splitWidths,
+  tableMinWidth,
+  TITLE_MIN,
   widthVariables,
   withWidths,
+  type TableWidths,
 } from "./columnWidths";
 
 const measured = (width: number, other: number | null, titleRoom = 1000) => ({
@@ -76,12 +79,57 @@ describe("the saved widths", () => {
     });
   });
 
-  it("become CSS variables, the dragged ones over the saved", () => {
-    expect(widthVariables({ genre: 90, singer: 140 }, { singer: 160, year: 40 })).toEqual({
+  it("become CSS variables, the dragged ones over the saved, with the table's least width", () => {
+    const order = ["title", "singer", "year", "genre"] as const;
+    expect(
+      widthVariables({ genre: 90, singer: 140 }, { singer: 160, year: 40 }, order, TABLE),
+    ).toEqual({
       "--w-genre": "90px",
       "--w-singer": "160px",
       "--w-year": "40px",
+      "--table-min": `${TITLE_MIN + 160 + 40 + 90}px`,
     });
-    expect(widthVariables({}, null)).toEqual({});
+    expect(widthVariables({}, null, ["title"], TABLE)).toEqual({ "--table-min": `${TITLE_MIN}px` });
+  });
+});
+
+const TABLE: TableWidths = {
+  usual: {
+    orchestra: "25%",
+    singer: "15%",
+    year: 50,
+    genre: 60,
+    time: 50,
+    preview: 44,
+    album: "10%",
+    bitRate: 60,
+    bpm: 50,
+    rating: 90,
+    comments: 44,
+    path: 250,
+  },
+  fixed: 0,
+  floor: 0,
+};
+
+describe("a table's least width", () => {
+  it("leaves the title its room beside the columns shown, at their usual widths or the DJ's", () => {
+    expect(tableMinWidth(["title", "year", "genre"], {}, TABLE)).toBe(TITLE_MIN + 50 + 60);
+    expect(tableMinWidth(["title", "year", "path"], { path: 400 }, TABLE)).toBe(
+      TITLE_MIN + 50 + 400,
+    );
+    // A share of the whole table: the rest must hold the title and the others.
+    expect(tableMinWidth(["orchestra", "title", "singer", "year"], {}, TABLE)).toBe(
+      Math.ceil((TITLE_MIN + 50) / 0.6),
+    );
+    // Resized, a share is pixels.
+    expect(tableMinWidth(["orchestra", "title"], { orchestra: 200 }, TABLE)).toBe(TITLE_MIN + 200);
+    // A hidden column's width counts for nothing.
+    expect(tableMinWidth(["title"], { path: 400 }, TABLE)).toBe(TITLE_MIN);
+  });
+
+  it("counts the table's other columns, and is never less than its floor", () => {
+    expect(tableMinWidth(["title"], {}, { ...TABLE, fixed: 32 })).toBe(TITLE_MIN + 32);
+    expect(tableMinWidth(["title", "year"], {}, { ...TABLE, floor: 720 })).toBe(720);
   });
 });
