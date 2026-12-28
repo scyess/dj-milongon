@@ -45,6 +45,17 @@
     "targets": "all",
     "copyright": "Copyright © 2026 Andrew Thalheimer",
     "license": "GPL-3.0-or-later",
+    "category": "Music",
+    "shortDescription": "DJ for Argentine tango milongas",
+    "longDescription": "Organize tracks into tandas and cortinas, play them with headphone preview, and show the current tanda on a second display for the dancers.",
+    "linux": {
+      "deb": {
+        "depends": ["libasound2"]
+      },
+      "rpm": {
+        "depends": ["alsa-lib"]
+      }
+    },
     "macOS": {
       "signingIdentity": "-",
       "minimumSystemVersion": "14.4"

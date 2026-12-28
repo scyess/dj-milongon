@@ -3,11 +3,14 @@
 # Commits never start it. Run it once the commit's "Checks" have
 # passed: this workflow doesn't run the tests.
 #
-# It builds the Mac .dmg (Apple Silicon) and the Windows installer from the
-# latest commit on main, then puts them on a download page named after the
-# version (a GitHub Release, tagged v<version>), e.g.
+# It builds the Mac .dmg (Apple Silicon), the Windows installer and the
+# Linux packages (x86_64: .deb, the one that matters, for Ubuntu and Ubuntu
+# Studio; .rpm; .AppImage) from the latest commit on main, then puts them on
+# a download page named after the version (a GitHub Release, tagged
+# v<version>), e.g.
 #   DJ-Milongon-1.3.64-mac-27-apple-silicon.dmg
 #   DJ-Milongon-1.3.64-windows-11-setup.exe
+#   DJ-Milongon-1.3.64-linux-x86_64.deb (and .rpm, .AppImage)
 # Anyone can download them without logging in. Building a version again
 # from the same commit replaces that page's files; from another commit
 # (which shouldn't happen: every commit bumps the version) it refuses.
@@ -56,17 +59,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Each: Tauri's bundles, and each file built (a pattern) with the end
+        # of its name on the download page.
         include:
           - name: macOS (Apple Silicon)
+            key: mac
             os: macos-latest
             bundle: dmg
-            built: src-tauri/target/release/bundle/dmg/*.dmg
-            file: mac-27-apple-silicon.dmg
+            outputs: |
+              src-tauri/target/release/bundle/dmg/*.dmg mac-27-apple-silicon.dmg
           - name: Windows
+            key: windows
             os: windows-latest
             bundle: nsis
-            built: src-tauri/target/release/bundle/nsis/*-setup.exe
-            file: windows-11-setup.exe
+            outputs: |
+              src-tauri/target/release/bundle/nsis/*-setup.exe windows-11-setup.exe
+          - name: Linux (x86_64)
+            key: linux
+            # The oldest Ubuntu GitHub offers: a package built on it needs no
+            # newer system libraries than it has, so the .deb installs on
+            # Ubuntu and Ubuntu Studio 22.04 and every later one (built on
+            # 24.04, it wouldn't install on 22.04), and the AppImage runs on
+            # other distributions of that age on.
+            os: ubuntu-22.04
+            bundle: deb,rpm,appimage
+            outputs: |
+              src-tauri/target/release/bundle/deb/*_amd64.deb linux-x86_64.deb
+              src-tauri/target/release/bundle/rpm/*.x86_64.rpm linux-x86_64.rpm
+              src-tauri/target/release/bundle/appimage/*_amd64.AppImage linux-x86_64.AppImage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -86,6 +106,16 @@ jobs:
       - name: Install the JavaScript packages
         run: npm ci
 
+      # As the "Checks" workflow and the README do: the libraries Rust builds
+      # with (scripts/setup-checks.mjs), and patchelf, which the AppImage's
+      # bundling uses.
+      - name: Install the Linux build libraries
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          packages=$(node --input-type=module -e 'import { LINUX_PACKAGES } from "./scripts/setup-checks.mjs"; console.log(LINUX_PACKAGES.join(" "))')
+          sudo apt-get update
+          sudo apt-get install -y $packages patchelf
+
       - name: Check the setup (and install the pinned Rust)
         run: npm run check-setup
 
@@ -101,8 +131,12 @@ jobs:
 
       # `npx tauri` rather than `npm run tauri --`: on Windows, PowerShell's npm
       # can drop the `--`, and the flag with it.
+      # The AppImage's tool is itself an AppImage: it unpacks and runs
+      # instead of needing FUSE on GitHub's machine.
       - name: Build the installer
         run: npx tauri build --bundles ${{ matrix.bundle }}
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
 
       # A plain file name, with the version and system (the product name's
       # accent and space make awkward download names).
@@ -110,13 +144,16 @@ jobs:
         shell: bash
         run: |
           mkdir out
-          cp ${{ matrix.built }} "out/DJ-Milongon-$VERSION-${{ matrix.file }}"
+          while read -r built file; do
+            [ -n "$built" ] || continue
+            cp $built "out/DJ-Milongon-$VERSION-$file"
+          done <<< "${{ matrix.outputs }}"
           ls -l out
 
       - name: Keep it for the download page
         uses: actions/upload-artifact@v7
         with:
-          name: installer-${{ matrix.bundle }}
+          name: installer-${{ matrix.key }}
           path: out/
           retention-days: 1
 
@@ -152,7 +189,8 @@ jobs:
           ls -l out
           # Only the expected installers are published (never a stray file).
           found=0
-          for kind in mac-27-apple-silicon.dmg windows-11-setup.exe; do
+          for kind in mac-27-apple-silicon.dmg windows-11-setup.exe \
+            linux-x86_64.deb linux-x86_64.rpm linux-x86_64.AppImage; do
             file="DJ-Milongon-$VERSION-$kind"
             if [ -f "out/$file" ]; then
               mv "out/$file" publish/
@@ -202,5 +240,5 @@ jobs:
             gh release create "v$VERSION" publish/* \
               --target "$GITHUB_SHA" \
               --title "DJ Milongón $VERSION" \
-              --notes "Installers for version $VERSION (commit ${GITHUB_SHA::7}). They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see \"Install it\" in the README."
+              --notes "Installers for version $VERSION (commit ${GITHUB_SHA::7}). On Ubuntu or Ubuntu Studio, the .deb. The Mac and Windows installers aren't signed with a paid certificate, so the first time you open the app your computer warns you: see \"Install it\" in the README."
           fi

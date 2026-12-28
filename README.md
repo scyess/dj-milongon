@@ -8,7 +8,7 @@ DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
 - Play the milonga on your speakers while previewing tracks on headphones.
 - Show the current tanda (orchestra, singer, years, genre and style) on a second screen for the dancers.
 
-It runs on macOS (Apple Silicon, macOS 14.4 or later); Windows support is in progress. On Linux it builds and its tests run (for development, and for agents reviewing the code); it isn't released for Linux yet. Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
+It runs on macOS (Apple Silicon, macOS 14.4 or later); Windows support is in progress. For Linux there are packages (Intel and AMD processors): a `.deb` for Ubuntu and Ubuntu Studio (22.04 and later), and an `.rpm` and an AppImage for other distributions; they're new, and still to be checked on a Linux machine. On Linux it also builds and its tests run (for development, and for agents reviewing the code). Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
 
 > Status: early development, built milestone by milestone (see `docs/PLAN.md`). Working so far: drag tracks from Finder into tandas, edit the milonga and its metadata, save and open milongas, play them (with headphone preview and cortina fade), show the tanda on a second screen, and settings (cortina folder, default fade, tag mapping).
 
@@ -28,6 +28,14 @@ The installers aren't signed with a paid Apple or Microsoft certificate, so the 
 **macOS** (Apple Silicon, macOS 14.4 or later): open the `.dmg` and drag **DJ Milongón** to **Applications**. Open it once: macOS says "Apple could not verify…" and offers **Done** or **Move to Trash**. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about DJ Milongón, and click **Open Anyway** (soon after, within about an hour). Confirm, and enter your password or use Touch ID. After that it opens normally.
 
 **Windows**: run the installer. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. (On a PC with Smart App Control turned on, Windows blocks unsigned apps with no way to run them; it can only be turned off in Windows Security, for good.)
+
+**Linux** (Intel or AMD processor):
+
+- **Ubuntu, Ubuntu Studio** (22.04 or later) and other Debian-based distributions (Linux Mint, Pop!\_OS, Debian 12 or later): the `.deb`. In a terminal, in the folder you downloaded it to: `sudo apt install ./DJ-Milongon-<version>-linux-x86_64.deb` (the `./` matters: it installs the file, and the libraries it needs with it). DJ Milongón is then in the applications menu, under Sound & Video (or Multimedia). To remove it: `sudo apt remove dj-milongon`.
+- **Fedora, openSUSE**: the `.rpm`: `sudo dnf install ./DJ-Milongon-<version>-linux-x86_64.rpm` (openSUSE: `sudo zypper install …`).
+- **Any other distribution**: the AppImage, one file that runs without installing: `chmod +x DJ-Milongon-<version>-linux-x86_64.AppImage`, then run it. If it says it needs FUSE (`libfuse.so.2`): on Ubuntu 22.04 `sudo apt install libfuse2`; on 24.04 and later, `sudo apt install libfuse2t64`.
+
+The sound goes through ALSA, which PipeWire and PulseAudio serve (as on Ubuntu Studio): the output menus list the devices ALSA does.
 
 ## Run it from source
 
@@ -125,9 +133,9 @@ The project is developed with [Claude Code](https://claude.com/claude-code): `CL
 
 ## Build the installers
 
-The installers for the current version are built on GitHub, only when asked: on the repository's **Actions** tab, choose **Build installers**, then **Run workflow** (or run `npm run build-installers-on-github`, which needs the [GitHub command line](https://cli.github.com), logged in with `gh auth login`). It builds `main` as it is on GitHub, so push first, and wait for that commit's **Checks** to pass: this doesn't run the tests. About 15 minutes later, the **Releases** page has a page for that version with `DJ-Milongon-<version>-mac-27-apple-silicon.dmg` and `DJ-Milongon-<version>-windows-11-setup.exe`, which anyone can download. Building a version again (from the same commit) replaces its files. If one system's build fails (GitHub sometimes has no Apple Silicon machine free), the other's installer is still published, and **Re-run failed jobs** on that run adds the missing one later (within a day: the built files are kept that long). Don't cancel a run whose Mac job is waiting for a machine: let it give up, so the other installer is still published. Or add the `.dmg` from your Mac: `npm run build-installer -- --publish`.
+The installers for the current version are built on GitHub, only when asked: on the repository's **Actions** tab, choose **Build installers**, then **Run workflow** (or run `npm run build-installers-on-github`, which needs the [GitHub command line](https://cli.github.com), logged in with `gh auth login`). It builds `main` as it is on GitHub, so push first, and wait for that commit's **Checks** to pass: this doesn't run the tests. About 15 minutes later, the **Releases** page has a page for that version with `DJ-Milongon-<version>-mac-27-apple-silicon.dmg`, `DJ-Milongon-<version>-windows-11-setup.exe` and the Linux packages, `DJ-Milongon-<version>-linux-x86_64.deb`, `.rpm` and `.AppImage` (built on Ubuntu 22.04, so the `.deb` installs there and on every later Ubuntu), which anyone can download. Building a version again (from the same commit) replaces its files. If one system's build fails (GitHub sometimes has no Apple Silicon machine free), the other's installer is still published, and **Re-run failed jobs** on that run adds the missing one later (within a day: the built files are kept that long). Don't cancel a run whose Mac job is waiting for a machine: let it give up, so the other installer is still published. Or add the `.dmg` from your Mac: `npm run build-installer -- --publish`.
 
-To build this machine's installer yourself instead (the `.dmg` on an Apple Silicon Mac, the setup `.exe` on Windows; neither can build the other's):
+To build this machine's installer yourself instead (the `.dmg` on an Apple Silicon Mac, the setup `.exe` on Windows, the `.deb` on Linux; none can build another's):
 
 ```sh
 npm run build-installer                 # → installers/<version>/DJ-Milongon-<version>-…
@@ -161,9 +169,9 @@ A newer major version (listed by the workflow but outside what `Cargo.toml` or `
 
 - **`npm run tauri dev` opens nothing, or brings the installed DJ Milongón forward**: only one copy of the app runs at a time, and the development build counts as the same app. Quit the installed one first.
 - **Getting back an earlier version of a milonga**: each time you save, the version it replaces is kept beside it as `<name>.milonga.previous` (one version back only: the next save replaces it). To go back to it, rename it in Finder or File Explorer to end in `.milonga` and open it.
-- **The app crashed, or quit, with unsaved changes**: while a milonga has unsaved changes, the app keeps a copy of them in its own folder (`~/Library/Application Support/com.djmilongon/recovery/` on macOS, `%APPDATA%\com.djmilongon\recovery\` on Windows), refreshed a second after each change. If it ends without saving them, the next start asks whether to restore them; nothing is restored without asking. The copy is removed once you save, open or start another milonga, or discard the changes. Changes made in the last second before a crash may be missing.
+- **The app crashed, or quit, with unsaved changes**: while a milonga has unsaved changes, the app keeps a copy of them in its own folder (`~/Library/Application Support/com.djmilongon/recovery/` on macOS, `%APPDATA%\com.djmilongon\recovery\` on Windows, `~/.local/share/com.djmilongon/recovery/` on Linux), refreshed a second after each change. If it ends without saving them, the next start asks whether to restore them; nothing is restored without asking. The copy is removed once you save, open or start another milonga, or discard the changes. Changes made in the last second before a crash may be missing.
 - **The music stopped when an output's device was unplugged**: with a device chosen in the output's menu (not "System default"), unplugging it pauses that output where it was, and the bar says so. Plug it back in: within about a second the app finds it again (for ten minutes; after that, press ▶), and ▶ plays on from the same place. Or choose another device in the menu. Nothing ever plays through a device you didn't choose. On "System default", macOS moves the sound to the next device by itself.
-- **Something went wrong during a milonga**: the app notes problems it couldn't show you at the time in a problem log, `problems.log`, with the date and time (UTC). **Settings → Problem log** says where it is: on macOS `~/Library/Logs/com.djmilongon/`, on Windows `%LOCALAPPDATA%\com.djmilongon\logs\`. It never names your music files. It stays small: past 1 MB it becomes `problems.old.log`. If a warning appears across the top of the window, it says what to do; restarting the app clears it.
+- **Something went wrong during a milonga**: the app notes problems it couldn't show you at the time in a problem log, `problems.log`, with the date and time (UTC). **Settings → Problem log** says where it is: on macOS `~/Library/Logs/com.djmilongon/`, on Windows `%LOCALAPPDATA%\com.djmilongon\logs\`, on Linux `~/.local/share/com.djmilongon/logs/`. It never names your music files. It stays small: past 1 MB it becomes `problems.old.log`. If a warning appears across the top of the window, it says what to do; restarting the app clears it.
 - **`cargo: command not found`** (or `rustup`): open a new terminal after installing rustup. If that doesn't help: on macOS, add `. "$HOME/.cargo/env"` to `~/.zshrc`; on Windows, add `%USERPROFILE%\.cargo\bin` to your `PATH`.
 - **`npm doctor` says to use a newer Node or npm**: that's npm's own health check (note: no `run`), which compares with the newest releases. This project's check is `npm run check-setup`; any Node from 26 on is fine.
 - **`npm install` fails with "Unsupported engine"**: your Node is older than 26. Install Node 26 or later (see above), then run `npm install` again.
@@ -173,7 +181,7 @@ A newer major version (listed by the workflow but outside what `Cargo.toml` or `
 - **"toolchain '1.100' is not installed"**: run `npm run check-setup` (it installs it), or `rustup toolchain install 1.100`.
 - **npm warns that it skipped `fsevents`'s install script**: harmless; nothing to do.
 - **An empty window, or "could not connect to localhost:1420"**: start the app with `npm run tauri dev` from the project folder, not with `cargo run`. If port 1420 is taken by another program, close it.
-- **Linux**: the code builds and its tests run (see "For agents and CI"); the app isn't released for Linux yet. If the build stops on `webkit2gtk-4.1` or `alsa` not found by `pkg-config`, install the libraries (the `apt` line in "Run it from source"); `npm run check-setup` checks for them.
+- **Linux**: there are packages (see "Install it"); the code builds and its tests run (see "For agents and CI"). If the build stops on `webkit2gtk-4.1` or `alsa` not found by `pkg-config`, install the libraries (the `apt` line in "Run it from source"); `npm run check-setup` checks for them.
 
 ## License
 

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "DJ Milongon",
+  "bundle": {
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/dj-milongon.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/dj-milongon.desktop"
+      }
+    }
+  }
+}

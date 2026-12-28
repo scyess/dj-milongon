@@ -382,11 +382,10 @@ fn recent_menu<R: Runtime>(app: &AppHandle<R>, title: &str) -> tauri::Result<Sub
     Ok(submenu)
 }
 
-/// The product's name, "DJ Milongón": Tauri takes it from `productName` in
-/// tauri.conf.json.
-fn product_name<R: Runtime>(app: &AppHandle<R>) -> &str {
-    &app.package_info().name
-}
+/// The product's name, as people see it: `productName` in tauri.conf.json
+/// (a test keeps them alike). Not Tauri's own, which on Linux is "DJ
+/// Milongon" (tauri.linux.conf.json: a package's name must be plain ASCII).
+pub const PRODUCT_NAME: &str = "DJ Milongón";
 
 #[cfg(target_os = "macos")]
 fn attach_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
@@ -394,7 +393,7 @@ fn attach_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     // unused there fails their Clippy check).
     use tauri::menu::MenuItemKind;
 
-    let name = product_name(app).to_owned();
+    let name = PRODUCT_NAME.to_owned();
     let about = MenuItem::with_id(
         app,
         ABOUT_MENU_ID,
@@ -532,7 +531,7 @@ fn attach_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let about = MenuItem::with_id(
         app,
         ABOUT_MENU_ID,
-        format!("&About {}", product_name(app)),
+        format!("&About {PRODUCT_NAME}"),
         true,
         None::<&str>,
     )?;
@@ -546,6 +545,20 @@ fn attach_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_see_the_name_with_its_accent_and_linux_packages_get_it_plain() {
+        let config = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let app = config(include_str!("../../tauri.conf.json"));
+        assert_eq!(app["productName"], PRODUCT_NAME);
+        // A Linux package's name is its product name, kebab-cased: plain
+        // ASCII only ("dj-milongón" wouldn't install).
+        let linux = config(include_str!("../../tauri.linux.conf.json"));
+        assert_eq!(linux["productName"], "DJ Milongon");
+        // The applications menu shows it with its accent.
+        let desktop = include_str!("../../linux/dj-milongon.desktop");
+        assert!(desktop.contains(&format!("\nName={PRODUCT_NAME}\n")));
+    }
 
     #[test]
     fn undo_and_redo_name_the_change() {

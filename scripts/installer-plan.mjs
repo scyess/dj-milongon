@@ -30,7 +30,20 @@ export function installerFor(platform, arch) {
       suffix: "windows-11-setup.exe",
     };
   }
-  return { error: "Installers can only be built on macOS or Windows." };
+  if (platform === "linux") {
+    if (arch !== "x64") {
+      return { error: "The Linux packages are for Intel and AMD processors (x86_64)." };
+    }
+    // The .deb, the one that matters (Ubuntu, Ubuntu Studio); the workflow
+    // also builds the .rpm and the AppImage.
+    return {
+      bundle: "deb",
+      dir: "release/bundle/deb",
+      pattern: /_amd64\.deb$/,
+      suffix: "linux-x86_64.deb",
+    };
+  }
+  return { error: "Installers can only be built on macOS, Windows or Linux." };
 }
 
 /** Whether a version is x.y.z (it goes into a file name and a tag). */
@@ -95,5 +108,5 @@ export function publishAction(taggedCommit, commit) {
 
 /** The download page's text: each system's installer is added as it's built. */
 export function releaseNotes(version, commit) {
-  return `Installers for version ${version} (commit ${commit.slice(0, 7)}). They aren't signed with a paid certificate, so the first time you open the app your computer warns you: see "Install it" in the README.`;
+  return `Installers for version ${version} (commit ${commit.slice(0, 7)}). On Ubuntu or Ubuntu Studio, the .deb. The Mac and Windows installers aren't signed with a paid certificate, so the first time you open the app your computer warns you: see "Install it" in the README.`;
 }

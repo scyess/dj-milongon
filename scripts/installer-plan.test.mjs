@@ -11,7 +11,7 @@ import {
 } from "./installer-plan.mjs";
 
 describe("npm run build-installer", () => {
-  it("builds the .dmg on an Apple Silicon Mac, and the setup .exe on Windows", () => {
+  it("builds the .dmg on an Apple Silicon Mac, the setup .exe on Windows, the .deb on Linux", () => {
     const mac = installerFor("darwin", "arm64");
     expect(mac.bundle).toBe("dmg");
     expect(mac.pattern.test("DJ Milongón_0.3.1_aarch64.dmg")).toBe(true);
@@ -22,11 +22,17 @@ describe("npm run build-installer", () => {
     expect(windows.pattern.test("DJ Milongón_0.3.1_x64-setup.exe")).toBe(true);
     expect(windows.pattern.test("DJ Milongón_0.3.1_arm64-setup.exe")).toBe(false);
     expect(windows.pattern.test("DJ Milongón_0.3.1_x64_en-US.msi")).toBe(false);
+    const linux = installerFor("linux", "x64");
+    expect(linux.bundle).toBe("deb");
+    expect(linux.suffix).toBe("linux-x86_64.deb");
+    expect(linux.pattern.test("DJ Milongón_0.3.1_amd64.deb")).toBe(true);
+    expect(linux.pattern.test("DJ Milongón_0.3.1_arm64.deb")).toBe(false);
   });
 
-  it("refuses an Intel build of Node, and other systems", () => {
+  it("refuses an Intel build of Node on a Mac, Arm on Linux, and other systems", () => {
     expect(installerFor("darwin", "x64").error).toContain("Apple Silicon");
-    expect(installerFor("linux", "x64").error).toContain("macOS or Windows");
+    expect(installerFor("linux", "arm64").error).toContain("x86_64");
+    expect(installerFor("freebsd", "x64").error).toContain("macOS, Windows or Linux");
   });
 
   it("names it as on the download page, in a folder per version", () => {

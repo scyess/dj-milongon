@@ -3,6 +3,7 @@
 // installers/<version>/ (ignored by Git):
 //   on an Apple Silicon Mac: DJ-Milongon-<version>-mac-27-apple-silicon.dmg
 //   on Windows:              DJ-Milongon-<version>-windows-11-setup.exe
+//   on Linux (x86_64):       DJ-Milongon-<version>-linux-x86_64.deb
 //
 //   npm run build-installer                    from the committed code only
 //   npm run build-installer -- --force         even with uncommitted changes (to test)
