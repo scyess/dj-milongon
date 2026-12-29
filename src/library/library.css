@@ -91,6 +91,13 @@
   padding-right: 4px;
 }
 
+/* The tracks' list: none, so ➡ (sticky at its right) meets the edge, with
+   nothing showing past it as the list scrolls sideways (a sticky cell
+   stops at the padding, not the edge: the owner's report, 2026-12-28). */
+.library-tracks-scroll {
+  padding-right: 0;
+}
+
 /* Every row the same height (LibraryTracks' ROW_HEIGHT): only the rows in
    view are made, and spacers stand for the rest. */
 .library-tracks {
@@ -283,6 +290,65 @@
   width: 44px;
   padding: 0;
   text-align: center;
+}
+
+/* ➡ (milestone 21, item 6): at each row's right, outside the columns,
+   always in view as the list scrolls sideways; its cell as opaque as the
+   row's (`fixed` in columns.ts: its width). */
+.library-tracks .col-send {
+  position: sticky;
+  right: 0;
+  width: 30px;
+  padding: 0;
+  background: var(--pane-bg);
+  text-align: center;
+}
+
+.library-tracks th.col-send {
+  z-index: 2;
+}
+
+.send-button {
+  all: unset;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--accent);
+}
+
+.send-button:hover,
+.send-button:focus-visible {
+  outline: 1px solid currentColor;
+}
+
+/* A track the milonga has: faint, still working. */
+.send-button.used {
+  opacity: 0.4;
+}
+
+.send-button:disabled {
+  cursor: default;
+  opacity: 0.2;
+}
+
+.library-tracks tr.selected .send-button {
+  color: var(--pane-bg);
+}
+
+/* A cell being edited (its double-click): a field filling it. */
+.library-tracks .cell-editor {
+  box-sizing: border-box;
+  width: 100%;
+  height: 22px;
+  margin: 0 -4px;
+  padding: 0 3px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--pane-bg);
+  color: var(--text);
+  font: inherit;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Its button's focus ring shows outside the cell. */

@@ -1,12 +1,16 @@
 import { create } from "zustand";
 import type { TagChange } from "../ipc/bindings/TagChange";
 import { copyText } from "../ipc/clipboard";
-import { writeTrackMetadata } from "../ipc/metadata";
+import { writeTrackCell, writeTrackMetadata } from "../ipc/metadata";
+import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import { fileName } from "../shared/path";
 import type { LibraryAdded } from "../ipc/bindings/LibraryAdded";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import type { LibraryUndone } from "../ipc/bindings/LibraryUndone";
 import * as ipc from "../ipc/library";
+import { showChoiceMenu } from "../ipc/contextMenu";
+import type { DropResult } from "../ipc/bindings/DropResult";
+import type { DropTarget } from "../ipc/bindings/DropTarget";
 import type { ClickMode } from "../shared/clickMode";
 import { message } from "../shared/message";
 import { WINDOWS } from "../shared/platform";
@@ -162,6 +166,19 @@ export type LibraryState = {
    */
   writeMetadata: (path: string, changes: TagChange[]) => Promise<string | null>;
   /**
+   * A cell edited (its double-click), asked already: `value` (blank:
+   * removed) written as the tag behind `column` in the file at `path`.
+   * Whether it was; refused, the library's error says why.
+   */
+  writeCell: (path: string, column: TrackColumn, value: string) => Promise<boolean>;
+  /**
+   * ➡ or ⌘↵ (milestone 21, item 6): the tracks at `paths` (not a missing
+   * one's) into the open milonga, where its selection says; with nothing
+   * selected there, a list of its tandas and "New Tanda" opens (at `at`, in
+   * the window) to choose from. The notice says what went in.
+   */
+  send: (paths: string[], at?: { x: number; y: number }) => Promise<void>;
+  /**
    * "Copy File Path": the files at `paths` on the system's clipboard, one
    * per line (`windows`: its line ends), whether the File column shows or
    * not (the owner's, 2026-12-28); said in the notice.
@@ -207,6 +224,8 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
   /** Counts loads: an answer to any but the latest is out of date. */
   let latest = 0;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** ➡ is sending tracks into the milonga (Rust hasn't answered yet). */
+  let sending = false;
 
   const notify = (notice: string) => {
     clearTimeout(noticeTimer);
@@ -486,6 +505,72 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
       // library's own window, Rust tells the main one.
       milongaChanged();
       return null;
+    },
+
+    writeCell: async (path, column, value) => {
+      try {
+        await writeTrackCell(path, column, value);
+      } catch (err) {
+        set({ error: `Couldn't write the tag of “${fileName(path)}”: ${message(err)}` });
+        return false;
+      }
+      set({ error: null });
+      notify(`Written to the tags of “${fileName(path)}”.`);
+      // As a metadata write: the milonga in this window shows it too.
+      milongaChanged();
+      return true;
+    },
+
+    send: async (paths, at) => {
+      // One at a time: a double-click on ➡ (as on the other cells) sends once.
+      if (sending) return;
+      const byPath = new Map((get().tracks ?? []).map((track) => [track.path, track]));
+      const tracks = paths.filter((path) => byPath.get(path)?.missing === false);
+      if (tracks.length === 0) return;
+      const done = ({ added, unused }: DropResult) => {
+        if (added === 0) {
+          notify("Nothing was added to the milonga: its files couldn't be read.");
+          return;
+        }
+        const title = byPath.get(tracks[0])?.title ?? fileName(tracks[0]);
+        const what = added === 1 ? `“${title}”` : `${added} tracks`;
+        const left =
+          unused === 0
+            ? ""
+            : ` ${unused === 1 ? "1 wasn't" : `${unused} weren't`} used: a cortina slot takes one.`;
+        notify(`Added ${what} to the milonga.${left}`);
+        // The milonga in this window shows it (from the library's own, Rust tells the main one).
+        milongaChanged();
+      };
+      const failed = (err: unknown) =>
+        set({ error: `Couldn't add to the milonga: ${message(err)}` });
+      /** Sends them (`target`: the DJ's choice), and says what became of them. */
+      const sendTo = async (target: DropTarget | null) => {
+        sending = true;
+        try {
+          return await ipc.sendToMilonga(tracks, target);
+        } finally {
+          sending = false;
+        }
+      };
+      try {
+        const sent = await sendTo(null);
+        if (sent.kind === "added") return done(sent.result);
+        // Nothing selected to go by: the DJ chooses a tanda, or a new one.
+        const { tandas } = sent;
+        const choices = tandas.map(({ label, info }) => (info ? `${label} · ${info}` : label));
+        await showChoiceMenu(
+          [...choices, null, "New Tanda"],
+          (index) => {
+            const target: DropTarget =
+              index < tandas.length ? { kind: "tanda", index } : { kind: "newTanda" };
+            sendTo(target).then((chosen) => chosen.kind === "added" && done(chosen.result), failed);
+          },
+          at,
+        );
+      } catch (err) {
+        failed(err);
+      }
     },
 
     copyPaths: async (paths, windows = WINDOWS) => {

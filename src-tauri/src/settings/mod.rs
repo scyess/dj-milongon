@@ -16,8 +16,10 @@ use crate::playback::control::FULL_VOLUME;
 use crate::playback::eq::EqLevels;
 use crate::tracks::tags::TagMapping;
 
+mod genre_colors;
 mod preferences;
 pub mod recent;
+pub use genre_colors::GenreColor;
 pub use preferences::{
     Appearance, CortinaColumn, CortinaSort, LibrarySort, Preferences, TrackColumn,
 };
@@ -287,6 +289,10 @@ mod tests {
                 library_collapsed: true,
                 side_panel_collapsed: true,
                 library_hide_missing: true,
+                genre_colors: vec![GenreColor {
+                    genre: "Vals".into(),
+                    color: "#2e8b57".into(),
+                }],
                 library_columns: vec![TrackColumn::Title, TrackColumn::Year],
                 library_column_widths: std::collections::BTreeMap::from([(TrackColumn::Year, 60)]),
                 library_sort: Some(LibrarySort {

@@ -33,12 +33,14 @@ mod export;
 mod focus;
 mod history;
 mod import;
+mod library_send;
 mod repair;
 mod saved;
 pub use edit::{Edit, MoveTarget, TrackChange};
 pub use focus::{Focus, Section};
 use history::History;
 pub use import::ImportCounts;
+pub use library_send::{Sent, TandaChoice};
 pub use repair::{Repair, ToRepair};
 pub use saved::{AsSaved, LibraryLink, UNNAMED_SAVED};
 
@@ -54,6 +56,9 @@ pub enum DropTarget {
     NewTandaAt { index: u32 },
     /// The end of an existing tanda.
     Tanda { index: u32 },
+    /// Tanda `index`, at position `at` (0: first; past its end: last): a
+    /// library track sent after the selected track (`library_send.rs`).
+    TandaAt { index: u32, at: u32 },
     /// A cortina slot (`slot` is between tanda `slot` and `slot + 1`).
     Cortina { slot: u32 },
 }
@@ -290,6 +295,12 @@ pub struct Session {
     /// The library's saved tandas, by id (`use_saved`): what a linked
     /// tanda is compared with.
     saved_tandas: HashMap<String, Tanda>,
+    /// What the main window has selected, if one item (a tanda, a track, a
+    /// cortina slot): where ➡ sends library tracks (`library_send.rs`);
+    /// and the number of the page's message that said so (a later one
+    /// wins). Never saved.
+    selected: Option<ItemId>,
+    selected_seq: u64,
 }
 
 impl Session {
@@ -315,6 +326,8 @@ impl Session {
             file_versions: HashMap::new(),
             history: History::default(),
             saved_tandas: HashMap::new(),
+            selected: None,
+            selected_seq: 0,
         }
     }
 
@@ -342,6 +355,8 @@ impl Session {
             file_versions: HashMap::new(),
             history: History::default(),
             saved_tandas: HashMap::new(),
+            selected: None,
+            selected_seq: 0,
         })
     }
 
@@ -393,6 +408,15 @@ impl Session {
                     .tanda_mut(index as usize)
                     .ok_or(EditError::NoSuchTanda(index as usize))?;
                 tanda.tracks.extend(refs);
+                (count, 0)
+            }
+            DropTarget::TandaAt { index, at } => {
+                let tanda = self
+                    .milonga
+                    .tanda_mut(index as usize)
+                    .ok_or(EditError::NoSuchTanda(index as usize))?;
+                let at = (at as usize).min(tanda.tracks.len());
+                tanda.tracks.splice(at..at, refs);
                 (count, 0)
             }
             DropTarget::Cortina { slot } => {
@@ -608,6 +632,8 @@ impl Session {
             history: History::default(),
             saved: None,
             saved_tandas: HashMap::new(),
+            selected: None,
+            selected_seq: 0,
         }
     }
 

@@ -84,6 +84,15 @@ export function writeTags(at: TrackPos): Promise<MilongaView> {
   return invoke<MilongaView>("milonga_write_tags", { at });
 }
 
+/**
+ * What the main window has selected: one item's id (a tanda, a track, a
+ * cortina slot), or none (nothing, or several rows). Where the library's
+ * ➡ sends tracks. `seq` numbers the messages: Rust ignores a late one.
+ */
+export function selectInMilonga(id: ItemId | null, seq: number): Promise<void> {
+  return invoke<void>("milonga_select", { id, seq });
+}
+
 /** Asks before changing an audio file. */
 export function confirmWriteTags(fileName: string, changes: number): Promise<boolean> {
   const what = changes === 1 ? "1 change" : `${changes} changes`;

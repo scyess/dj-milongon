@@ -7,6 +7,8 @@ import type { LibraryChanged } from "./bindings/LibraryChanged";
 import type { LibraryFilter } from "./bindings/LibraryFilter";
 import type { LibraryRemoval } from "./bindings/LibraryRemoval";
 import type { LibraryReveal } from "./bindings/LibraryReveal";
+import type { LibrarySent } from "./bindings/LibrarySent";
+import type { DropTarget } from "./bindings/DropTarget";
 import type { RemoveMode } from "./bindings/RemoveMode";
 import type { LibraryRepaired } from "./bindings/LibraryRepaired";
 import type { LibraryUndone } from "./bindings/LibraryUndone";
@@ -34,6 +36,20 @@ export function libraryHas(path: string): Promise<boolean> {
  */
 export function revealInLibrary(path: string): Promise<LibraryReveal> {
   return invoke<LibraryReveal>("library_reveal", { path });
+}
+
+/**
+ * ➡ or ⌘↵ (milestone 21, item 6): the files at `paths` into the open
+ * milonga, at `target` once the DJ chose a tanda, else where the main
+ * window's selection says (a tanda's end, after a track, into a cortina
+ * slot): "added", the milonga as it is now; or "choose", nothing selected
+ * to go by, with the tandas to offer.
+ */
+export function sendToMilonga(
+  paths: string[],
+  target: DropTarget | null = null,
+): Promise<LibrarySent> {
+  return invoke<LibrarySent>("library_send", { paths, target });
 }
 
 /** In the library's own window: a track to show, from the milonga's "Show in Library". */

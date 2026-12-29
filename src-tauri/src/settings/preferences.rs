@@ -15,6 +15,8 @@ use crate::milonga::model::{
 };
 use crate::milonga::sizes::{MilongaDefaults, TandaSize, tidy_sizes};
 
+use super::genre_colors::{GenreColor, tidy_genre_colors};
+
 /// How the DJ likes the app to behave, set in the Settings window (and the
 /// side panel's width and the cortina list's height, set by dragging).
 ///
@@ -113,6 +115,11 @@ pub struct Preferences {
     /// (its "Hide missing" button).
     #[serde(deserialize_with = "or_default")]
     pub library_hide_missing: bool,
+    /// The library's tracks colored by their genre (Settings' "Genre
+    /// colors"): none to start, every track in the text's color. One that
+    /// can't be read is none, keeping the other preferences.
+    #[serde(deserialize_with = "or_default")]
+    pub genre_colors: Vec<GenreColor>,
 }
 
 /// A list's sort: one column, either way (its header clicked: ascending,
@@ -295,6 +302,7 @@ impl Default for Preferences {
             library_column_widths: BTreeMap::new(),
             library_sort: None,
             library_hide_missing: false,
+            genre_colors: Vec::new(),
         }
     }
 }
@@ -347,6 +355,7 @@ impl Preferences {
             default_fade_ms: clamp_fade_ms(self.default_fade_ms),
             default_cortina_fade_at_ms: clamp_fade_at_ms(self.default_cortina_fade_at_ms),
             default_tanda_sizes: tidy_sizes(self.default_tanda_sizes),
+            genre_colors: tidy_genre_colors(self.genre_colors),
             cortina_folder: self.cortina_folder.filter(|f| !f.trim().is_empty()),
             preset_folder: self.preset_folder.filter(|f| !f.trim().is_empty()),
             side_panel_width: self
@@ -455,6 +464,26 @@ mod tests {
         assert_eq!(later.appearance, Appearance::System);
         assert_eq!(later.default_fade_ms, 5000);
         assert!(!later.double_click_to_play);
+    }
+
+    #[test]
+    fn genre_colors_are_none_to_start_kept_tidy_and_unreadable_ones_none() {
+        assert!(Preferences::default().genre_colors.is_empty());
+        let read: Preferences = serde_json::from_str(
+            r##"{"genreColors": [{"genre": " Vals ", "color": "#00AA00"}, {"genre": "vals", "color": "#ff0000"}]}"##,
+        )
+        .unwrap();
+        assert_eq!(
+            read.tidy().genre_colors,
+            [GenreColor {
+                genre: "Vals".into(),
+                color: "#00aa00".into()
+            }]
+        );
+        let damaged: Preferences =
+            serde_json::from_str(r#"{"genreColors": "green", "defaultFadeMs": 5000}"#).unwrap();
+        assert!(damaged.genre_colors.is_empty());
+        assert_eq!(damaged.default_fade_ms, 5000);
     }
 
     #[test]

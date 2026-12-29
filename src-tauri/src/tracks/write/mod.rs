@@ -46,7 +46,7 @@ use thiserror::Error;
 
 use super::tags::TagError;
 
-pub use bpm::write_bpm;
+pub use bpm::{clear_bpm, write_bpm};
 pub use fields::{Field, FieldWrite, write_fields};
 pub use file::close_writes;
 pub(crate) use file::{replace_file, sync_folder};
@@ -65,7 +65,9 @@ pub enum WriteError {
     UnsupportedFormat(FileType),
     #[error("could not read the file: {0}")]
     Read(#[from] FileParseError),
-    #[error("could not save the file: {0}")]
+    /// Why, all the way down (lofty's own says only "failed to write Mpeg
+    /// file": the frame and its fault are in its sources).
+    #[error("could not save the file: {}", causes(.0))]
     Save(#[from] FileEncodingError),
     #[error("this file's tag format has no place for the {0:?} field")]
     UnsupportedField(Field),
@@ -97,6 +99,19 @@ pub enum WriteError {
     /// A custom tag's name this file can't have, and why.
     #[error("“{name}” can't name a custom tag in this file: {why}")]
     CustomName { name: String, why: &'static str },
+}
+
+/// An error and each of its causes in turn: "failed to write Mpeg file:
+/// failed to write Id3v2 tag: failed to write frame 'COMM': …".
+fn causes(err: &dyn std::error::Error) -> String {
+    let mut text = err.to_string();
+    let mut cause = err.source();
+    while let Some(next) = cause {
+        text.push_str(": ");
+        text.push_str(&next.to_string());
+        cause = next.source();
+    }
+    text
 }
 
 /// Reading the tags first (to see which have values) fails the same ways.

@@ -83,14 +83,15 @@
   gap: 6px;
 }
 
-/* "Tanda size by genre": its heading, a field's label, a line's space
-   above it to stand apart from the note before (the owner's); then a
-   genre, its number and its ×, a row each; "+" under them. */
-.tanda-sizes-title {
+/* A list by genre (GenreList: "Tanda size by genre", "Genre colors"): its
+   heading, a field's label, a line's space above it to stand apart from
+   the note before (the owner's); then a genre, its value and its ×, a row
+   each; "+" under them. */
+.genre-list-title {
   margin: 16px 0 0;
 }
 
-.tanda-sizes ul {
+.genre-list ul {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -99,29 +100,44 @@
   list-style: none;
 }
 
-.tanda-sizes li {
+.genre-list li {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-.tanda-sizes li input {
+.genre-list li input[type="text"] {
   flex: 1;
   min-width: 0;
   padding: 3px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--pane-bg);
-  color: var(--text);
   font: inherit;
 }
 
-.tanda-sizes li select {
+/* Its genre's name in the text's color, or (Settings' colors) in its own. */
+.genre-list li input[type="text"]:not(.genre-colored) {
+  color: var(--text);
+}
+
+.genre-list li select {
   flex: none;
   width: 4em;
 }
 
-.tanda-size-remove {
+/* A genre's color: the system's color picker, its swatch the button. */
+.genre-list li input[type="color"] {
+  flex: none;
+  width: 3em;
+  height: 24px;
+  padding: 0 2px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--pane-bg);
+}
+
+.genre-list-remove {
   all: unset;
   cursor: pointer;
   padding: 0 4px;
@@ -129,19 +145,19 @@
   color: var(--muted);
 }
 
-.tanda-size-remove:hover,
-.tanda-size-remove:focus-visible {
+.genre-list-remove:hover,
+.genre-list-remove:focus-visible {
   color: var(--error);
   outline: 1px solid currentColor;
 }
 
-.tanda-sizes-foot {
+.genre-list-foot {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 4px;
 }
 
-.tanda-sizes-foot .panel-note {
+.genre-list-foot .panel-note {
   margin: 0;
 }

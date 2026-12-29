@@ -16,6 +16,8 @@ pub enum CommandError {
     Tags(#[from] TagError),
     #[error("that file isn't in the open milonga or the library")]
     UnknownFile,
+    #[error("that column isn't one of the file's tags")]
+    NotATag,
     #[error(transparent)]
     CustomTag(#[from] crate::tracks::metadata::CustomTagError),
     #[error("that file isn't in the open milonga")]

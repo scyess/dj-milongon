@@ -17,7 +17,7 @@ import { describeDrop, describeExport, describeImport } from "./format";
 import { describeRepair } from "../shared/repairNotice";
 import { countOverrides, overriddenFields } from "./overrides";
 import { allRows, clickRow, rowsOf, selectedIds, type ClickMode } from "./rows";
-import { isFolded, useFoldStore } from "./foldStore";
+import { isFolded, openGrown, useFoldStore } from "./foldStore";
 import { writePlan } from "./panel/bulk";
 import {
   rowId,
@@ -445,7 +445,11 @@ export const useMilongaStore = create<MilongaState>()((set, get) => {
 
     reread: () =>
       enqueue(async () => {
-        show(await ipc.getMilonga());
+        const before = get().view;
+        const view = await ipc.getMilonga();
+        // Tracks into a folded tanda from the library: it opens to show them.
+        openGrown(before, view);
+        show(view);
       }),
 
     drop: (paths, target) => {

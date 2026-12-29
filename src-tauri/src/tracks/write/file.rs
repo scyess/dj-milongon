@@ -116,7 +116,7 @@ pub(super) fn rewrite(path: &Path, editor: &impl TagEditor) -> Result<(), WriteE
             let mut file = lofty::mpeg::MpegFile::read_from(&mut reader, options)?;
             drop(reader);
             let tag = editor.edit(file.remove_id3v2().unwrap_or_default())?;
-            file.set_id3v2(tag);
+            file.set_id3v2(savable(tag));
             if let Some(old) = file.remove_id3v1() {
                 file.set_id3v1(editor.in_step(old));
             }
@@ -126,7 +126,7 @@ pub(super) fn rewrite(path: &Path, editor: &impl TagEditor) -> Result<(), WriteE
             let mut file = lofty::aac::AacFile::read_from(&mut reader, options)?;
             drop(reader);
             let tag = editor.edit(file.remove_id3v2().unwrap_or_default())?;
-            file.set_id3v2(tag);
+            file.set_id3v2(savable(tag));
             if let Some(old) = file.remove_id3v1() {
                 file.set_id3v1(editor.in_step(old));
             }
@@ -144,7 +144,7 @@ pub(super) fn rewrite(path: &Path, editor: &impl TagEditor) -> Result<(), WriteE
                     .map(|riff| Id3v2Tag::from(Tag::from(riff)))
                     .unwrap_or_default()
             });
-            file.set_id3v2(editor.edit(existing)?);
+            file.set_id3v2(savable(editor.edit(existing)?));
             // Its RIFF INFO list too: read when there's no ID3v2 tag (one
             // left empty isn't saved), and shown by other apps.
             if let Some(old) = file.remove_riff_info() {
@@ -182,6 +182,31 @@ pub(super) fn rewrite(path: &Path, editor: &impl TagEditor) -> Result<(), WriteE
         }
         other => Err(WriteError::UnsupportedFormat(other)),
     }
+}
+
+/// ID3's language for "not known" (the standard's own).
+const UNKNOWN_LANGUAGE: [u8; 3] = *b"XXX";
+
+/// `tag` as it can be saved: a comment's or lyrics' language that isn't
+/// three letters (some tagging program's garbage, `00 0D 03` say) becomes
+/// "XXX", ID3's "not known", the text kept. lofty reads such a frame but
+/// refuses to write it, so the file couldn't be written at all (the
+/// owner's file, 2026-12-28).
+fn savable(mut tag: Id3v2Tag) -> Id3v2Tag {
+    // Changed in place, every frame kept (`true`): lofty's frame list has
+    // no other way to reach them mutably (it gives a read-only slice).
+    tag.retain_mut(|frame| {
+        let language = match frame {
+            Frame::Comment(comment) => &mut comment.language,
+            Frame::UnsynchronizedText(lyrics) => &mut lyrics.language,
+            _ => return true,
+        };
+        if !language.iter().all(u8::is_ascii_alphabetic) {
+            *language = UNKNOWN_LANGUAGE;
+        }
+        true
+    });
+    tag
 }
 
 /// Vorbis comments with an ID3v2 tag's fields: the standard ones and its
@@ -319,6 +344,82 @@ mod tests {
     use super::super::testing::{copy_of, folder_of, set};
     use super::*;
     use crate::tracks::tags::{TagMapping, read_track};
+
+    #[test]
+    fn a_comment_whose_language_isnt_three_letters_is_saved_as_unknown_its_text_kept() {
+        use lofty::TextEncoding;
+        use lofty::id3::v2::CommentFrame;
+
+        // A comment some tagging program wrote with garbage for its
+        // language (`00 0D 03`): written with a good one, then patched.
+        let (_dir, path) = copy_of("tagged.mp3");
+        let reader = &mut File::open(&path).unwrap();
+        let mut file = lofty::mpeg::MpegFile::read_from(reader, ParseOptions::new()).unwrap();
+        let mut id3 = file.remove_id3v2().unwrap_or_default();
+        id3.insert(Frame::Comment(CommentFrame::new(
+            TextEncoding::Latin1,
+            *b"eng",
+            "djm",
+            "VG 214",
+        )));
+        file.set_id3v2(id3);
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes
+            .windows(7)
+            .position(|w| w == b"engdjm\0")
+            .expect("the comment's language and description");
+        bytes[at..at + 3].copy_from_slice(&[0, 13, 3]);
+        std::fs::write(&path, &bytes).unwrap();
+
+        write_fields(
+            &path,
+            &TagMapping::default(),
+            &[set(Field::Genre, "Milonga")],
+        )
+        .unwrap();
+        let after = read_track(&path, &TagMapping::default());
+        assert_eq!(after.genre.as_deref(), Some("Milonga"));
+        let reader = &mut File::open(&path).unwrap();
+        let saved = lofty::mpeg::MpegFile::read_from(reader, ParseOptions::new()).unwrap();
+        // Every comment frame (`comments()` gives only those without a description).
+        let comment = saved
+            .id3v2()
+            .unwrap()
+            .into_iter()
+            .find_map(|frame| match frame {
+                Frame::Comment(comment) if comment.description == "djm" => Some(comment.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            (comment.language, comment.content.as_ref()),
+            (*b"XXX", "VG 214")
+        );
+    }
+
+    #[test]
+    fn a_save_that_fails_says_why_all_the_way_down() {
+        /// An error with what caused it, as lofty's are.
+        #[derive(Debug)]
+        struct Why(&'static str, Option<Box<Why>>);
+        impl std::fmt::Display for Why {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.0)
+            }
+        }
+        impl std::error::Error for Why {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                self.1.as_deref().map(|why| why as _)
+            }
+        }
+        let frame = Why("failed to write frame 'COMM'", None);
+        let file = Why("failed to write Mpeg file", Some(Box::new(frame)));
+        assert_eq!(
+            super::super::causes(&file),
+            "failed to write Mpeg file: failed to write frame 'COMM'"
+        );
+    }
 
     #[test]
     fn a_write_that_fails_partway_leaves_the_original_as_it_was() {

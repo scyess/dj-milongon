@@ -25,6 +25,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   libraryColumnWidths: {},
   librarySort: null,
   libraryHideMissing: false,
+  genreColors: [],
 };
 
 /**

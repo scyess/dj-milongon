@@ -1,5 +1,6 @@
 import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
+import { MAC } from "../shared/platform";
 
 /**
  * A right-click menu, the system's own (macOS's, Windows', GTK's), of
@@ -82,3 +83,40 @@ export const showTandaMenu = systemMenu<TandaMenuItem>([
  * hasn't.
  */
 export const showMilongaTrackMenu = systemMenu<"show">([{ key: "show", text: "Show in Library" }]);
+
+/**
+ * `text` as a menu item shows it: off the Mac, a lone "&" marks the next
+ * letter as the item's key (and vanishes), so it's doubled ("Di Sarli &
+ * Rufino"), as the Edit menu's Undo does (`menu.rs`).
+ */
+export function menuText(text: string, mac = MAC): string {
+  return mac ? text : text.replace(/&/g, "&&");
+}
+
+/** The last list of choices shown, closed once the next is made (it's surely done by then). */
+let lastChoices: Menu | null = null;
+
+/**
+ * A list to choose from, the system's own menu (➡'s tandas, milestone
+ * 21): `choices` in order, `null` for a line between them; `onChoose`
+ * gets the place of the one chosen. Made anew each time (its items
+ * change), where the pointer is or at `at` (in the window); the one before
+ * is closed, as Rust would keep it until the window closes.
+ */
+export async function showChoiceMenu(
+  choices: readonly (string | null)[],
+  onChoose: (index: number) => void,
+  at?: { x: number; y: number },
+): Promise<void> {
+  const menu = await Menu.new({
+    items: choices.map((text, index) =>
+      text === null
+        ? { item: "Separator" as const }
+        : { text: menuText(text), action: () => onChoose(index) },
+    ),
+  });
+  const before = lastChoices;
+  lastChoices = menu;
+  if (before) void before.close().catch(() => {});
+  await menu.popup(at && new LogicalPosition(at.x, at.y));
+}

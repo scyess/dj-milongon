@@ -154,6 +154,12 @@ pub fn of_drop(target: DropTarget, before: &Milonga, after: &Milonga) -> (Focus,
             let first = track_id(after, index, u32::try_from(had).unwrap_or(u32::MAX));
             (place(tanda_id(before, index)), item(first))
         }
+        DropTarget::TandaAt { index, at } => {
+            // The first of the tracks added, where they went.
+            let had = before.tanda(index as usize).map_or(0, |t| t.tracks.len());
+            let first = track_id(after, index, at.min(u32::try_from(had).unwrap_or(u32::MAX)));
+            (place(tanda_id(before, index)), item(first))
+        }
         DropTarget::Cortina { slot } => {
             let focus = item(slot_id(after, slot));
             (focus, focus)

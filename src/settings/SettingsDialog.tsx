@@ -7,6 +7,7 @@ import { ModalDialog } from "../shared/ModalDialog";
 import { SecondsField } from "../shared/SecondsField";
 import { FADE_AT_MAX_SECONDS, FADE_AT_MIN_SECONDS } from "../shared/fadeTimes";
 import { TandaSizes } from "../shared/TandaSizes";
+import { GenreColors } from "./GenreColors";
 import { usePreferencesStore } from "./preferencesStore";
 import { useTagMappingStore } from "./tagMappingStore";
 import { TagMappingEditor } from "./TagMappingEditor";
@@ -120,6 +121,14 @@ export function SettingsDialog({ onTagsReread }: { onTagsReread?: () => void }) 
       />
       <p className="setting-hint under-field">
         A new milonga starts with these, for “Highlight Incomplete”; each milonga keeps its own
+      </p>
+      <GenreColors
+        colors={preferences.genreColors}
+        onChange={(genreColors) => void change({ genreColors })}
+      />
+      <p className="setting-hint under-field">
+        The library shows each genre’s tracks in its color, darker or lighter if the theme needs it
+        to be readable
       </p>
       <FolderField
         label="Cortina folder"

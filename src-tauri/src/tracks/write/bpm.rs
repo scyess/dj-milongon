@@ -17,11 +17,17 @@ use super::file::{TagEditor, rewrite, writable};
 /// Writes `bpm` as the BPM of the file at `path`, in place of any it had.
 pub fn write_bpm(path: &Path, bpm: u16) -> Result<(), WriteError> {
     let path = writable(path)?;
-    rewrite(&path, &Tempo(bpm))
+    rewrite(&path, &Tempo(Some(bpm)))
 }
 
-/// The BPM to write.
-struct Tempo(u16);
+/// Removes every BPM the file at `path` has (a library cell cleared).
+pub fn clear_bpm(path: &Path) -> Result<(), WriteError> {
+    let path = writable(path)?;
+    rewrite(&path, &Tempo(None))
+}
+
+/// The BPM to write, or none (every one removed).
+struct Tempo(Option<u16>);
 
 impl TagEditor for Tempo {
     fn edit<T>(&self, native: T) -> Result<T, WriteError>
@@ -32,19 +38,20 @@ impl TagEditor for Tempo {
         let (remainder, mut generic) = native.split_tag();
         let tag_type = generic.tag_type();
         generic.retain(|item| !matches!(item.key(), ItemKey::Bpm | ItemKey::IntegerBpm));
-        let text = self.0.to_string();
-        let written = match tag_type {
-            // Its own atom, below.
-            TagType::Mp4Ilst => true,
-            TagType::VorbisComments => generic.insert_text(ItemKey::Bpm, text),
-            _ => generic.insert_text(ItemKey::IntegerBpm, text),
+        let written = match (self.0, tag_type) {
+            // None to write; or an MP4's own atom, below.
+            (None, _) | (Some(_), TagType::Mp4Ilst) => true,
+            (Some(bpm), TagType::VorbisComments) => {
+                generic.insert_text(ItemKey::Bpm, bpm.to_string())
+            }
+            (Some(bpm), _) => generic.insert_text(ItemKey::IntegerBpm, bpm.to_string()),
         };
         if !written {
             return Err(WriteError::UnsupportedTag("BPM".into()));
         }
         let mut native = remainder.merge_tag(generic);
         if tag_type == TagType::Mp4Ilst {
-            native.set_tempo(Some(self.0));
+            native.set_tempo(self.0);
         }
         Ok(native)
     }
@@ -98,6 +105,19 @@ mod tests {
                 .flat_map(|tag| tag.values.iter().map(String::as_str))
                 .collect();
             assert_eq!(bpms, ["64"], "{name}");
+        }
+    }
+
+    #[test]
+    fn a_bpm_cleared_is_gone_from_every_format_the_rest_kept() {
+        for name in FORMATS.iter().chain(&["riff.wav"]) {
+            let (_dir, path) = copy_of(name);
+            write_bpm(&path, 126).unwrap();
+            let before = read_track(&path, &TagMapping::default());
+            clear_bpm(&path).unwrap_or_else(|err| panic!("{name}: {err}"));
+            let after = read_track(&path, &TagMapping::default());
+            assert_eq!(after.bpm, None, "{name}");
+            assert_eq!(after.title, before.title, "{name}");
         }
     }
 

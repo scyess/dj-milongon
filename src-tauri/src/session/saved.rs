@@ -134,9 +134,9 @@ impl Session {
             DropTarget::NewTandaAt { index } => index,
             // After the tanda dropped on, or the slot (between tanda `slot`
             // and the next): just before the next tanda.
-            DropTarget::Tanda { index } | DropTarget::Cortina { slot: index } => {
-                index.saturating_add(1)
-            }
+            DropTarget::Tanda { index }
+            | DropTarget::TandaAt { index, .. }
+            | DropTarget::Cortina { slot: index } => index.saturating_add(1),
         }
         .min(count);
         let mut tanda = saved.fresh_copy();

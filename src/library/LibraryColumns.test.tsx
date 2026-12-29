@@ -39,9 +39,11 @@ async function setup(preferences: Partial<Preferences> = {}) {
 }
 
 const grid = () => screen.getByRole("grid", { name: "Tracks" });
+/** The columns' headers (not ➡'s, at the right, which isn't one of them). */
 const headers = () =>
   within(grid())
     .getAllByRole("columnheader")
+    .filter((th) => !th.classList.contains("col-send"))
     .map((th) => th.textContent);
 const titles = () =>
   within(grid())
@@ -278,10 +280,11 @@ describe("the library's own columns", () => {
       libraryColumns: ["title", "album", "bitRate", "path", "rating", "comments"],
     });
     expect(headers()).toEqual(["Title", "Album", "Bit rate", "File", "Rating", "◅📄▻Comments"]);
-    // Wide enough for all of them and the title's 100 px (the album's 18%
-    // of the whole): a narrower pane scrolls sideways, the title kept.
+    // Wide enough for all of them, ➡'s 30 px and the title's 100 px (the
+    // album's 18% of the whole): a narrower pane scrolls sideways, the
+    // title kept.
     expect(grid().style.getPropertyValue("--table-min")).toBe(
-      `${Math.ceil((100 + 64 + 250 + 92 + 44) / 0.82)}px`,
+      `${Math.ceil((30 + 100 + 64 + 250 + 92 + 44) / 0.82)}px`,
     );
     // A narrow header: an icon, its name on hover (and for screen readers).
     const comments = within(grid()).getByRole("columnheader", { name: /^Comments/ });
@@ -319,5 +322,29 @@ describe("the library's own columns", () => {
     expect(hideColumn(["title", "year"], "year")).toEqual(["title"]);
     // As Rust's rule: after the nearest usual one before it that's shown.
     expect(showColumn(["singer", "title"], "year")).toEqual(["singer", "year", "title"]);
+  });
+});
+
+describe("the library's tracks colored by genre", () => {
+  beforeEach(() => {
+    useLibraryStore.setState(initialLibraryState);
+    usePreferencesStore.setState(initialPreferencesState);
+  });
+
+  it("draws a track of a genre Settings colors in that color, others as text is", async () => {
+    // "tango", as Settings names it: case aside.
+    await setup({ genreColors: [{ genre: "tango ", color: "#1d4ed8" }] });
+    const row = within(grid()).getByText("Nada").closest("tr")!;
+    expect(row).toHaveClass("genre-colored");
+    expect(row.style.getPropertyValue("--genre-light")).toBe("#1d4ed8");
+    // Lighter on the dark theme, to be read there.
+    expect(row.style.getPropertyValue("--genre-dark")).not.toBe("#1d4ed8");
+
+    act(() =>
+      usePreferencesStore.setState((s) => ({
+        preferences: { ...s.preferences, genreColors: [{ genre: "Vals", color: "#1d4ed8" }] },
+      })),
+    );
+    expect(within(grid()).getByText("Nada").closest("tr")).not.toHaveClass("genre-colored");
   });
 });

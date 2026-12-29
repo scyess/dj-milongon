@@ -135,7 +135,10 @@ describe("App", () => {
 
     await user.keyboard("{Meta>}s{/Meta}");
     await waitFor(() => expect(calls.some((c) => c.cmd === "milonga_save")).toBe(true));
-    const order = calls.map((c) => c.cmd).filter((cmd) => cmd.startsWith("milonga_"));
+    const order = calls
+      .map((c) => c.cmd)
+      // Not the selection told (the library's ➡ goes by it).
+      .filter((cmd) => cmd.startsWith("milonga_") && cmd !== "milonga_select");
     expect(order).toEqual(["milonga_view", "milonga_edit", "milonga_save"]);
 
     // Typed but not yet kept when ⌘N comes: it counts as unsaved.

@@ -8,7 +8,7 @@ import { initialPreferencesState, usePreferencesStore } from "../settings/prefer
 import { initialPlayerState, usePlayerStore } from "../player/playerStore";
 import { makePlayback, nowPlaying } from "../test/player";
 import { FoldAllTandas } from "./FoldAllTandas";
-import { initialFoldState, tandaReceiving, useFoldStore } from "./foldStore";
+import { initialFoldState, openGrown, tandaReceiving, useFoldStore } from "./foldStore";
 import { MilongaList } from "./MilongaList";
 import { initialMilongaState, useMilongaStore } from "./milongaStore";
 import { tandaOfTrack, useReveal } from "./useReveal";
@@ -223,5 +223,23 @@ describe("an undo or redo", () => {
       }),
     );
     expect(useFoldStore.getState().folded.has(second!.id)).toBe(false);
+  });
+});
+
+describe("a folded tanda the library put tracks in", () => {
+  beforeEach(() => useFoldStore.setState(initialFoldState));
+
+  it("opens to show them (➡, the library's undo), as a drop into it does", () => {
+    const [first, second] = view.tandas;
+    useFoldStore.setState({ folded: new Set([first.id, second.id]) });
+    const grown = {
+      ...view,
+      tandas: [{ ...first, tracks: [...first.tracks, ...second.tracks] }, second],
+    };
+    openGrown(view, grown);
+    expect(useFoldStore.getState().folded).toEqual(new Set([second.id]));
+    // Nothing before it to compare with: nothing opens.
+    openGrown(null, grown);
+    expect(useFoldStore.getState().folded).toEqual(new Set([second.id]));
   });
 });

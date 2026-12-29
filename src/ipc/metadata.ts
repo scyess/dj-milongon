@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { MetadataTag } from "./bindings/MetadataTag";
 import type { MilongaView } from "./bindings/MilongaView";
 import type { TagChange } from "./bindings/TagChange";
+import type { TrackColumn } from "./bindings/TrackColumn";
 import type { TrackMetadata } from "./bindings/TrackMetadata";
 
 /**
@@ -21,6 +22,16 @@ export function getTrackMetadata(path: string): Promise<TrackMetadata> {
  */
 export function writeTrackMetadata(path: string, changes: TagChange[]): Promise<MilongaView> {
   return invoke<MilongaView>("track_metadata_write", { path, changes });
+}
+
+/**
+ * A library cell edited (its double-click; the DJ's explicit action, after
+ * the question): `value` (blank: removed) written as the tag behind
+ * `column` in the file at `path`. The milonga and the library then show
+ * what it says (Rust tells them).
+ */
+export function writeTrackCell(path: string, column: TrackColumn, value: string): Promise<void> {
+  return invoke<void>("track_write_cell", { path, column, value });
 }
 
 /**

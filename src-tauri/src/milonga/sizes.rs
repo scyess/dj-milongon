@@ -68,8 +68,9 @@ pub fn tidy_sizes(sizes: Vec<TandaSize>) -> Vec<TandaSize> {
     kept
 }
 
-/// A genre as compared: case and surrounding spaces aside.
-fn genre_key(genre: &str) -> String {
+/// A genre as compared: case and surrounding spaces aside (Settings'
+/// genre colors are kept so too).
+pub fn genre_key(genre: &str) -> String {
     genre.trim().to_lowercase()
 }
 

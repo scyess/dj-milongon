@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "library",
-  "description": "The library's own window (popped out of the main window): listening for the library and the preview, its questions and folder choice, a track's right-click menu (making and showing a menu, never the app's), writing a file's path to the clipboard (never reading it), the system drag of files out of it, and the commands its panel uses. Not core:default, which would also let it replace the app menu.",
+  "description": "The library's own window (popped out of the main window): listening for the library and the preview, its questions and folder choice, a track's right-click menu and ➡'s list of tandas (making, showing and closing a menu, never the app's), writing a file's path to the clipboard (never reading it), the system drag of files out of it, and the commands its panel uses. Not core:default, which would also let it replace the app menu.",
   "windows": ["library"],
   "permissions": [
     "core:event:allow-listen",
@@ -9,6 +9,7 @@
     "core:webview:allow-internal-toggle-devtools",
     "core:menu:allow-new",
     "core:menu:allow-popup",
+    "core:resources:allow-close",
     "dialog:allow-open",
     "dialog:allow-message",
     "clipboard-manager:allow-write-text",
@@ -16,6 +17,8 @@
     "allow-library-view",
     "allow-track-metadata",
     "allow-track-metadata-write",
+    "allow-track-write-cell",
+    "allow-library-send",
     "allow-track-metadata-custom",
     "allow-library-find-bpm",
     "allow-library-find-bpm-cancel",

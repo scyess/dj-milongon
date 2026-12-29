@@ -23,6 +23,7 @@ import { isTextField } from "../shared/textField";
 import { listening } from "../shared/listening";
 import { inOwnKeys, overOwnDrop } from "../shared/ownArea";
 import { onPageDrag } from "../shared/pageDrag";
+import { useTellSelection } from "./tellSelection";
 
 const NEW_TANDA = encodeTarget({ kind: "newTanda" });
 
@@ -42,6 +43,8 @@ export function MilongaPane({
   byTitle?: ReactNode;
 }) {
   useReveal();
+  // Where the library's ➡ sends tracks.
+  useTellSelection();
   const view = useMilongaStore((s) => s.view);
   const busy = useMilongaStore((s) => s.busy);
   const notice = useMilongaStore((s) => s.notice);

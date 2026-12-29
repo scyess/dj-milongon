@@ -7,10 +7,109 @@
 
 use std::path::Path;
 
+use lofty::tag::ItemKey;
+
 use super::*;
 use crate::library::read_paths;
-use crate::tracks::metadata::{MetadataTag, TrackMetadata, custom_tag, read_metadata};
-use crate::tracks::write::{TagChange, write_metadata};
+use crate::settings::TrackColumn;
+use crate::tracks::metadata::{
+    MetadataKey, MetadataTag, TrackMetadata, custom_tag, key_name, read_metadata,
+};
+use crate::tracks::tags::TagMapping;
+use crate::tracks::write::{
+    Field, FieldWrite, TagChange, WriteError, clear_bpm, write_bpm, write_fields, write_metadata,
+};
+
+/// What a library cell's column writes into its file: a field, where the
+/// tag mapping says (as "Write changes back to original file" does), the
+/// album's standard tag, or the BPM (as Find BpM writes it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CellTag {
+    Field(Field),
+    Album,
+    Bpm,
+}
+
+impl CellTag {
+    /// The tag behind `column`, if it's one: not the time or bit rate (the
+    /// audio's), 🎧, the file's path, nor the app's comments and ratings.
+    /// Every column named, so a new one must be decided on here (and in
+    /// the page's `CellEditor.tsx`: a test keeps them alike).
+    fn of(column: TrackColumn) -> Option<Self> {
+        Some(match column {
+            TrackColumn::Title => Self::Field(Field::Title),
+            TrackColumn::Orchestra => Self::Field(Field::Orchestra),
+            TrackColumn::Singer => Self::Field(Field::Singer),
+            TrackColumn::Year => Self::Field(Field::Year),
+            TrackColumn::Genre => Self::Field(Field::Genre),
+            TrackColumn::Album => Self::Album,
+            TrackColumn::Bpm => Self::Bpm,
+            TrackColumn::Time
+            | TrackColumn::Preview
+            | TrackColumn::BitRate
+            | TrackColumn::Rating
+            | TrackColumn::Comments
+            | TrackColumn::Path => return None,
+        })
+    }
+}
+
+/// Writes `value` (none: removed) as `tag` of the file at `file`, a field
+/// where `mapping` says.
+fn write_cell(
+    file: &Path,
+    tag: CellTag,
+    value: Option<&str>,
+    mapping: &TagMapping,
+) -> Result<(), WriteError> {
+    match (tag, value) {
+        (CellTag::Album, value) => {
+            let key = MetadataKey::Standard(key_name(ItemKey::AlbumTitle));
+            // Only its first value: any others kept (the owner's rule for a
+            // field written back, 2026-12-26); blank removes them all.
+            let values = match value {
+                None => Vec::new(),
+                Some(value) => {
+                    let now = read_metadata(file, mapping)?;
+                    let mut values = now
+                        .tags
+                        .into_iter()
+                        .find(|tag| tag.key == key)
+                        .map(|tag| tag.values)
+                        .unwrap_or_default();
+                    match values.first_mut() {
+                        Some(first) => value.clone_into(first),
+                        None => values.push(value.to_owned()),
+                    }
+                    values
+                }
+            };
+            write_metadata(file, &[TagChange { key, values }])
+        }
+        (CellTag::Bpm, None) => clear_bpm(file),
+        (CellTag::Bpm, Some(value)) => match whole(value, "BPM")? {
+            bpm @ 1..=999 => write_bpm(file, bpm),
+            _ => Err(WriteError::BpmRange),
+        },
+        (CellTag::Field(field), value) => {
+            if let (Field::Year, Some(year)) = (field, value) {
+                whole(year, "Year")?;
+            }
+            let write = FieldWrite {
+                field,
+                value: value.map(str::to_owned),
+            };
+            write_fields(file, mapping, &[write])
+        }
+    }
+}
+
+/// `value` as a whole number for `what` (a year, a BPM), if it is one.
+fn whole(value: &str, what: &str) -> Result<u16, WriteError> {
+    value
+        .parse::<u16>()
+        .map_err(|_| WriteError::NotANumber(what.into()))
+}
 
 /// Where a file the dialog wrote was read again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +169,25 @@ impl AppState {
     ) -> Result<Rewritten, CommandError> {
         let Rewritten { in_library, .. } = self.known_file(path)?;
         write_metadata(Path::new(path), changes).map_err(SessionError::Write)?;
+        self.reread_written(path, in_library)
+    }
+
+    /// A library cell edited (its double-click, milestone 21, item 5): the
+    /// tag behind `column` in the file at `path` (the library's or the
+    /// open milonga's) set to `value`, trimmed (blank: removed), then read
+    /// again where it's shown. A year and a BPM are whole numbers (a BPM
+    /// from 1 to 999). Never as a side effect: only after the DJ's question.
+    pub(super) fn track_write_cell(
+        &self,
+        path: &str,
+        column: TrackColumn,
+        value: &str,
+    ) -> Result<Rewritten, CommandError> {
+        let tag = CellTag::of(column).ok_or(CommandError::NotATag)?;
+        let Rewritten { in_library, .. } = self.known_file(path)?;
+        let value = Some(value.trim()).filter(|v| !v.is_empty());
+        write_cell(Path::new(path), tag, value, &self.tag_mapping()?)
+            .map_err(SessionError::Write)?;
         self.reread_written(path, in_library)
     }
 
@@ -322,6 +440,154 @@ mod tests {
         );
         let library = state.library_locked().unwrap();
         assert_eq!(library.entry(&path).unwrap().track.title, "Gallo ciego");
+    }
+
+    /// The app with the library holding a copy of the tagged MP3: its path.
+    fn with_library(dir: &tempfile::TempDir) -> (AppState, String) {
+        let path = tagged(dir, "Recuerdo.mp3");
+        let state = AppState::for_tests();
+        state
+            .library_add(std::slice::from_ref(&path), true)
+            .unwrap();
+        (state, path)
+    }
+
+    #[test]
+    fn a_library_cell_writes_its_tag_and_the_library_reads_it_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, path) = with_library(&dir);
+        let track = |state: &AppState| {
+            state
+                .library_locked()
+                .unwrap()
+                .entry(&path)
+                .unwrap()
+                .track
+                .clone()
+        };
+        for (column, value) in [
+            (TrackColumn::Genre, " Vals "),
+            (TrackColumn::Album, "Grandes éxitos"),
+            (TrackColumn::Year, "1944"),
+            (TrackColumn::Bpm, "182"),
+            (TrackColumn::Orchestra, "Osvaldo Pugliese"),
+        ] {
+            let rewritten = state.track_write_cell(&path, column, value).unwrap();
+            assert_eq!(
+                rewritten,
+                Rewritten {
+                    in_milonga: false,
+                    in_library: true
+                }
+            );
+        }
+        let written = track(&state);
+        assert_eq!(written.genre.as_deref(), Some("Vals"));
+        assert_eq!(written.album.as_deref(), Some("Grandes éxitos"));
+        assert_eq!(written.year, Some(1944));
+        assert_eq!(written.bpm, Some(182));
+        assert_eq!(written.orchestra.as_deref(), Some("Osvaldo Pugliese"));
+
+        // Cleared: gone from the file.
+        state
+            .track_write_cell(&path, TrackColumn::Bpm, " ")
+            .unwrap();
+        state
+            .track_write_cell(&path, TrackColumn::Album, "")
+            .unwrap();
+        let cleared = track(&state);
+        assert_eq!((cleared.bpm, cleared.album), (None, None));
+    }
+
+    #[test]
+    fn an_album_cell_writes_only_its_first_value_the_others_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, path) = with_library(&dir);
+        let album = MetadataKey::Standard(key_name(ItemKey::AlbumTitle));
+        let two = TagChange {
+            key: album.clone(),
+            values: vec!["Grandes éxitos".into(), "Remastered".into()],
+        };
+        state.track_metadata_write(&path, &[two]).unwrap();
+        state
+            .track_write_cell(&path, TrackColumn::Album, "Grandes Éxitos")
+            .unwrap();
+        let values = |state: &AppState| {
+            state
+                .track_metadata(&path)
+                .unwrap()
+                .tags
+                .into_iter()
+                .find(|tag| tag.key == album)
+                .unwrap()
+                .values
+        };
+        assert_eq!(values(&state), ["Grandes Éxitos", "Remastered"]);
+        // Blank: every value goes.
+        state
+            .track_write_cell(&path, TrackColumn::Album, "")
+            .unwrap();
+        assert!(values(&state).is_empty());
+    }
+
+    #[test]
+    fn a_milonga_track_written_from_a_cell_shows_it_in_the_milonga() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = tagged(&dir, "Recuerdo.mp3");
+        let state = with_milonga(&dir, &[&path]);
+        let rewritten = state
+            .track_write_cell(&path, TrackColumn::Title, "Gallo ciego")
+            .unwrap();
+        assert!(rewritten.in_milonga);
+        let view = state.session().unwrap().view();
+        assert_eq!(view.tandas[0].tracks[0].track.title, "Gallo ciego");
+    }
+
+    #[test]
+    fn a_cell_refuses_what_isnt_a_tag_a_number_or_a_file_it_knows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, path) = with_library(&dir);
+        let track = || {
+            state
+                .library_locked()
+                .unwrap()
+                .entry(&path)
+                .unwrap()
+                .track
+                .clone()
+        };
+        let before = track();
+        let refused = |column, value: &str| {
+            state
+                .track_write_cell(&path, column, value)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            refused(TrackColumn::Time, "3:00"),
+            "that column isn't one of the file's tags"
+        );
+        // As the page shows them.
+        let why = |reason: &str| format!("could not write the tags: {reason}");
+        assert_eq!(
+            refused(TrackColumn::Year, "1944a"),
+            why("Year must be a whole number")
+        );
+        assert_eq!(
+            refused(TrackColumn::Bpm, "126.5"),
+            why("BPM must be a whole number")
+        );
+        assert_eq!(
+            refused(TrackColumn::Bpm, "0"),
+            why("BPM must be from 1 to 999")
+        );
+        let stranger = tagged(&dir, "stranger.mp3");
+        assert!(matches!(
+            state.track_write_cell(&stranger, TrackColumn::Genre, "Vals"),
+            Err(CommandError::UnknownFile)
+        ));
+        // Nothing written.
+        assert_eq!(track(), before);
     }
 
     #[test]

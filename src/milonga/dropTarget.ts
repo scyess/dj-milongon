@@ -17,6 +17,9 @@ export function encodeTarget(target: DropTarget): string {
       return `newTandaAt:${target.index}`;
     case "tanda":
       return `tanda:${target.index}`;
+    // Never a place on the page (➡'s, after a track), but named all the same.
+    case "tandaAt":
+      return `tandaAt:${target.index}:${target.at}`;
     case "cortina":
       return `cortina:${target.slot}`;
   }

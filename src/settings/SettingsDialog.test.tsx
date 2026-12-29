@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { fakeBackend } from "../test/milonga";
@@ -173,8 +173,9 @@ describe("the Settings window", () => {
     expect(
       screen.getByRole("heading", { name: "Default tanda size by genre" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add a genre" }));
-    await user.type(screen.getByRole("textbox", { name: "New genre" }), "Tango{Enter}");
+    const sizes = within(screen.getByRole("group", { name: "Default tanda size by genre" }));
+    await user.click(sizes.getByRole("button", { name: "Add a genre" }));
+    await user.type(sizes.getByRole("textbox", { name: "New genre" }), "Tango{Enter}");
     expect(calls.filter((c) => c.cmd === "preferences_set").map((c) => c.args)).toEqual([
       {
         preferences: {
@@ -183,6 +184,35 @@ describe("the Settings window", () => {
         },
       },
     ]);
+  });
+
+  it("colors the library's genres, each name shown in its color, a color kept once it rests", async () => {
+    const { user, calls } = await setup();
+    await openFromMenu();
+    const colors = within(screen.getByRole("group", { name: "Genre colors" }));
+    await user.click(colors.getByRole("button", { name: "Add a genre" }));
+    await user.type(colors.getByRole("textbox", { name: "New genre" }), "Vals{Enter}");
+    const saved = () =>
+      calls
+        .filter((c) => c.cmd === "preferences_set")
+        .map((c) => (c.args.preferences as { genreColors: unknown }).genreColors);
+    expect(saved()).toEqual([[{ genre: "Vals", color: "#2e8b57" }]]);
+    const name = colors.getByRole("textbox", { name: "Genre Vals" });
+    expect(name).toHaveClass("genre-colored");
+    // As each theme shows it (sea green: a little darker on white, lighter on the dark theme).
+    expect(name.style.getPropertyValue("--genre-light")).toBe("#23824f");
+    expect(name.style.getPropertyValue("--genre-dark")).toMatch(/^#[0-9a-f]{6}$/);
+
+    // The picker moved twice in a moment: its last color kept, once.
+    const picker = colors.getByLabelText("Color of Vals");
+    fireEvent.change(picker, { target: { value: "#ffd700" } });
+    fireEvent.change(picker, { target: { value: "#ff8c00" } });
+    expect(saved()).toHaveLength(1);
+    await waitFor(() => expect(saved()).toHaveLength(2));
+    expect(saved()[1]).toEqual([{ genre: "Vals", color: "#ff8c00" }]);
+    // Darker in the light theme, to be read on white.
+    expect(name.style.getPropertyValue("--genre-light")).not.toBe("#ff8c00");
+    expect(name.style.getPropertyValue("--genre-dark")).toBe("#ff8c00");
   });
 
   it("chooses the cortina folder in Rust's dialog, and removes it", async () => {

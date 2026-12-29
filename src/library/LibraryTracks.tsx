@@ -28,8 +28,9 @@ import { useColumnMenu } from "../shared/ColumnMenu";
 import { sortable, type LibrarySort } from "./sort";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import { classNames } from "../shared/classNames";
+import { genreLooks } from "../shared/genreColors";
 import { clickMode } from "../shared/clickMode";
-import { toggleKey } from "../shared/platform";
+import { MAC, toggleKey } from "../shared/platform";
 import { PreviewButton } from "../player/PreviewButton";
 import { usePlayerStore } from "../player/playerStore";
 import { useLibraryStore } from "./libraryStore";
@@ -41,6 +42,7 @@ import { formatDuration } from "../shared/duration";
 import { useSize } from "../shared/useSize";
 import "../shared/trackCells.css";
 import { LibraryRowRepair } from "./LibraryRepair";
+import { CellEditor, editable } from "./CellEditor";
 
 /** Every row's height, in CSS pixels (library.css sets it): only the rows in view are made. */
 export const ROW_HEIGHT = 26;
@@ -147,6 +149,24 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   };
   // Kept between renders: scrolling makes it again at every frame.
   const isSelected = useMemo(() => new Set(selected), [selected]);
+  /** The selected tracks, in the list's order. */
+  const inListOrder = () =>
+    tracks.filter((track) => isSelected.has(track.path)).map((track) => track.path);
+  /** ➡ on `track`'s row: the selected tracks if it's one of them, else its own (as a drag). */
+  const sendFrom = (track: LibraryTrack, at: { x: number; y: number }) =>
+    void useLibraryStore
+      .getState()
+      .send(isSelected.has(track.path) ? inListOrder() : [track.path], at);
+  /** The cell a double-click is editing (milestone 21, item 5), if any. */
+  const [editing, setEditing] = useState<{ path: string; column: TrackColumn } | null>(null);
+  const stopEditing = (refocus: boolean) => {
+    setEditing(null);
+    // The keyboard back in the list, on its row (not if a click took it elsewhere).
+    if (refocus) table.current?.focus({ preventScroll: true });
+  };
+  // Each genre's color (Settings'), worked out once for the list.
+  const genreColors = usePreferencesStore((s) => s.preferences.genreColors);
+  const lookOf = useMemo(() => genreLooks(genreColors), [genreColors]);
   const cursorIndex = useMemo(
     () => (cursor === null ? -1 : tracks.findIndex((track) => track.path === cursor)),
     [tracks, cursor],
@@ -217,6 +237,21 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
       void (player.preview?.path === track.path
         ? player.previewStop()
         : player.previewTrack(track.path));
+    } else if (key === "Enter" && toggleKey(event) && !event.shiftKey && !event.altKey) {
+      // ⌘↵: the selected tracks into the milonga, as ➡ (its list at the
+      // keyboard's row; at the list's top if that row isn't drawn). Held
+      // down: once.
+      if (!event.repeat) {
+        const button = document
+          .getElementById(rowId(list, cursorIndex))
+          ?.querySelector(".send-button")
+          ?.getBoundingClientRect();
+        const place = scroller.current?.getBoundingClientRect();
+        const at = button
+          ? { x: button.left, y: button.bottom }
+          : { x: (place?.left ?? 0) + 12, y: (place?.top ?? 0) + ROW_HEIGHT * 2 };
+        void store.send(inListOrder(), at);
+      }
     } else if (key === "Delete" || key === "Backspace") {
       void store.removeSelected();
     } else if (key === "Escape" && selected.length > 0) {
@@ -249,7 +284,7 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   };
   return (
     <div
-      className="library-scroll"
+      className="library-scroll library-tracks-scroll"
       ref={scroller}
       onScroll={(event) => setTop(event.currentTarget.scrollTop)}
       // A rating's change re-sorts the list once the keyboard has left it
@@ -315,14 +350,17 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
                   />
                 ))}
               </SortableContext>
+              {/* ➡'s, outside the columns (it isn't one: never hidden nor moved). */}
+              <th className="col-send" aria-label="Into the milonga" />
             </tr>
           </thead>
           <tbody>
-            {first > 0 && <Spacer rows={first} columns={columns.length} />}
+            {first > 0 && <Spacer rows={first} columns={columns.length + 1} />}
             {tracks.slice(first, last).map((track, i) => {
               const index = first + i;
               const chosen = isSelected.has(track.path);
               const used = inMilonga.has(track.path);
+              const look = lookOf(track.genre);
               return (
                 <tr
                   key={track.path}
@@ -335,7 +373,10 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
                     chosen && "selected",
                     index === cursorIndex && "cursor",
                     used && "in-milonga",
+                    // Its genre's color (Settings'), if it has one.
+                    look && "genre-colored",
                   )}
+                  style={look}
                   title={
                     (track.missing ? `File not found: ${track.path}` : track.path) +
                     (used ? "\nIn the open milonga" : "")
@@ -354,15 +395,29 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
                   aria-haspopup="menu"
                 >
                   {columns.map((column) => (
-                    <td key={column} className={COLUMNS[column].className}>
-                      <Cell track={track} column={column} />
+                    <td
+                      key={column}
+                      className={COLUMNS[column].className}
+                      // Its tag edited, in place (not the audio's columns, nor a missing file's).
+                      onDoubleClick={() =>
+                        editable(track, column) && setEditing({ path: track.path, column })
+                      }
+                    >
+                      {editing?.path === track.path && editing.column === column ? (
+                        <CellEditor track={track} column={column} onDone={stopEditing} />
+                      ) : (
+                        <Cell track={track} column={column} />
+                      )}
                     </td>
                   ))}
+                  <td className="col-send">
+                    <SendButton track={track} used={used} onSend={(at) => sendFrom(track, at)} />
+                  </td>
                 </tr>
               );
             })}
             {last < tracks.length && (
-              <Spacer rows={tracks.length - last} columns={columns.length} />
+              <Spacer rows={tracks.length - last} columns={columns.length + 1} />
             )}
           </tbody>
         </table>
@@ -425,4 +480,48 @@ function Cell({ track, column }: { track: LibraryTrack; column: TrackColumn }) {
         />
       );
   }
+}
+
+/**
+ * ➡ at a library row's right (milestone 21, item 6; the owner's,
+ * 2026-12-28): its track, or the selected ones with it, into the open
+ * milonga: after its selected track, into its selected tanda or cortina
+ * slot, or a tanda chosen from a list (`send`). Faint for a track the
+ * milonga has (it still works); off for a missing file. Not a Tab stop:
+ * ⌘↵ is the keyboard's.
+ */
+function SendButton({
+  track,
+  used,
+  onSend,
+}: {
+  track: LibraryTrack;
+  used: boolean;
+  /** Where its list opens: under it. */
+  onSend: (at: { x: number; y: number }) => void;
+}) {
+  const keys = MAC ? "⌘↵" : "Ctrl+Enter";
+  return (
+    <button
+      type="button"
+      className={classNames("send-button", used && "used")}
+      tabIndex={-1}
+      disabled={track.missing}
+      aria-label={`Put “${track.title}” into the milonga`}
+      title={
+        used
+          ? `In the milonga already. Put it in again (${keys})`
+          : `Put into the milonga (${keys}): after its selected track, into its selected tanda or cortina slot, or a tanda you choose`
+      }
+      // Its press and click aren't the row's (a drag, a selection).
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        const rect = event.currentTarget.getBoundingClientRect();
+        onSend({ x: rect.left, y: rect.bottom });
+      }}
+    >
+      ➡
+    </button>
+  );
 }

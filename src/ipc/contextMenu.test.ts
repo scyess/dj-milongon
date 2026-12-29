@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fakeBackend } from "../test/milonga";
-import { showTrackMenu } from "./contextMenu";
+import { menuText, showTrackMenu } from "./contextMenu";
 
 type Item = { text: string; enabled?: boolean; handler?: { onmessage?: () => void } };
 
@@ -46,5 +46,12 @@ describe("a library track's right-click menu", () => {
     expect(third.findBpm).toHaveBeenCalledOnce();
     expect(first.metadata).not.toHaveBeenCalled();
     expect(first.findBpm).not.toHaveBeenCalled();
+  });
+});
+
+describe("a menu item's text", () => {
+  it("keeps an & off the Mac (doubled: else it marks the item's key and vanishes)", () => {
+    expect(menuText("Di Sarli & Rufino", false)).toBe("Di Sarli && Rufino");
+    expect(menuText("Di Sarli & Rufino", true)).toBe("Di Sarli & Rufino");
   });
 });

@@ -52,6 +52,22 @@ export function tandaReceiving(view: MilongaView, edit: Edit): ItemId | null {
   return index === null ? null : (view.tandas[index]?.id ?? null);
 }
 
+/**
+ * The milonga changed from outside (the library: ➡ sending tracks into it,
+ * its undo putting rows back): a folded tanda with more tracks than before
+ * opens, as a drop into it does, to show them.
+ */
+export function openGrown(before: MilongaView | null, after: MilongaView) {
+  if (!before) return;
+  const had = new Map(before.tandas.map((tanda) => [tanda.id, tanda.tracks.length]));
+  for (const tanda of after.tandas) {
+    const count = had.get(tanda.id);
+    if (count !== undefined && tanda.tracks.length > count) {
+      useFoldStore.getState().open(tanda.id);
+    }
+  }
+}
+
 /** Whether the tanda at `index` in `view` is folded. */
 export function isFolded(view: MilongaView, index: number): boolean {
   const id = view.tandas[index]?.id;

@@ -153,8 +153,16 @@ export function makeDropResult(view: MilongaView, overrides: Partial<DropResult>
 type Handler = (args: Record<string, unknown>) => unknown;
 
 /**
+ * What every test's Rust answers unless it says otherwise: the milonga
+ * pane telling it the selection (the library's ➡ goes by it), as each one
+ * renders.
+ */
+const QUIET: Record<string, Handler> = { milonga_select: () => null };
+
+/**
  * A fake Rust backend. `handlers` answers commands by name; unlisted
- * commands fail the test. Every call is recorded in the returned array.
+ * commands fail the test (but those in `QUIET`). Every call is recorded in
+ * the returned array.
  *
  * Dialogs go through IPC too: `plugin:dialog|open` and `plugin:dialog|save`
  * return a path or null; `plugin:dialog|message` returns the clicked
@@ -168,7 +176,7 @@ export function fakeBackend(handlers: Record<string, Handler>) {
     async (cmd, payload) => {
       const args = (payload ?? {}) as Record<string, unknown>;
       calls.push({ cmd, args });
-      const handler = handlers[cmd];
+      const handler = handlers[cmd] ?? QUIET[cmd];
       if (!handler) throw new Error(`unexpected command ${cmd}`);
       return handler(args);
     },

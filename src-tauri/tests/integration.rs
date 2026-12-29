@@ -926,6 +926,46 @@ fn the_library_pops_out_into_its_own_window_and_drags_a_saved_tanda_back() {
 }
 
 #[test]
+fn a_library_track_is_sent_into_the_milonga_where_the_main_window_has_selected() {
+    let app = TestApp::start();
+    let main = app.main();
+    let (first, second) = (app.track("tagged.mp3"), app.track("tagged.flac"));
+    let view = drop_tracks(&main, &[&first]);
+    invoke(&main, "library_window_open", json!({})).unwrap();
+    let library = app.app.get_webview_window("library").unwrap();
+    let changed = events(&main, "milonga-changed");
+
+    // Nothing selected: the tandas to choose from, nothing changed.
+    let asked = invoke(&library, "library_send", json!({ "paths": [&second] })).unwrap();
+    assert_eq!(asked["kind"], "choose");
+    assert_eq!(asked["tandas"][0]["label"], "Tanda 1");
+
+    // The main window's track selected: right after it, the main window told.
+    let track = &view["tandas"][0]["tracks"][0]["id"];
+    invoke(&main, "milonga_select", json!({ "id": track, "seq": 1 })).unwrap();
+    let sent = invoke(&library, "library_send", json!({ "paths": [&second] })).unwrap();
+    assert_eq!(sent["kind"], "added");
+    assert_eq!(sent["result"]["added"], 1);
+    let tracks = &sent["result"]["view"]["tandas"][0]["tracks"];
+    assert_eq!(tracks[1]["track"]["path"], json!(second));
+    assert_eq!(next(&changed), Value::Null);
+
+    // Chosen from the list: a new tanda.
+    let chosen = invoke(
+        &library,
+        "library_send",
+        json!({ "paths": [&first], "target": { "kind": "newTanda" } }),
+    )
+    .unwrap();
+    assert_eq!(
+        chosen["result"]["view"]["tandas"].as_array().unwrap().len(),
+        2
+    );
+    // Only the main window tells Rust its selection.
+    assert!(invoke(&library, "milonga_select", json!({ "id": null, "seq": 2 })).is_err());
+}
+
+#[test]
 fn an_equalizer_is_set_from_its_window_heard_by_the_main_window_and_its_levels_kept() {
     let app = TestApp::start();
     let main = app.main();

@@ -27,7 +27,8 @@ export const LIBRARY_COLUMNS: ColumnSet = {
       comments: 44,
       path: 250,
     },
-    fixed: 0,
+    // ➡'s, at each row's right (library.css's `.col-send`).
+    fixed: 30,
     floor: 520,
   },
 };

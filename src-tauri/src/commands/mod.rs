@@ -9,6 +9,7 @@ pub mod display;
 pub mod equalizer;
 pub mod error;
 pub mod library;
+pub mod library_send;
 mod library_state;
 pub mod library_window;
 pub mod menu;

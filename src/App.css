@@ -191,6 +191,23 @@ html {
   color: var(--muted);
 }
 
+/* A genre's color (Settings' "Genre colors": the library's rows, and the
+   genres' names in Settings), as legible on this theme's background: the
+   element carries both (`genreLook`, shared/genreColors.ts). */
+.genre-colored {
+  color: var(--genre-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .genre-colored {
+    color: var(--genre-dark);
+  }
+}
+
+:root[data-theme="dark"] .genre-colored {
+  color: var(--genre-dark);
+}
+
 /* Read by screen readers, invisible on screen. It's placed where it would
    have been: inside a scrolling area, it needs a positioned ancestor there
    (as .pane, .milonga-scroll and .side-panel are), or a label far down a

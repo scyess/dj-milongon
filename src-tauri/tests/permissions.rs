@@ -26,14 +26,16 @@ const DISPLAY_PERMISSIONS: &[&str] = &[
 
 /// What the library's own window may do: listen for the library and the
 /// preview, ask its questions and choose folders, show a track's
-/// right-click menu, copy a file's path, drag files out by the system's
-/// drag, and call the commands its panel uses.
+/// right-click menu and ➡'s list of tandas (each made anew, the last one
+/// closed), copy a file's path, drag files out by the system's drag, and
+/// call the commands its panel uses.
 const LIBRARY_PERMISSIONS: &[&str] = &[
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:webview:allow-internal-toggle-devtools",
     "core:menu:allow-new",
     "core:menu:allow-popup",
+    "core:resources:allow-close",
     "dialog:allow-open",
     "dialog:allow-message",
     "clipboard-manager:allow-write-text",
@@ -41,6 +43,8 @@ const LIBRARY_PERMISSIONS: &[&str] = &[
     "allow-library-view",
     "allow-track-metadata",
     "allow-track-metadata-write",
+    "allow-track-write-cell",
+    "allow-library-send",
     "allow-track-metadata-custom",
     "allow-library-find-bpm",
     "allow-library-find-bpm-cancel",
