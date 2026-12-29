@@ -115,10 +115,6 @@ pub(super) fn folder_there(folder: &str) -> Result<&Path, CommandError> {
     }
 }
 
-fn count(n: usize) -> u32 {
-    u32::try_from(n).unwrap_or(u32::MAX)
-}
-
 fn names(paths: &[String]) -> Vec<String> {
     paths.iter().map(|path| written_name(path)).collect()
 }

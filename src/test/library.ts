@@ -1,3 +1,5 @@
+import { emit } from "@tauri-apps/api/event";
+import type { ImportProgress } from "../ipc/bindings/ImportProgress";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 
 /** A library track with every field set; override what the test cares about. */
@@ -19,12 +21,41 @@ export function makeLibraryTrack(overrides: Partial<LibraryTrack> = {}): Library
   };
 }
 
+/** Numbers the fake adds' progress, each newer than the last (the page keeps the newest). */
+let addSeq = 1_000;
+
+/**
+ * `library_add` as Rust answers it: at once, the add going on in the
+ * background, its end heard (`library-import`) with these counts.
+ */
+export function addsInBackground(counts: Partial<ImportProgress>) {
+  return () => {
+    addSeq += 1;
+    void emit("library-import", {
+      seq: addSeq,
+      looking: false,
+      total: 0,
+      done: 0,
+      added: 0,
+      already: 0,
+      skipped: 0,
+      finished: true,
+      cancelled: false,
+      ...counts,
+    } satisfies ImportProgress);
+    return null;
+  };
+}
+
 /** Answers the library's commands, for a library of `tracks` (none by default): nothing changes. */
 export function libraryHandlers(tracks: LibraryTrack[] = []) {
   const nothing = { action: null, kept: 0, milongaChanged: false, notesChanged: false };
   return {
     library_view: () => ({ tracks }),
-    library_add: () => ({ added: 0, already: 0, skipped: 0 }),
+    library_add: () => null,
+    library_add_progress: () => null,
+    library_check_progress: () => null,
+    library_check_first: () => null,
     library_choose_music: () => null,
     library_nested_folders: () => [],
     library_remove: () => ({ kind: "done", removed: 0, fromMilonga: 0 }),

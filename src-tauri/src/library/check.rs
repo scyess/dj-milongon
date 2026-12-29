@@ -4,6 +4,7 @@
 //! at ([`Library::to_check`]), looking ([`check`]), and keeping what was
 //! found ([`Library::use_checked`]).
 
+use std::collections::VecDeque;
 use std::path::Path;
 
 use super::{Library, Stamp};
@@ -13,7 +14,8 @@ use crate::tracks::tags::{TagMapping, read_track};
 /// The files to look at, each with its stamp when its tags were read.
 #[derive(Debug)]
 pub struct ToCheck {
-    files: Vec<(String, Option<Stamp>)>,
+    /// In the library's order; taken from the front, batch by batch.
+    files: VecDeque<(String, Option<Stamp>)>,
     mapping: TagMapping,
     /// Every file's tags are read again: the tag mapping isn't the one they
     /// were read with.
@@ -33,6 +35,40 @@ impl ToCheck {
     pub fn reads_all(&self) -> bool {
         self.all
     }
+
+    /// Whether it still has the file at `path` to look at.
+    pub fn has(&self, path: &str) -> bool {
+        self.files.iter().any(|(p, _)| p == path)
+    }
+
+    /// Up to `n` of its files, to look at now (a batch: what's found is
+    /// shown as it comes): those of `first` it still has first (the rows
+    /// the DJ sees: give them once, they're looked for in the whole list),
+    /// then the rest in order. Those taken are its no longer.
+    pub fn take(&mut self, n: usize, first: &[String]) -> ToCheck {
+        let mut taken = VecDeque::new();
+        for path in first {
+            if taken.len() == n {
+                break;
+            }
+            if let Some(i) = self.files.iter().position(|(p, _)| p == path)
+                && let Some(file) = self.files.remove(i)
+            {
+                taken.push_back(file);
+            }
+        }
+        while taken.len() < n {
+            let Some(file) = self.files.pop_front() else {
+                break;
+            };
+            taken.push_back(file);
+        }
+        ToCheck {
+            files: taken,
+            mapping: self.mapping.clone(),
+            all: self.all,
+        }
+    }
 }
 
 /// What looking at a file found.
@@ -50,6 +86,19 @@ pub struct Checked {
     found: Vec<(String, Option<Stamp>, Found)>,
     mapping: TagMapping,
     all: bool,
+    /// The last of a check's files (all of them, or its last batch): with
+    /// a new mapping, the library's tags are now all read with it.
+    complete: bool,
+}
+
+impl Checked {
+    /// One of a check's batches, not its last: the library's tags aren't
+    /// all read with a new mapping yet (one cancelled now is read again
+    /// whole at the next look).
+    pub fn partial(mut self) -> Self {
+        self.complete = false;
+        self
+    }
 }
 
 /// What keeping it changed.
@@ -106,7 +155,7 @@ impl Library {
                 }
             }
         }
-        if checked.all && self.mapping != checked.mapping {
+        if checked.all && checked.complete && self.mapping != checked.mapping {
             self.mapping = checked.mapping;
             applied.saved = true;
         }
@@ -141,6 +190,7 @@ pub fn check(asked: ToCheck, stop: impl Fn() -> bool) -> Option<Checked> {
         found,
         mapping,
         all,
+        complete: true,
     })
 }
 
@@ -242,6 +292,43 @@ mod tests {
         assert_eq!(library.mapping(), &mapping);
         assert_eq!(titles(&library), [("a".into(), false)]);
         assert!(!library.to_check(&mapping).reads_all(), "read with it now");
+    }
+
+    #[test]
+    fn a_check_in_batches_takes_the_rows_seen_first_then_the_rest_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths: Vec<String> = ["a", "b", "c", "d", "e"]
+            .iter()
+            .map(|name| file(&dir, &format!("{name}.mp3")))
+            .collect();
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let library = library(&refs);
+        let mut rest = library.to_check(&TagMapping::default());
+        let names = |batch: &ToCheck| -> Vec<String> {
+            batch.files.iter().map(|(p, _)| p.clone()).collect()
+        };
+        // In view: `d`, and a path it hasn't (already looked at, say).
+        let first = rest.take(2, &[paths[3].clone(), "/gone.mp3".into()]);
+        assert_eq!(names(&first), [paths[3].clone(), paths[0].clone()]);
+        let next = rest.take(9, &[]);
+        assert_eq!(next.len(), 3);
+        assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn a_new_mapping_is_the_librarys_only_once_its_last_batch_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (file(&dir, "a.mp3"), file(&dir, "b.mp3"));
+        let mut library = library(&[&a, &b]);
+        let mut mapping = TagMapping::default();
+        mapping.title.clear();
+        let mut rest = library.to_check(&mapping);
+        let batch = check(rest.take(1, &[]), never).unwrap().partial();
+        library.use_checked(batch, &mapping);
+        // Cancelled now: still the old mapping, so all read again next time.
+        assert!(library.to_check(&mapping).reads_all());
+        library.use_checked(check(rest.take(1, &[]), never).unwrap(), &mapping);
+        assert!(!library.to_check(&mapping).reads_all());
     }
 
     #[test]

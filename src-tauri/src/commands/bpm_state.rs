@@ -134,12 +134,21 @@ impl AppState {
         Ok(())
     }
 
-    /// The run ended without finishing (its thread couldn't start, or
-    /// stopped short): over, as far as it got, cancelled, so another may
-    /// start. None if no run was going on (it finished).
-    pub(super) fn bpm_abandon(&self) -> Option<BpmProgress> {
+    /// The run whose Cancel is `mine` ended without finishing (its thread
+    /// couldn't start, or stopped short): over, as far as it got,
+    /// cancelled, so another may start. None if it isn't the run going on
+    /// (it finished, and perhaps another started since).
+    pub(super) fn bpm_abandon(&self, mine: &Arc<AtomicBool>) -> Option<BpmProgress> {
         let mut run = self.finding_bpm().ok()?;
-        run.stop.take()?;
+        // The same run: Java's `==` on references (identity, not equals).
+        if !run
+            .stop
+            .as_ref()
+            .is_some_and(|stop| Arc::ptr_eq(stop, mine))
+        {
+            return None;
+        }
+        run.stop = None;
         let mut over = BpmProgress {
             finished: true,
             cancelled: true,
@@ -242,11 +251,6 @@ impl AppState {
         }
         Failed::Why(err.to_string())
     }
-}
-
-/// A count as the page gets it.
-fn count(n: usize) -> u32 {
-    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// The name of the file at `path`, for the DJ.
@@ -481,9 +485,11 @@ mod tests {
     #[test]
     fn a_run_whose_thread_ended_short_is_over_as_far_as_it_got() {
         let state = AppState::for_tests();
-        assert_eq!(state.bpm_abandon(), None, "none going on");
-        state.bpm_start(5).unwrap();
-        let over = state.bpm_abandon().unwrap();
+        let stranger = Arc::new(AtomicBool::new(false));
+        assert_eq!(state.bpm_abandon(&stranger), None, "none going on");
+        let stop = state.bpm_start(5).unwrap();
+        assert_eq!(state.bpm_abandon(&stranger), None, "not its run");
+        let over = state.bpm_abandon(&stop).unwrap();
         assert_eq!(
             over,
             BpmProgress {

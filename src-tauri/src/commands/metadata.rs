@@ -84,7 +84,7 @@ fn tell_rewritten<R: Runtime>(
     }: Rewritten,
 ) -> Result<(), CommandError> {
     if in_library {
-        emit_pages(app, LIBRARY_EVENT, &LibraryChanged { added: 0 });
+        emit_pages(app, LIBRARY_EVENT, &LibraryChanged::added(0));
     }
     if in_milonga {
         milonga_changed(app, state, &*state.session()?)?;

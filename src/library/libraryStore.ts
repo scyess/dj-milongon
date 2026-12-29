@@ -4,7 +4,7 @@ import { copyText } from "../ipc/clipboard";
 import { writeTrackCell, writeTrackMetadata } from "../ipc/metadata";
 import type { TrackColumn } from "../ipc/bindings/TrackColumn";
 import { fileName } from "../shared/path";
-import type { LibraryAdded } from "../ipc/bindings/LibraryAdded";
+import type { ImportProgress } from "../ipc/bindings/ImportProgress";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import type { LibraryUndone } from "../ipc/bindings/LibraryUndone";
 import * as ipc from "../ipc/library";
@@ -24,17 +24,26 @@ import { sortTracks, type LibrarySort } from "./sort";
 /** How long a notice ("Added 14 tracks to the library.") stays, in ms. */
 export const NOTICE_MS = 5000;
 
-const tracks = (n: number) => `${n} ${n === 1 ? "track" : "tracks"}`;
+const tracks = (n: number) => `${n.toLocaleString()} ${n === 1 ? "track" : "tracks"}`;
 
 /** The line shown when the open milonga added tracks to the library. */
 export function describeAdded(added: number): string {
   return `Added ${tracks(added)} to the library.`;
 }
 
-/** What adding dropped or chosen files and folders did. */
-export function describeAdd({ added, already, skipped }: LibraryAdded): string {
+/** What adding dropped or chosen files and folders did (cancelled: how far it got). */
+export function describeAdd({
+  added,
+  already,
+  skipped,
+  cancelled = false,
+  total = 0,
+}: Pick<ImportProgress, "added" | "already" | "skipped"> &
+  Partial<Pick<ImportProgress, "cancelled" | "total">>): string {
   const parts = [];
-  if (added > 0) parts.push(describeAdded(added));
+  if (cancelled) {
+    parts.push(`Cancelled, after adding ${tracks(added)} (of ${total.toLocaleString()} found).`);
+  } else if (added > 0) parts.push(describeAdded(added));
   else if (already > 0)
     parts.push(`${already === 1 ? "That track is" : "Those tracks are"} in the library already.`);
   else parts.push("No audio files to add.");
@@ -62,6 +71,14 @@ export function describeStep(done: string, { action, kept }: LibraryUndone): str
   const them = kept === 1 ? "it" : "them";
   const stayed = kept > 0 ? ` ${tracks(kept)} stayed: the milonga has ${them}.` : "";
   return `${done}: ${action}.${stayed}`;
+}
+
+/** Music is being added (its store says): Remove waits for it (one add is one step to undo). */
+let adding: () => boolean = () => false;
+
+/** Says how to know whether music is being added (`importStore.ts` tells it). */
+export function whenAdding(isAdding: () => boolean) {
+  adding = isAdding;
 }
 
 /** Told when a library change changed the open milonga too (App wires it to the milonga). */
@@ -102,7 +119,10 @@ export type LibraryState = {
   notice: string | null;
   /** A rating changed while sorted by rating: re-sorted by `resortNow`. */
   resortWaiting: boolean;
-  /** Shows the list in the sort's order now, if a rating's change waits (the pointer left it). */
+  /**
+   * The pointer or the keyboard left the list: a rating's change waiting
+   * re-sorts it now, or a change from the background waiting is shown.
+   */
   resortNow: () => void;
   /**
    * Changes some of the filter; the selection keeps only tracks still
@@ -145,7 +165,16 @@ export type LibraryState = {
   busy: boolean;
   load: () => Promise<void>;
   /** Rust said it changed: asks for it again, and says how many the milonga added. */
-  changed: (added: number) => Promise<void>;
+  changed: (added: number, background?: boolean) => Promise<void>;
+  /**
+   * The pointer is over the list: a change made by work in the background
+   * (adding music, looking at its files) waits until it leaves, so the
+   * rows hold still under it.
+   */
+  inUse: boolean;
+  /** Such a change waits (`inUse`): its new rows, sort and filter shown by `resortNow`. */
+  reloadWaiting: boolean;
+  setInUse: (inUse: boolean) => void;
   /** A track clicked: alone, ⌘ (added or taken out), or Shift (a range from the anchor). */
   click: (path: string, mode: ClickMode) => void;
   /** ⌘A: every track. */
@@ -155,9 +184,12 @@ export type LibraryState = {
   clearSelection: () => void;
   /**
    * Adds files and folders (dropped, or chosen): a folder's tracks, and its
-   * subfolders' too unless `subfolders` is false.
+   * subfolders' too unless `subfolders` is false. In the background,
+   * behind an add going on (`importStore.ts` follows it).
    */
   add: (paths: string[], subfolders?: boolean) => Promise<void>;
+  /** An add is over: the notice says what it did (and if the filter may hide some). */
+  sayAdded: (progress: ImportProgress) => void;
   /**
    * The metadata dialog's "Write changes back to original file" (asked
    * already), from the library: writes `changes` into the file at `path`;
@@ -206,6 +238,8 @@ export type LibraryState = {
 export const initialLibraryState = {
   tracks: null,
   resortWaiting: false,
+  inUse: false,
+  reloadWaiting: false,
   filter: NO_FILTER,
   inMilonga: new Set<string>(),
   visible: [],
@@ -294,6 +328,30 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     };
   };
 
+  /**
+   * The library as Rust has it now, the rows shown updated where they are
+   * (same order, same rows): the rest waits for the pointer to leave the
+   * list (`reloadWaiting`, `resortNow`).
+   */
+  const loadInPlace = async () => {
+    const mine = ++latest;
+    try {
+      const view = await ipc.getLibrary();
+      if (mine !== latest) return;
+      const now = new Map(view.tracks.map((track) => [track.path, track]));
+      const visible = get().visible.flatMap((track) => now.get(track.path) ?? []);
+      set({
+        tracks: view.tracks,
+        visible,
+        problem: view.problem ?? null,
+        error: null,
+        reloadWaiting: true,
+      });
+    } catch (err) {
+      if (mine === latest) set({ error: message(err) });
+    }
+  };
+
   /** Counts the milonga's files taken: an answer asked for before the latest is out of date. */
   let filesSeen = 0;
 
@@ -364,6 +422,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
           ...show(view.tracks, get().filter),
           problem: view.problem ?? null,
           error: null,
+          reloadWaiting: false,
         });
         // "Show in Library" asked for before its tracks were here.
         const waiting = get().revealing;
@@ -373,12 +432,25 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
       }
     },
 
-    changed: async (added) => {
+    changed: async (added, background = false) => {
       if (added > 0) notify(describeAdded(added));
+      // The pointer over the list: work in the background updates the rows
+      // shown where they are (a file found missing, tags read again); new
+      // rows, the sort and the filter wait for it to leave (`resortNow`).
+      if (background && get().inUse) {
+        await loadInPlace();
+        return;
+      }
       await get().load();
     },
 
+    setInUse: (inUse) => set({ inUse }),
+
     resortNow: () => {
+      if (get().reloadWaiting && !get().inUse) {
+        set({ reloadWaiting: false, ...show(get().tracks ?? [], get().filter) });
+        return;
+      }
       if (!get().resortWaiting) return;
       set({ resortWaiting: false, ...show(get().tracks ?? [], get().filter) });
     },
@@ -484,15 +556,21 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
 
     clearSelection: () => set({ selected: [], anchor: null, cursor: null, revealing: null }),
 
-    add: (paths, subfolders = true) =>
-      busy(async () => {
-        const added = await ipc.addToLibrary(paths, subfolders);
-        await get().load();
-        // Added, but perhaps not shown: the DJ is told why.
-        const hidden =
-          added.added > 0 && filtering(get().filter) ? " The filter may hide some." : "";
-        notify(describeAdd(added) + hidden);
-      }),
+    add: async (paths, subfolders = true) => {
+      try {
+        // Rust says how it goes from here (`onAdding`).
+        await ipc.addToLibrary(paths, subfolders);
+      } catch (err) {
+        set({ error: message(err) });
+      }
+    },
+
+    sayAdded: (progress) => {
+      // Added, but perhaps not shown: the DJ is told why.
+      const hidden =
+        progress.added > 0 && filtering(get().filter) ? " The filter may hide some." : "";
+      notify(describeAdd(progress) + hidden);
+    },
 
     writeMetadata: async (path, changes) => {
       try {
@@ -610,8 +688,8 @@ export const useLibraryStore = create<LibraryState>()((set, get) => {
     removeSelected: () => {
       const paths = get().selected;
       if (paths.length === 0) return Promise.resolve();
-      if (get().busy) {
-        notify("The library is busy (adding, say): remove them once it's done.");
+      if (get().busy || adding()) {
+        notify("The library is busy (adding music, say): remove them once it's done.");
         return Promise.resolve();
       }
       return busy(async () => {

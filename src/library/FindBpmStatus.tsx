@@ -1,5 +1,6 @@
 import { describeFindBpm } from "./findBpm";
 import { findingBpm, useBpmStore } from "./bpmStore";
+import { WorkStrip } from "./WorkStrip";
 
 /**
  * How "Find BpM" goes, in the library's Tracks tab: while it runs, how
@@ -13,52 +14,26 @@ export function FindBpmStatus() {
   const error = useBpmStore((s) => s.error);
   const store = useBpmStore.getState();
   if (error) {
-    return (
-      <div className="find-bpm library-error" role="alert">
-        <span className="find-bpm-text">{error}</span>
-        {/* The progress again, if a run goes on. */}
-        <CloseButton onClose={() => useBpmStore.setState({ error: null })} />
-      </div>
-    );
+    // The progress again, once closed, if a run goes on.
+    return <WorkStrip text={error} alert onClose={() => useBpmStore.setState({ error: null })} />;
   }
   if (!progress) return null;
   if (findingBpm(progress)) {
     const { done, total } = progress;
     return (
-      <div className="find-bpm" role="status">
-        <span className="find-bpm-text">
-          Finding BpM: {done} of {total}
-        </span>
-        <progress value={done} max={total} aria-label="Finding BpM" />
-        <button
-          type="button"
-          disabled={cancelling}
-          title="Stop finding BpM (the tracks done so far keep theirs)"
-          onClick={() => void store.cancel()}
-        >
-          {cancelling ? "Stopping…" : "Cancel"}
-        </button>
-      </div>
+      <WorkStrip
+        text={`Finding BpM: ${done} of ${total}`}
+        label="Finding BpM"
+        value={done}
+        max={total}
+        action={{
+          text: cancelling ? "Stopping…" : "Cancel",
+          title: "Stop finding BpM (the tracks done so far keep theirs)",
+          disabled: cancelling,
+          onClick: () => void store.cancel(),
+        }}
+      />
     );
   }
-  return (
-    <div className="find-bpm" role="status">
-      <span className="find-bpm-text">{describeFindBpm(progress)}</span>
-      <CloseButton onClose={store.close} />
-    </div>
-  );
-}
-
-function CloseButton({ onClose }: { onClose: () => void }) {
-  return (
-    <button
-      type="button"
-      className="find-bpm-close"
-      aria-label="Close"
-      title="Close"
-      onClick={onClose}
-    >
-      ×
-    </button>
-  );
+  return <WorkStrip text={describeFindBpm(progress)} onClose={store.close} />;
 }

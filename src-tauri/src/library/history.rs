@@ -43,6 +43,9 @@ struct Step {
     /// (or repaired its rows with the files found), by number: undone (and
     /// redone) with this one while it's the milonga's latest.
     milonga: Option<u64>,
+    /// The import whose tracks it added (`Library::add_to`), by number: its
+    /// later batches join it, one step for the whole import.
+    import: Option<u64>,
 }
 
 impl Step {
@@ -87,11 +90,40 @@ pub struct Stepped {
 
 impl History {
     fn record(&mut self, change: Change, milonga: Option<u64>) {
+        self.push(Step {
+            change,
+            milonga,
+            import: None,
+        });
+    }
+
+    fn push(&mut self, step: Step) {
         self.redo.clear();
         if self.undo.len() == HISTORY_MAX {
             self.undo.pop_front();
         }
-        self.undo.push_back(Step { change, milonga });
+        self.undo.push_back(step);
+    }
+
+    /// Tracks import `import` added: joined to its step if that's the
+    /// latest (nothing undone since), else a new one.
+    fn record_import(&mut self, mut added: Vec<Entry>, import: u64) {
+        if self.redo.is_empty()
+            && let Some(Step {
+                change: Change::Added(earlier),
+                import: Some(last),
+                ..
+            }) = self.undo.back_mut()
+            && *last == import
+        {
+            earlier.append(&mut added);
+            return;
+        }
+        self.push(Step {
+            change: Change::Added(added),
+            milonga: None,
+            import: Some(import),
+        });
     }
 
     /// What Undo and Redo would do now, for the Edit menu.
@@ -113,6 +145,24 @@ impl Library {
         let count = added.len();
         if count > 0 {
             self.history.record(Change::Added(added), None);
+        }
+        count
+    }
+
+    /// Adds `entries` (those it hasn't yet) for import `import`, one of
+    /// its batches: the whole import one step to undo, however many
+    /// batches (one cancelled keeps those in; ⌘Z takes them all out), but
+    /// a new one if another change came between. How many were added.
+    pub fn add_to(
+        &mut self,
+        entries: Vec<Entry>,
+        mapping: &crate::tracks::tags::TagMapping,
+        import: u64,
+    ) -> usize {
+        let added = self.insert_new(entries, mapping);
+        let count = added.len();
+        if count > 0 {
+            self.history.record_import(added, import);
         }
         count
     }

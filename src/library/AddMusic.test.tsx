@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
-import { libraryHandlers, makeLibraryTrack } from "../test/library";
+import { addsInBackground, libraryHandlers, makeLibraryTrack } from "../test/library";
 import { fakeBackend } from "../test/milonga";
 import { settingsHandlers } from "../test/settings";
 import { initialLibraryState, useLibraryStore } from "./libraryStore";
@@ -29,7 +29,7 @@ describe("adding music on a Mac", () => {
       library_choose_music: () => ["/Music/Pugliese", "/Music/Canaro/Poema.mp3"],
       library_nested_folders: () => ["/Music/Pugliese"],
       "plugin:dialog|message": () => "With Subfolders",
-      library_add: () => ({ added: 20, already: 0, skipped: 0 }),
+      library_add: addsInBackground({ added: 20 }),
     });
     render(<LibraryPanel id="library" />);
     const add = await screen.findByRole("button", { name: "Add Music" });

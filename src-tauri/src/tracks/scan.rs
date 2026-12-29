@@ -1,6 +1,7 @@
 //! Finds audio files inside folders dropped on the milonga.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use walkdir::{DirEntry, WalkDir};
 
@@ -35,20 +36,35 @@ pub fn find_audio_files(source: &Path) -> Vec<PathBuf> {
 /// (`subfolders`: a folder's own tracks only, the library's "Add Music"
 /// when the DJ says so).
 pub fn find_audio_files_in(source: &Path, subfolders: bool) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = WalkDir::new(source)
+    /// Never stopped.
+    static ON: AtomicBool = AtomicBool::new(false);
+    let mut files: Vec<PathBuf> = audio_files_in(source, subfolders, &ON).collect();
+    files.sort();
+    files
+}
+
+/// [`find_audio_files_in`]'s files, as they're found (in the folders'
+/// order, not sorted): a long search (a big library's import) can say how
+/// far it got; it ends at once once `stop` is set (a folder of thousands
+/// of other files too: every entry is pruned).
+pub fn audio_files_in<'a>(
+    source: &Path,
+    subfolders: bool,
+    stop: &'a AtomicBool,
+) -> impl Iterator<Item = PathBuf> + 'a {
+    WalkDir::new(source)
         .follow_links(true)
         .max_depth(if subfolders { usize::MAX } else { 1 })
         .into_iter()
         // `filter_entry` prunes: returning false for a folder skips its whole subtree.
         // Depth 0 is the dropped item itself, which the DJ chose, so it's never hidden.
-        .filter_entry(|entry| entry.depth() == 0 || !is_hidden(entry))
+        .filter_entry(move |entry| {
+            !stop.load(Ordering::Relaxed) && (entry.depth() == 0 || !is_hidden(entry))
+        })
         // Unreadable entries (permissions, loops) are skipped, not fatal.
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_file() && is_audio_file(entry.path()))
         .map(DirEntry::into_path)
-        .collect();
-    files.sort();
-    files
 }
 
 /// Hidden: named with a dot, or on Windows marked hidden or a system's

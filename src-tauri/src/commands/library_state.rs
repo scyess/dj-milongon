@@ -8,12 +8,13 @@ use std::collections::HashSet;
 
 use super::*;
 use crate::library::history::Way;
+#[cfg(test)]
 use crate::library::read_paths;
 
-/// What adding files and folders to the library did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
+/// What adding files and folders to the library did, at once (the tests'
+/// way: the page's adds run in the background, `import_state.rs`).
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryAdded {
     /// Tracks added.
     pub added: u32,
@@ -75,10 +76,6 @@ pub struct LibraryUndone {
     pub notes_changed: bool,
 }
 
-fn count(n: usize) -> u32 {
-    u32::try_from(n).unwrap_or(u32::MAX)
-}
-
 impl AppState {
     /// The open milonga (`session`, locked by the caller) changed: the
     /// library takes its files (every one that exists must be in it). What
@@ -112,34 +109,10 @@ impl AppState {
         Ok(renewed)
     }
 
-    /// Looks at the library's files again: those gone are flagged, those
-    /// changed (or all, for a new tag mapping) read again, with no lock
-    /// held meanwhile. A newer check stops this one. Whether what the page
-    /// shows changed.
-    pub(super) fn check_library(&self) -> Result<bool, CommandError> {
-        let mine = self.library().begin_check();
-        let asked = {
-            let mapping = self.tag_mapping()?;
-            self.library_locked()?.to_check(&mapping)
-        };
-        if asked.is_empty() {
-            return Ok(false);
-        }
-        let stop = || !self.library().is_latest_check(mine);
-        let Some(checked) = crate::library::check::check(asked, stop) else {
-            return Ok(false);
-        };
-        let mapping = self.tag_mapping()?;
-        let applied = self.library_locked()?.use_checked(checked, &mapping);
-        if applied.saved {
-            self.library().changed();
-        }
-        Ok(applied.shown)
-    }
-
     /// Adds the audio files at `paths`, and in the folders there, to the
     /// library: one step of its own to undo. Their tags are read with no
     /// lock held.
+    #[cfg(test)]
     pub(super) fn library_add(
         &self,
         paths: &[String],

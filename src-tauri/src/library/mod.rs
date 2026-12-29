@@ -6,9 +6,10 @@
 //! - Every file of the open milonga that exists is in it: after each change
 //!   to the milonga, those it lacks are added ([`Library::add_known`]),
 //!   with the tags the milonga already holds.
-//! - Files and folders dropped on it, or chosen, are added ([`read_paths`],
-//!   then [`Library::add`]), and tracks removed, each a step the library's
-//!   own [`history`] can undo.
+//! - Files and folders dropped on it, or chosen, are added, in the
+//!   background and in batches (each file read by [`read_entry`], each
+//!   add's batches one step: [`Library::add_to`]), and tracks removed, each
+//!   a step the library's own [`history`] can undo.
 //! - [`store`] keeps it for the app, saving it a moment after each change.
 
 pub mod check;
@@ -336,17 +337,23 @@ pub fn read_paths(paths: &[impl AsRef<Path>], subfolders: bool, mapping: &TagMap
 impl ReadPaths {
     /// Reads one audio file, its stamp first; skipped if it isn't there.
     fn add(&mut self, file: &Path, mapping: &TagMapping) {
-        // Paths travel to the page as JSON strings, which must be UTF-8.
-        let Some(stamp) = Stamp::of(file).filter(|_| file.to_str().is_some()) else {
-            self.skipped += 1;
-            return;
-        };
-        self.entries.push(Entry {
-            track: read_track(file, mapping),
-            stamp: Some(stamp),
-            missing: false,
-        });
+        match read_entry(file, mapping) {
+            Some(entry) => self.entries.push(entry),
+            None => self.skipped += 1,
+        }
     }
+}
+
+/// One audio file read for the library, its stamp taken first, then its
+/// tags with `mapping`; none if it isn't there (or its path can't travel
+/// to the page: JSON strings must be UTF-8).
+pub fn read_entry(file: &Path, mapping: &TagMapping) -> Option<Entry> {
+    let stamp = Stamp::of(file).filter(|_| file.to_str().is_some())?;
+    Some(Entry {
+        track: read_track(file, mapping),
+        stamp: Some(stamp),
+        missing: false,
+    })
 }
 
 #[cfg(test)]

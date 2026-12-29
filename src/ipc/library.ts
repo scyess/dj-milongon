@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { message, open } from "@tauri-apps/plugin-dialog";
 import { fileName } from "../shared/path";
-import type { LibraryAdded } from "./bindings/LibraryAdded";
+import type { CheckProgress } from "./bindings/CheckProgress";
+import type { ImportProgress } from "./bindings/ImportProgress";
 import type { LibraryChanged } from "./bindings/LibraryChanged";
 import type { LibraryFilter } from "./bindings/LibraryFilter";
 import type { LibraryRemoval } from "./bindings/LibraryRemoval";
@@ -64,10 +65,51 @@ export function onLibraryChanged(handler: (changed: LibraryChanged) => void): Pr
 
 /**
  * Adds files and folders (dropped or chosen) to the library: a folder's
- * tracks, and its subfolders' too with `subfolders`.
+ * tracks, and its subfolders' too with `subfolders`. In the background
+ * (behind an add going on): how it goes is heard (`onAdding`).
  */
-export function addToLibrary(paths: string[], subfolders: boolean): Promise<LibraryAdded> {
-  return invoke<LibraryAdded>("library_add", { paths, subfolders });
+export function addToLibrary(paths: string[], subfolders: boolean): Promise<void> {
+  return invoke<void>("library_add", { paths, subfolders });
+}
+
+/** Cancel: the add going on stops, keeping the tracks read so far; those waiting are dropped. */
+export function cancelAdding(): Promise<void> {
+  return invoke<void>("library_add_cancel");
+}
+
+/** How adding music goes, or how the last add went (none since the app started). */
+export function getAddingProgress(): Promise<ImportProgress | null> {
+  return invoke<ImportProgress | null>("library_add_progress");
+}
+
+/** Cancel: looking at the library's files stops after its batch, keeping the rest for Resume. */
+export function cancelCheck(): Promise<void> {
+  return invoke<void>("library_check_cancel");
+}
+
+/** Resume: a cancelled look at the library's files goes on with those it left; whether it did. */
+export function resumeCheck(): Promise<boolean> {
+  return invoke<boolean>("library_check_resume");
+}
+
+/** The rows the list shows (`paths`): looked at first, while a look goes on. */
+export function checkFirst(paths: string[]): Promise<void> {
+  return invoke<void>("library_check_first", { paths });
+}
+
+/** How looking at the library's files goes, or how the last look went (none since the start). */
+export function getCheckProgress(): Promise<CheckProgress | null> {
+  return invoke<CheckProgress | null>("library_check_progress");
+}
+
+/** How looking at the library's files goes, as it goes, and once it's over. */
+export function onCheck(handler: (progress: CheckProgress) => void): Promise<UnlistenFn> {
+  return listen<CheckProgress>("library-check", (event) => handler(event.payload));
+}
+
+/** How adding music goes, as it goes, and once it's over (in both windows). */
+export function onAdding(handler: (progress: ImportProgress) => void): Promise<UnlistenFn> {
+  return listen<ImportProgress>("library-import", (event) => handler(event.payload));
 }
 
 /**

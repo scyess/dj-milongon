@@ -50,6 +50,12 @@ pub struct AppState {
     /// Find BpM's run, if one goes on (its lock is outside the order:
     /// `bpm_state.rs`).
     pub(super) finding_bpm: super::bpm_state::FindingBpm,
+    /// Adding music to the library, if it goes on, and the adds waiting
+    /// (its lock is outside the order: `import_state.rs`).
+    pub(super) importing: super::import_state::Importing,
+    /// Looking at the library's files again, if it goes on, and what a
+    /// cancelled check left (its lock is outside the order: `check_state.rs`).
+    pub(super) checking: super::check_state::Checking,
     /// Development builds only, for checking the problem log by hand:
     /// `DJ_MILONGON_TEST_PROBLEM=1 npm run tauri dev` makes every event
     /// from the main deck fail after it's handled (the music plays on, the
@@ -123,6 +129,8 @@ impl AppState {
             presets_folder: std::sync::OnceLock::new(),
             waveforms: std::sync::OnceLock::new(),
             finding_bpm: super::bpm_state::FindingBpm::default(),
+            importing: super::import_state::Importing::default(),
+            checking: super::check_state::Checking::default(),
             #[cfg(debug_assertions)]
             test_problem: std::env::var_os("DJ_MILONGON_TEST_PROBLEM").is_some(),
         };

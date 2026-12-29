@@ -123,7 +123,7 @@ pub fn app<R: Runtime>(
             commands::waveform::use_waveforms(app.handle(), &folders.data);
             // The open milonga's tandas are compared with the saved ones.
             state.sync_saved_tandas()?;
-            commands::library::check_library(app.handle());
+            commands::library_check::check_library(app.handle());
             commands::settings::apply_saved_appearance(app.handle());
             commands::run_event_loops(app.handle(), events);
             more_setup(app.handle())?;
@@ -176,7 +176,13 @@ pub fn app<R: Runtime>(
             commands::bpm::library_find_bpm,
             commands::bpm::library_find_bpm_cancel,
             commands::bpm::library_find_bpm_progress,
-            commands::library::library_add,
+            commands::import::library_add,
+            commands::import::library_add_cancel,
+            commands::import::library_add_progress,
+            commands::library_check::library_check_cancel,
+            commands::library_check::library_check_resume,
+            commands::library_check::library_check_first,
+            commands::library_check::library_check_progress,
             commands::library::library_choose_music,
             commands::library::library_nested_folders,
             commands::library::library_remove,

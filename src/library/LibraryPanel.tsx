@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { onFileDrop } from "../ipc/fileDrop";
-import { onLibraryChanged, onLibraryFilter, onMilongaFiles } from "../ipc/library";
+import {
+  onAdding,
+  onCheck,
+  onLibraryChanged,
+  onLibraryFilter,
+  onMilongaFiles,
+} from "../ipc/library";
 import { classNames } from "../shared/classNames";
 import { OWN_DROP_ATTRIBUTE, OWN_KEYS_ATTRIBUTE } from "../shared/ownArea";
 import { TANDA_DROP_ATTRIBUTE, useTandaDropStore } from "../shared/tandaDrop";
@@ -21,6 +27,10 @@ import { onSavedTandasChanged } from "../ipc/tandas";
 import { onFindBpm } from "../ipc/bpm";
 import { useBpmStore } from "./bpmStore";
 import { FindBpmStatus } from "./FindBpmStatus";
+import { ImportStatus } from "./ImportStatus";
+import { CheckStatus } from "./CheckStatus";
+import { useCheckStore } from "./checkStore";
+import { useImportStore } from "./importStore";
 import { SavedTandas } from "./SavedTandas";
 import { useLibraryWindowStore } from "./libraryWindowStore";
 import { isOwnDrag, isOwnWindow } from "./ownWindow";
@@ -78,8 +88,8 @@ export function LibraryPanel({ id }: { id: string }) {
     const store = useLibraryStore.getState;
     // The saved tandas' tracks are listed with the library's tags.
     const loadSaved = () => void useSavedTandasStore.getState().load();
-    const started = onLibraryChanged(({ added }) => {
-      void store().changed(added);
+    const started = onLibraryChanged(({ added, background }) => {
+      void store().changed(added, background);
       loadSaved();
     });
     const stops = [
@@ -99,6 +109,16 @@ export function LibraryPanel({ id }: { id: string }) {
       listenThenAsk(
         onFindBpm((progress) => useBpmStore.getState().take(progress)),
         () => void useBpmStore.getState().load(),
+      ),
+      // Adding music, started in either window.
+      listenThenAsk(
+        onAdding((progress) => useImportStore.getState().take(progress)),
+        () => void useImportStore.getState().load(),
+      ),
+      // Looking at its files again (each start, a new tag mapping).
+      listenThenAsk(
+        onCheck((progress) => useCheckStore.getState().take(progress)),
+        () => void useCheckStore.getState().load(),
       ),
     ];
     return () => stops.forEach((stop) => stop());
@@ -293,6 +313,8 @@ export function LibraryPanel({ id }: { id: string }) {
               <AddButtons busy={busy} />
             </div>
           </div>
+          <CheckStatus />
+          <ImportStatus />
           <FindBpmStatus />
           <p className="library-notice" role="status">
             {notice}

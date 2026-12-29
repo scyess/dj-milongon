@@ -211,7 +211,7 @@ pub(super) fn tell_followed<R: Runtime>(
         emit_pages(
             app,
             library::LIBRARY_EVENT,
-            &library::LibraryChanged { added: 0 },
+            &library::LibraryChanged::added(0),
         );
     }
 }

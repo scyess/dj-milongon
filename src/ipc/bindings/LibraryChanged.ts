@@ -8,4 +8,9 @@ export type LibraryChanged = {
  * Tracks the open milonga added (0: other changes, such as tags read
  * again).
  */
-added: number, };
+added: number, 
+/**
+ * Work in the background changed it (adding music, looking at its
+ * files): a sorted list in use holds still until it's left.
+ */
+background: boolean, };

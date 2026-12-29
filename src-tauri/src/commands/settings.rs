@@ -139,7 +139,7 @@ pub async fn tag_mapping_set<R: Runtime>(
         milonga_changed(&handle, state, &session)?;
         drop(session);
         // And the library's: every file read again, in the background.
-        super::library::check_library(&handle);
+        super::library_check::check_library(&handle);
         Ok(mapping)
     })
     .await

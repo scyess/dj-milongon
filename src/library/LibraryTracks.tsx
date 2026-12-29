@@ -43,6 +43,8 @@ import { useSize } from "../shared/useSize";
 import "../shared/trackCells.css";
 import { LibraryRowRepair } from "./LibraryRepair";
 import { CellEditor, editable } from "./CellEditor";
+import { checking, useCheckStore } from "./checkStore";
+import { checkFirst } from "../ipc/library";
 
 /** Every row's height, in CSS pixels (library.css sets it): only the rows in view are made. */
 export const ROW_HEIGHT = 26;
@@ -120,6 +122,19 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   const height = useSize(scroller).height || UNKNOWN_HEIGHT;
   const [top, setTop] = useState(0);
   const { first, last } = rowsInView(tracks.length, top, height);
+  // While the library's files are looked at again: the rows in view first
+  // (told once the list rests a moment).
+  const lookingNow = useCheckStore((s) => checking(s.progress));
+  useEffect(() => {
+    if (!lookingNow) return;
+    const paths = tracks.slice(first, last).map((track) => track.path);
+    const timer = setTimeout(() => {
+      checkFirst(paths).catch((err: unknown) =>
+        console.error("The rows in view couldn't be told:", err),
+      );
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [lookingNow, tracks, first, last]);
   const selected = useLibraryStore((s) => s.selected);
   const cursor = useLibraryStore((s) => s.cursor);
   const inMilonga = useLibraryStore((s) => s.inMilonga);
@@ -175,12 +190,27 @@ export function LibraryTracks({ tracks }: { tracks: LibraryTrack[] }) {
   const [moves, setMoves] = useState(0);
   // A rating's change re-sorts the list once the pointer has left it: the
   // browser's own event (React's stand-in is told of moves within).
+  // The pointer over the list: work in the background holds its changes
+  // back until it leaves (rows moving under it would take the next click),
+  // and a rating's change re-sorts it then. (The keyboard's place follows
+  // its track, wherever the track goes.)
   useEffect(() => {
     const node = scroller.current;
     if (!node) return;
-    const left = () => useLibraryStore.getState().resortNow();
+    const store = useLibraryStore.getState;
+    const entered = () => store().setInUse(true);
+    const left = () => {
+      store().setInUse(false);
+      store().resortNow();
+    };
+    node.addEventListener("pointerenter", entered);
     node.addEventListener("pointerleave", left);
-    return () => node.removeEventListener("pointerleave", left);
+    return () => {
+      node.removeEventListener("pointerenter", entered);
+      node.removeEventListener("pointerleave", left);
+      // Gone from under the pointer (folded, another tab): what waits is shown.
+      left();
+    };
   }, []);
 
   // Another filter: back to the top of what it shows (the scroll event

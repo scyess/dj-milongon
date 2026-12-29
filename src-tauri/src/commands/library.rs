@@ -4,7 +4,7 @@
 //! library) and with its files (looked at again at each start). Thin
 //! wiring: the rules are in `library_state.rs`.
 
-use super::library_state::{LibraryAdded, LibraryRemoval, LibraryUndone, RemoveMode};
+use super::library_state::{LibraryRemoval, LibraryUndone, RemoveMode};
 use super::menu::show_undo_redo;
 use super::milonga::{milonga_changed, tell_followed};
 use super::repair_state::{LibraryRepaired, folder_there};
@@ -35,6 +35,27 @@ pub struct LibraryChanged {
     /// Tracks the open milonga added (0: other changes, such as tags read
     /// again).
     pub added: u32,
+    /// Work in the background changed it (adding music, looking at its
+    /// files): a sorted list in use holds still until it's left.
+    pub background: bool,
+}
+
+impl LibraryChanged {
+    /// The open milonga added `added` tracks (or another change: 0).
+    pub fn added(added: u32) -> Self {
+        Self {
+            added,
+            background: false,
+        }
+    }
+
+    /// Work in the background changed it.
+    pub fn background() -> Self {
+        Self {
+            added: 0,
+            background: true,
+        }
+    }
 }
 
 /// Sent to the library's own window with a file's path: "Show in Library"
@@ -142,9 +163,7 @@ pub(super) fn milonga_into_library<R: Runtime>(
         Ok(Learned { added, shown, .. }) if shown => emit_pages(
             app,
             LIBRARY_EVENT,
-            &LibraryChanged {
-                added: u32::try_from(added).unwrap_or(u32::MAX),
-            },
+            &LibraryChanged::added(u32::try_from(added).unwrap_or(u32::MAX)),
         ),
         Ok(_) => {}
         Err(err) => state
@@ -163,54 +182,12 @@ pub(super) fn renew_in_library<R: Runtime>(
     path: &str,
 ) {
     match state.library_renews(session, path) {
-        Ok(true) => emit_pages(app, LIBRARY_EVENT, &LibraryChanged { added: 0 }),
+        Ok(true) => emit_pages(app, LIBRARY_EVENT, &LibraryChanged::added(0)),
         Ok(false) => {}
         Err(err) => state
             .problems()
             .record("keeping a track's written tags in the library", err),
     }
-}
-
-/// Looks at the library's files again, on a thread of its own (at startup,
-/// and after the tag mapping changed: 20,000 files can take a minute), and
-/// tells the page if what it shows changed.
-pub fn check_library<R: Runtime>(app: &AppHandle<R>) {
-    let worker = app.clone();
-    let spawned = std::thread::Builder::new()
-        .name("library check".into())
-        .spawn(move || {
-            let state = worker.state::<AppState>();
-            match state.check_library() {
-                Ok(true) => emit_pages(&worker, LIBRARY_EVENT, &LibraryChanged { added: 0 }),
-                Ok(false) => {}
-                Err(err) => state
-                    .problems()
-                    .record("looking at the library's files", err),
-            }
-        });
-    if let Err(err) = spawned {
-        app.state::<AppState>()
-            .problems()
-            .record("starting to look at the library's files", err);
-    }
-}
-
-/// Adds dropped (or chosen) files and folders to the library: one step of
-/// its own to undo. Reading their tags is the slow part, done with no lock
-/// held.
-#[tauri::command]
-pub async fn library_add<R: Runtime>(
-    app: AppHandle<R>,
-    paths: Vec<String>,
-    subfolders: bool,
-) -> Result<LibraryAdded, CommandError> {
-    let handle = app.clone();
-    blocking(app, move |state| {
-        let added = state.library_add(&paths, subfolders)?;
-        show_history(&handle, state)?;
-        Ok(added)
-    })
-    .await
 }
 
 /// Removes tracks from the library; those in the open milonga leave it too,
@@ -224,6 +201,10 @@ pub async fn library_remove<R: Runtime>(
 ) -> Result<LibraryRemoval, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
+        // An add going on is one step to undo: nothing comes between.
+        if state.is_importing()? {
+            return Err(CommandError::Importing);
+        }
         let mut session = state.session()?;
         let removal = state.library_remove(&mut session, &paths, mode)?;
         match removal {
@@ -300,6 +281,10 @@ async fn library_history<R: Runtime>(
 ) -> Result<LibraryUndone, CommandError> {
     let handle = app.clone();
     blocking(app, move |state| {
+        // An add going on is one step to undo, not yet whole.
+        if state.is_importing()? {
+            return Err(CommandError::Importing);
+        }
         let mut session = state.session()?;
         let done = state.library_step(&mut session, way)?;
         // A comment's change undone or redone: the other window's comments

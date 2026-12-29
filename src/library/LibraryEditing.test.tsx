@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LibraryTrack } from "../ipc/bindings/LibraryTrack";
 import { initialPreferencesState, usePreferencesStore } from "../settings/preferencesStore";
-import { libraryHandlers, makeLibraryTrack } from "../test/library";
+import { addsInBackground, libraryHandlers, makeLibraryTrack } from "../test/library";
 import { aimAt, createFakeDrop, fakeBackend } from "../test/milonga";
 import { settingsHandlers } from "../test/settings";
 import { forgetFocusTold, libraryHasFocus } from "./focus";
@@ -69,7 +69,7 @@ describe("adding to the library", () => {
 
   it("adds files and folders dropped on it, saying how it went", async () => {
     const calls = setup({
-      library_add: () => ({ added: 12, already: 2, skipped: 1 }),
+      library_add: addsInBackground({ added: 12, already: 2, skipped: 1 }),
     });
     await screen.findByText("Recuerdo");
     aimAt(screen.getByRole("complementary", { name: "Library" }));
@@ -79,8 +79,10 @@ describe("adding to the library", () => {
       paths: ["/Music/Pugliese", "/Music/notes.pdf"],
       subfolders: true,
     });
-    expect(notice()).toHaveTextContent(
-      "Added 12 tracks to the library. 2 were in it already. 1 item wasn't audio.",
+    await waitFor(() =>
+      expect(notice()).toHaveTextContent(
+        "Added 12 tracks to the library. 2 were in it already. 1 item wasn't audio.",
+      ),
     );
   });
 
@@ -106,7 +108,7 @@ describe("adding to the library", () => {
       "plugin:dialog|open": () => ["/Music/Pugliese", "/Music/Di Sarli"],
       library_nested_folders: () => ["/Music/Pugliese"],
       "plugin:dialog|message": () => answer,
-      library_add: () => ({ added: 30, already: 0, skipped: 0 }),
+      library_add: addsInBackground({ added: 30 }),
     });
     await user.click(await screen.findByRole("button", { name: "Add Folder" }));
     await waitFor(() =>
@@ -148,7 +150,7 @@ describe("adding to the library", () => {
     let chosen = ["/Music/Canaro"];
     const calls = setup({
       "plugin:dialog|open": () => chosen,
-      library_add: () => ({ added: 3, already: 0, skipped: 0 }),
+      library_add: addsInBackground({ added: 3 }),
     });
     await user.click(await screen.findByRole("button", { name: "Add Folder" }));
     await waitFor(() =>
@@ -521,11 +523,15 @@ describe("the library's own undo", () => {
   });
 
   it("says when the filter may hide tracks just added", async () => {
-    setup({ library_add: () => ({ added: 2, already: 0, skipped: 0 }) });
+    setup({ library_add: addsInBackground({ added: 2 }) });
     await screen.findByText("Recuerdo");
     act(() => useLibraryStore.getState().setFilter({ years: "1999" }));
     await act(() => useLibraryStore.getState().add(["/Music/New"]));
-    expect(notice()).toHaveTextContent("Added 2 tracks to the library. The filter may hide some.");
+    await waitFor(() =>
+      expect(notice()).toHaveTextContent(
+        "Added 2 tracks to the library. The filter may hide some.",
+      ),
+    );
   });
 
   it("forgets selected tracks that are gone when it changes", async () => {

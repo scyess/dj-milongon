@@ -5,10 +5,14 @@
 
 pub mod bpm;
 mod bpm_state;
+mod check_state;
 pub mod display;
 pub mod equalizer;
 pub mod error;
+pub mod import;
+mod import_state;
 pub mod library;
+pub mod library_check;
 pub mod library_send;
 mod library_state;
 pub mod library_window;
@@ -65,6 +69,12 @@ use crate::tracks::tags::{TagError, TagMapping};
 use crate::tracks::{CortinaFolder, read_cortina_folder, read_dropped};
 
 use error::{CommandError, command_name};
+
+/// A count as the page gets it (a library has fewer than four billion
+/// tracks: the largest, if not).
+pub(super) fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
 
 pub use menu::install_menu;
 pub use playback::run_event_loops;

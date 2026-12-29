@@ -56,8 +56,9 @@
   color: var(--error);
 }
 
-/* Find BpM: how it goes (a bar, Cancel), then what it did (×). */
-.find-bpm {
+/* Work in the background (Find BpM, adding music): how it goes (a bar,
+   Cancel or Resume), then what it did (×). One line each. */
+.work-strip {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -65,17 +66,17 @@
   font-size: 12px;
 }
 
-.find-bpm-text {
+.work-strip-text {
   flex: 1;
   min-width: 0;
 }
 
-.find-bpm progress {
+.work-strip progress {
   flex: 0 1 120px;
   min-width: 40px;
 }
 
-.find-bpm-close {
+.work-strip-close {
   padding: 0 6px;
 }
 

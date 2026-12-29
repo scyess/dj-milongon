@@ -127,6 +127,24 @@ fn invoke(window: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result
     .map(|body| body.deserialize::<Value>().unwrap())
 }
 
+/// Adds `paths` to the library as the page does, in the background: how
+/// it went, once over (the last `library-import` event).
+fn add_to_library(window: &WebviewWindow<MockRuntime>, paths: &[&Path]) -> Value {
+    let progress = events(window, "library-import");
+    invoke(
+        window,
+        "library_add",
+        json!({ "paths": paths, "subfolders": true }),
+    )
+    .unwrap();
+    loop {
+        let told = next(&progress);
+        if told["finished"] == true {
+            break told;
+        }
+    }
+}
+
 /// Drops `paths` into a new tanda, as from Finder; the milonga's view.
 fn drop_tracks(main: &WebviewWindow<MockRuntime>, paths: &[&Path]) -> Value {
     let mut dropped = invoke(
@@ -374,7 +392,7 @@ fn a_playlist_is_imported_as_a_new_milonga_of_tandas() {
     assert_eq!(view["tandas"][0]["tracks"][1]["track"]["path"], json!(b));
     assert_eq!(view["tandas"][1]["tracks"][0]["missing"], true);
     // Its files joined the library.
-    assert_eq!(next(&library), json!({ "added": 2 }));
+    assert_eq!(next(&library), json!({ "added": 2, "background": false }));
 
     std::fs::write(&playlist, "#EXTM3U\nhttps://radio.example/stream\n").unwrap();
     let refused = invoke(
@@ -616,12 +634,7 @@ fn find_bpm_measures_library_tracks_in_the_background_and_writes_their_files() {
     let main = app.main();
     let path = app.dir.path().join("clicks.wav");
     write_clicks(&path, 120.0, 15.0);
-    invoke(
-        &main,
-        "library_add",
-        json!({ "paths": [&path], "subfolders": true }),
-    )
-    .unwrap();
+    add_to_library(&main, &[&path]);
     let progress = events(&main, "find-bpm");
     invoke(&main, "library_find_bpm", json!({ "paths": [&path] })).unwrap();
     let over = loop {
@@ -680,7 +693,7 @@ fn a_track_dropped_into_the_milonga_joins_the_library_kept_for_the_next_start() 
     );
     let track = app.track("tagged.flac");
     drop_tracks(&main, &[&track]);
-    assert_eq!(next(&library), json!({ "added": 1 }));
+    assert_eq!(next(&library), json!({ "added": 1, "background": false }));
     let view = invoke(&main, "library_view", json!({})).unwrap();
     assert_eq!(view["tracks"][0]["path"], json!(track));
     assert_eq!(view["tracks"][0]["missing"], false);
@@ -693,17 +706,55 @@ fn a_track_dropped_into_the_milonga_joins_the_library_kept_for_the_next_start() 
 }
 
 #[test]
+fn the_librarys_files_are_looked_at_again_in_the_background_cancelled_and_resumed() {
+    let app = TestApp::start();
+    let main = app.main();
+    let track = app.track("tagged.mp3");
+    add_to_library(&main, &[&track]);
+    std::fs::remove_file(&track).unwrap();
+    // A new tag mapping looks at every file again (as each start does).
+    let checked = events(&main, "library-check");
+    let changed = events(&main, "library");
+    invoke(&main, "tag_mapping_set", json!({ "mapping": null })).unwrap();
+    let over = loop {
+        let told = next(&checked);
+        if told["finished"] == true {
+            break told;
+        }
+    };
+    assert_eq!(
+        (&over["done"], &over["cancelled"]),
+        (&json!(1), &json!(false))
+    );
+    // Background work: a list in use may hold it back.
+    assert_eq!(next(&changed)["background"], true);
+    let library = invoke(&main, "library_view", json!({})).unwrap();
+    assert_eq!(library["tracks"][0]["missing"], true);
+    assert_eq!(
+        invoke(&main, "library_check_progress", json!({})).unwrap(),
+        over
+    );
+    // The rows in view, told; nothing left to resume.
+    invoke(&main, "library_check_first", json!({ "paths": [&track] })).unwrap();
+    invoke(&main, "library_check_resume", json!({})).unwrap();
+    invoke(&main, "library_check_cancel", json!({})).unwrap();
+}
+
+#[test]
 fn tracks_are_added_to_the_library_removed_from_it_and_with_the_milonga_put_back() {
     let app = TestApp::start();
     let main = app.main();
     let (one, two) = (app.track("tagged.flac"), app.track("tagged.mp3"));
-    let added = invoke(
-        &main,
-        "library_add",
-        json!({ "paths": [&one, &two], "subfolders": true }),
-    )
-    .unwrap();
-    assert_eq!(added, json!({ "added": 2, "already": 0, "skipped": 0 }));
+    // In the background: the pages hear how it goes, and once it's over.
+    let added = add_to_library(&main, &[&one, &two]);
+    assert_eq!(
+        (&added["added"], &added["already"], &added["skipped"]),
+        (&json!(2), &json!(0), &json!(0))
+    );
+    assert_eq!(
+        invoke(&main, "library_add_progress", json!({})).unwrap()["finished"],
+        true
+    );
     drop_tracks(&main, &[&one]);
 
     // One is in the milonga: Rust asks first, then takes it from both.
@@ -857,7 +908,10 @@ fn the_library_pops_out_into_its_own_window_and_drags_a_saved_tanda_back() {
     let view = drop_tracks(&main, &[&track]);
     assert_eq!(
         (next(&here), next(&there)),
-        (json!({ "added": 1 }), json!({ "added": 1 }))
+        (
+            json!({ "added": 1, "background": false }),
+            json!({ "added": 1, "background": false })
+        )
     );
     // And of the milonga's files, which it marks.
     assert_eq!(next(&files), json!([track]));

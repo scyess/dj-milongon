@@ -18,6 +18,8 @@ pub enum CommandError {
     UnknownFile,
     #[error("that column isn't one of the file's tags")]
     NotATag,
+    #[error("the library is adding music: wait for it to finish, or cancel it")]
+    Importing,
     #[error(transparent)]
     CustomTag(#[from] crate::tracks::metadata::CustomTagError),
     #[error("that file isn't in the open milonga")]
