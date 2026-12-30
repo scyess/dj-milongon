@@ -8,11 +8,18 @@ I started this app because as a (very) amateur tango DJ, I couldn't find any too
 
 ### What DJ Milongón _Is_
 
-- A DJ application that makes tango structures first class citizens, with tandas and cortinas at the center of the interface.
+- **A DJ application that makes tango structures first class citizens**, with tandas and cortinas at the center of the interface.
+- **A tool that helps you build milongas in advance**, with tandas that are easy to move around. A library of your own tracks that is sortable and filterable by track metadata (genre, orchestra, etc.). You can update the metadata on the tracks to keep your library in line.
+- **a tool that helps you build milongas on the fly**, with easy access to a library of complete tandas that you build yourself, ready to go. Color-coded tracks by genre to help you easily see what you're moving. A configurable location for cortinas so you can add them quickly. Built-in preview channel to let you listen to tracks without disturbing the dancers and without having set up any special software or hardware.
+- **A built-in tanda display for dancers**, with a built-in dancer-facing display that is configurable enough to make it your own but not so configurable that you need a PhD in DJ Milongón to use it.
+- **Settings to help you during a milonga**, with features like switching to dark mode and disabling double-click to play (to avoid accidentally interrupting a tanda!) Automatic cortina fading if you want it, or built-in fading if you want to do it by hand.
 
 ### What DJ Milongón _Is Not_
 
-- A general purpose DJ or playlist app. This is for Argentine tango milongas, y'all!
+- **It is not a general purpose DJ or playlist app.** This is for Argentine tango milongas, y'all!
+- **It does not build milongas for you.** There are plenty of tools out there that will use AI or algorithms to generate a milonga for you. Great, but this tool is for DJs to build their own.
+- **It does not force you into a certain format.** T-T-V-T-T-M is great if you want to do that, but this tool makes no assumptions.
+- **It does not help you organize your library of 60,000 random tracks you've collected over the years from your tango friends.** There are tools that help you do that, but honestly I'd recommend using AI or a program AI helped you write to organize those. Then once they're in good shape, import them into DJ Milongón and build some tandas!
 
 DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
 
