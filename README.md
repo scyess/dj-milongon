@@ -1,6 +1,18 @@
 # DJ Milongón
 
-[![Checks](https://github.com/scyess/dj-milongon/actions/workflows/build.yml/badge.svg)](https://github.com/scyess/dj-milongon/actions/workflows/build.yml)
+[![Checks](https://github.com/scyess/dj-milongon/actions/workflows/build.yml/badge.svg)](https://github.com/scyess/dj-milongon/actions/workflows/build.yml) (Note that checks can "fail" even if everything is fine because usually GitHub is out of Mac Silicon environments to run the checks on.)
+
+## Welcome to DJ Milongón!
+
+I started this app because as a (very) amateur tango DJ, I couldn't find any tool that really suited my needs. It was either just thin wrappers over playlists whose order was easily messed up by an accidental sort, or gigantic apps for DJs doing things like dynamically blending tracks and adding effects. So I have tried something in the middle: Something that has all the functionality I need, putting the most useful things for building a milonga real time or ahead of time. I have tried to follow the Pareto Principle: focusing 80% the functionality on the 20% things you need to build and run a milonga. Anything else I have also tried to make easy to access, though not as easy.
+
+### What DJ Milongón _Is_
+
+- A DJ application that makes tango structures first class citizens, with tandas and cortinas at the center of the interface.
+
+### What DJ Milongón _Is Not_
+
+- A general purpose DJ or playlist app. This is for Argentine tango milongas, y'all!
 
 DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
 
