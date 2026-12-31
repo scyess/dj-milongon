@@ -12,35 +12,36 @@ I started this app because as a (very) amateur tango DJ, I couldn't find any too
 - **A tool that helps you build milongas in advance**, with tandas that are easy to move around. A library of your own tracks that is sortable and filterable by track metadata (genre, orchestra, etc.). You can update the metadata on the tracks to keep your library in line.
 - **a tool that helps you build milongas on the fly**, with easy access to a library of complete tandas that you build yourself, ready to go. Color-coded tracks by genre to help you easily see what you're moving. A configurable location for cortinas so you can add them quickly. Built-in preview channel to let you listen to tracks without disturbing the dancers and without having set up any special software or hardware.
 - **A built-in tanda display for dancers**, with a built-in dancer-facing display that is configurable enough to make it your own but not so configurable that you need a PhD in DJ Milongón to use it.
-- **Settings to help you during a milonga**, with features like switching to dark mode and disabling double-click to play (to avoid accidentally interrupting a tanda!) Automatic cortina fading if you want it, or built-in fading if you want to do it by hand.
+- **Settings to help you during a milonga**, with features like switching to dark mode and disabling double-click to play (to avoid accidentally interrupting a tanda!) Automatic cortina fading if you want it, or built-in fading if you want to do it by hand. The important controls are at your fingertips: play/pause, tanda organization, find and preview tracks. Other tools like the equalizer and display controls are easy to find!
+- **Software that let's you work how you want, regardless of your metadata.**. Do you keep the name of the singer in the `Grouping` field in your tracks? Or somewhere else? Just set that once and read and write the "Singer" in the app. Set up multiple guesses if you have your tags in multiple places. Do this with Orchestra and other important fields.
 
 ### What DJ Milongón _Is Not_
 
-- **It is not a general purpose DJ or playlist app.** This is for Argentine tango milongas, y'all!
+- **It is not a general purpose DJ or playlist app.** This is for Argentine tango milongas, y'all! Everything is organized into tandas with cortinas in between.
 - **It does not build milongas for you.** There are plenty of tools out there that will use AI or algorithms to generate a milonga for you. Great, but this tool is for DJs to build their own.
 - **It does not force you into a certain format.** T-T-V-T-T-M is great if you want to do that, but this tool makes no assumptions.
 - **It does not help you organize your library of 60,000 random tracks you've collected over the years from your tango friends.** There are tools that help you do that, but honestly I'd recommend using AI or a program AI helped you write to organize those. Then once they're in good shape, import them into DJ Milongón and build some tandas!
 
-DJ Milongón is a desktop app for DJing Argentine tango **milongas**:
+DJ Milongón runs on macOS (Apple Silicon, macOS 14.4 or later) and Windows 11 or later. For Linux there are packages (Intel and AMD processors): a `.deb` for Ubuntu and Ubuntu Studio (22.04 and later), and an `.rpm` and an AppImage for other distributions. On Linux it also builds and its tests run (for development, and for agents reviewing the code).
 
-- Organize your music into **tandas**, with **cortinas** between them.
-- Play the milonga on your speakers while previewing tracks on headphones.
-- Show the current tanda (orchestra, singer, years, genre and style) on a second screen for the dancers.
+Built with Claude using [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
 
-It runs on macOS (Apple Silicon, macOS 14.4 or later); Windows support is in progress. For Linux there are packages (Intel and AMD processors): a `.deb` for Ubuntu and Ubuntu Studio (22.04 and later), and an `.rpm` and an AppImage for other distributions; they're new, and still to be checked on a Linux machine. On Linux it also builds and its tests run (for development, and for agents reviewing the code). Built with [Tauri 2](https://tauri.app) (a Rust core) and React + TypeScript.
+### Status
 
-> Status: early development, built milestone by milestone (see `docs/PLAN.md`). Working so far: drag tracks from Finder into tandas, edit the milonga and its metadata, save and open milongas, play them (with headphone preview and cortina fade), show the tanda on a second screen, and settings (cortina folder, default fade, tag mapping).
+Downloadable and usable now! But more features are still in development. Built milestone by milestone (see `docs/PLAN.md`).
 
 ## Concepts
 
 | Term        | Meaning in the app                                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Milonga** | A saved event playlist (one `.milonga` YAML file): tandas, with a cortina slot between each pair                                                                                                                                         |
-| **Tanda**   | A set of about 3–4 tracks. Its orchestra, singer, years and genre (Tango/Vals/Milonga) come from the track tags by default and can be overridden; its style (Traditional/Nuevo/Alternative) is chosen per tanda, Traditional by default. |
-| **Cortina** | A short interlude between tandas. It plays in full, or the DJ fades it early, followed by 1 second of silence.                                                                                                                           |
-| **Display** | A second window for a projector or TV showing the current tanda and its tracks                                                                                                                                                           |
+| **Tanda**   | A set of about tracks, usually 3-4 but the application sets no limits. Its orchestra, singer, years and genre (Tango/Vals/Milonga) come from the track tags by default and can be overridden for the event display and for DJ convenience; its style (Traditional/Nuevo/Alternative) is chosen per tanda, Traditional by default. |
+| **Cortina** | A short interlude between tandas. It plays in full, or the DJ can decide a default length before it audo-fades. The DJ can also fade it early with a button click, followed by 1 second of silence. |
+| **Display** | A second window for a projector or TV showing the current tanda and its tracks, configurable by the DJ. |
 
-## Install it (if you were given an installer)
+## I want it! What do I do?
+
+### Install it
 
 The installers aren't signed with a paid Apple or Microsoft certificate, so the first time you open the app, your computer warns you. That's expected.
 
@@ -56,7 +57,7 @@ The installers aren't signed with a paid Apple or Microsoft certificate, so the 
 
 The sound goes through ALSA, which PipeWire and PulseAudio serve (as on Ubuntu Studio): the output menus list the devices ALSA does.
 
-## Run it from source
+### Run it from source
 
 You need a few tools. `npm run check-setup` (step 1 below) checks them all and tells you how to fix anything missing.
 
@@ -87,7 +88,7 @@ npm run tauri dev      # 3. builds and opens the app
 
 Run `npm run check-setup` again after fixing anything it lists. The first build takes a few minutes; later ones are quick. Always start the app this way, from the project folder: `cargo run` (in `src-tauri/`) opens an empty window, because the page is served by `npm run tauri dev`.
 
-## For agents and CI (no display needed)
+### For agents and CI (no display needed)
 
 To build the code and run every check and test on a fresh machine (macOS, Windows or Linux), with nothing to click: the prerequisites above, then
 
